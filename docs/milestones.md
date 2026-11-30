@@ -27,7 +27,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
 
 **Done when:** a database created by Windows KeePass opens, can be edited and saved in Kedge, and still opens in Windows KeePass with nothing lost. A save while KeePass on Windows has also saved merges both sets of edits.
 
-## M1b: Test foundation  ← *current*
+## M1b: Test foundation
 Kedge is developed largely with AI agents, so the tests are the safety net and the specification.
 - `AGENTS.md`: how to build and test each layer, where tests go, and the invariants no change may break.
 - View logic pulled out of SwiftUI views into plain, unit-tested types.
@@ -35,7 +35,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - KeePassXC as a second interop oracle for the engine.
 - Coverage in the CI summary for engine, KedgeKit and app.
 
-## M2: AutoFill spike and native Argon2
+## M2: AutoFill spike and native Argon2  ← *current*
 - Statically link libargon2 into the engine dylib. Benchmark it against managed Argon2 with KeePass's 1 s and 2 s parameters.
 - Minimal `ASCredentialProviderViewController` extension:
   - links the engine dylib
