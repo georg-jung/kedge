@@ -26,7 +26,9 @@ using System.Globalization;
 #if !KeePassUAP
 using System.Drawing;
 using System.Security.Cryptography;
+#if !KEDGE // KEDGE: no System.Windows.Forms
 using System.Windows.Forms;
+#endif
 #endif
 
 using KeePassLib.Delegates;
@@ -182,7 +184,7 @@ namespace KeePassLib.Cryptography
 			fI32(Environment.TickCount);
 			fI64(DateTime.UtcNow.ToBinary());
 
-#if !KeePassLibSD
+#if (!KeePassLibSD && !KEDGE) // KEDGE: no Cursor.Position without WinForms
 			// In try-catch for systems without GUI;
 			// https://sourceforge.net/p/keepass/discussion/329221/thread/20335b73/
 			try
