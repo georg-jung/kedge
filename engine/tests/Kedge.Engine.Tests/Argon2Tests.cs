@@ -11,7 +11,7 @@ namespace Kedge.Engine.Tests;
 
 /// <summary>
 /// Skips a test outside Native AOT. libargon2 is linked into AOT builds only
-/// (engine/native/Argon2.targets); JIT runs use KeePassLib's managed Argon2.
+/// (engine/native/Argon2.targets); JIT runs normally use KeePassLib's managed Argon2.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class RequiresNativeAotAttribute : SkipAttribute
@@ -158,7 +158,6 @@ public class Argon2Benchmark
             System.Runtime.InteropServices.RuntimeInformation.OSDescription, Environment.ProcessorCount));
 
         await File.WriteAllTextAsync(output!, sb.ToString());
-        Console.WriteLine(sb);
     }
 
     private static double MedianMs(Func<byte[]> f)

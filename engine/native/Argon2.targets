@@ -4,47 +4,39 @@
     every Native AOT publish of the engine: libKedgeEngine itself and the AOT
     test run. KeePassLib reaches it through [DllImport("argon2")]
     (KeePassLib/Compat/NativeArgon2.cs); DirectPInvoke turns that into a direct
-    call. JIT builds don't have the library and use the managed Argon2.
+    call. JIT builds normally have no libargon2 and use the managed Argon2.
 
     Compiled with the C compiler ILC links with, for ILC's target triple
     (macOS: arm64-apple-macos12.0 etc.; Linux: the host).
   -->
   <PropertyGroup>
     <KedgeArgon2Dir>$(MSBuildThisFileDirectory)argon2/</KedgeArgon2Dir>
+    <KedgeArgon2Out>$(IntermediateOutputPath)argon2/</KedgeArgon2Out>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(PublishAot)' == 'true'">
     <DirectPInvoke Include="argon2" />
+    <NativeLibrary Include="$(KedgeArgon2Out)libargon2.a" />
     <KedgeArgon2Source Include="$(KedgeArgon2Dir)src/argon2.c;$(KedgeArgon2Dir)src/core.c;$(KedgeArgon2Dir)src/encoding.c;$(KedgeArgon2Dir)src/ref.c;$(KedgeArgon2Dir)src/thread.c;$(KedgeArgon2Dir)src/blake2/blake2b.c" />
+    <KedgeArgon2Header Include="$(KedgeArgon2Dir)include/*.h;$(KedgeArgon2Dir)src/**/*.h" />
   </ItemGroup>
-
-  <!-- Added before SetupOSSpecificProps, which turns NativeLibrary items into
-       linker arguments. The path depends on the RID-specific intermediate
-       directory, which is only final once targets run. -->
-  <Target Name="KedgeArgon2Paths" Condition="'$(PublishAot)' == 'true'" BeforeTargets="SetupOSSpecificProps">
-    <PropertyGroup>
-      <KedgeArgon2Lib>$(IntermediateOutputPath)argon2/libargon2.a</KedgeArgon2Lib>
-    </PropertyGroup>
-    <ItemGroup>
-      <NativeLibrary Include="$(KedgeArgon2Lib)" />
-    </ItemGroup>
-  </Target>
 
   <Target Name="KedgeBuildArgon2"
       Condition="'$(PublishAot)' == 'true'"
       BeforeTargets="LinkNative"
-      DependsOnTargets="SetupOSSpecificProps;KedgeArgon2Paths"
-      Inputs="@(KedgeArgon2Source);$(MSBuildThisFileFullPath)"
-      Outputs="$(KedgeArgon2Lib)">
+      DependsOnTargets="SetupOSSpecificProps"
+      Inputs="@(KedgeArgon2Source);@(KedgeArgon2Header);$(MSBuildThisFileFullPath)"
+      Outputs="$(KedgeArgon2Out)libargon2.a">
     <PropertyGroup>
-      <_KedgeArgon2Obj>$(IntermediateOutputPath)argon2/obj/</_KedgeArgon2Obj>
       <_KedgeArgon2Target Condition="'$(TargetTriple)' != ''">--target=$(TargetTriple)</_KedgeArgon2Target>
       <_KedgeArgon2Flags>$(_KedgeArgon2Target) -std=c89 -O3 -fPIC -fvisibility=hidden -pthread -I&quot;$(KedgeArgon2Dir)include&quot; -I&quot;$(KedgeArgon2Dir)src&quot;</_KedgeArgon2Flags>
     </PropertyGroup>
-    <RemoveDir Directories="$(_KedgeArgon2Obj)" />
-    <MakeDir Directories="$(_KedgeArgon2Obj)" />
-    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(_KedgeArgon2Flags) -c &quot;%(KedgeArgon2Source.Identity)&quot; -o &quot;$(_KedgeArgon2Obj)%(KedgeArgon2Source.Filename).o&quot;" />
-    <Delete Files="$(KedgeArgon2Lib)" />
-    <Exec Command="ar rcs &quot;$(KedgeArgon2Lib)&quot; &quot;$(_KedgeArgon2Obj)&quot;*.o" />
+    <ItemGroup>
+      <_KedgeArgon2Object Include="@(KedgeArgon2Source->'$(KedgeArgon2Out)%(Filename).o')" />
+    </ItemGroup>
+    <MakeDir Directories="$(KedgeArgon2Out)" />
+    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(_KedgeArgon2Flags) -c &quot;%(KedgeArgon2Source.Identity)&quot; -o &quot;$(KedgeArgon2Out)%(KedgeArgon2Source.Filename).o&quot;" />
+    <Delete Files="$(KedgeArgon2Out)libargon2.a" />
+    <Exec Command="ar rcs &quot;$(KedgeArgon2Out)libargon2.a&quot; @(_KedgeArgon2Object->'&quot;%(Identity)&quot;', ' ')" />
   </Target>
 </Project>
