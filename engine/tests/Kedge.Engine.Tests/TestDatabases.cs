@@ -21,7 +21,7 @@ public static class TestDatabases
 
     public enum Kdf { Aes, Argon2d, Argon2id }
 
-    public static CompositeKey Key(string password = Password, byte[]? keyFile = null)
+    public static CompositeKey Key(string? password = Password, byte[]? keyFile = null)
     {
         var k = new CompositeKey();
         if (password != null) k.AddUserKey(new KcpPassword(password));
@@ -29,7 +29,7 @@ public static class TestDatabases
         return k;
     }
 
-    public static KeyInput KeyInput(string password = Password, byte[]? keyFile = null) => new()
+    public static KeyInput KeyInput(string? password = Password, byte[]? keyFile = null) => new()
     {
         HasPassword = password != null,
         Password = password != null ? Encoding.UTF8.GetBytes(password) : default,

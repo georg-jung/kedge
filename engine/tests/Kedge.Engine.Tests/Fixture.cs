@@ -14,8 +14,8 @@ internal sealed record Fixture(string File, string? Password, string? KeyFile, s
     public byte[] Data => System.IO.File.ReadAllBytes(Path.Combine(Dir, File));
     private byte[]? KeyFileData => KeyFile == null ? null : System.IO.File.ReadAllBytes(Path.Combine(Dir, KeyFile));
 
-    public CompositeKey Key() => TestDatabases.Key(Password!, KeyFileData);
-    public KeyInput KeyInput() => TestDatabases.KeyInput(Password!, KeyFileData);
+    public CompositeKey Key() => TestDatabases.Key(Password, KeyFileData);
+    public KeyInput KeyInput() => TestDatabases.KeyInput(Password, KeyFileData);
 
     public static IEnumerable<Fixture> All()
     {
