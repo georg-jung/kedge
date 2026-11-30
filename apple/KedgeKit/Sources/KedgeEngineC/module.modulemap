@@ -1,0 +1,5 @@
+module KedgeEngineC [system] {
+    header "kedge_engine.h"
+    link "KedgeEngine"
+    export *
+}

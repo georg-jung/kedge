@@ -1,0 +1,2 @@
+import KedgeEngineC
+let KEDGE_ABI_VERSION_FOR_TESTS: Int32 = KEDGE_ABI_VERSION
