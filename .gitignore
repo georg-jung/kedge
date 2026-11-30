@@ -5,6 +5,7 @@ xcuserdata/
 DerivedData/
 /apple/Kedge.xcodeproj/
 /apple/build/
+/apple/build-ui/
 .swiftpm/
 .build/
 
