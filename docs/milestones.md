@@ -4,7 +4,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
 
 ## M0: Bootstrap
 - Repository layout, architecture notes, this plan, license.
-- CI: engine tests on Linux, which is cheap. The macOS build is manual or runs on a self-hosted Mac runner.
+- CI: engine tests on Linux; the macOS build and tests on GitHub-hosted macOS runners.
 
 ## M1: Open, view and save a local KDBX
 **Engine**
@@ -31,7 +31,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
 Kedge is developed largely with AI agents, so the tests are the safety net and the specification.
 - `AGENTS.md`: how to build and test each layer, where tests go, and the invariants no change may break.
 - View logic pulled out of SwiftUI views into plain, unit-tested types.
-- XCUITest end-to-end flows against the real app (on demand in CI).
+- XCUITest end-to-end flows against the real app, in CI.
 - KeePassXC as a second interop oracle for the engine.
 - Coverage in the CI summary for engine, KedgeKit and app.
 

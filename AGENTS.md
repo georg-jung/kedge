@@ -14,7 +14,7 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
    - App Sandbox on. No polling: work happens on user action or a system notification.
 4. **Keep it simple.** Kedge doesn't need to handle every edge case in-app. When a rare case can be handed to KeePass or KeePassXC with a clear message, prefer that to a new flow.
 5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. Merge PRs with rebase or a merge commit, not squash.
-6. **The repository is public-facing.** No comparisons to other products, and no private or distribution deliberations, in code, docs or commit messages.
+6. **The repository is public-facing.** Don't liken Kedge to commercial products or position it against them. Naming other projects as a reference or for interop is fine. No private or distribution deliberations in code, docs or commit messages.
 
 ## Test layers
 
@@ -38,4 +38,4 @@ Where a new test goes:
 
 Requirements are in the [README](README.md). The engine dylib must be built before KedgeKit or the app: `make engine` writes `build/engine/current/`. `make xcode` generates `apple/Kedge.xcodeproj` from `apple/project.yml`; never commit the generated project.
 
-CI (`.github/workflows/ci.yml`) runs for pull requests, pushes to master and manual runs. Linux runs the engine tests (JIT and AOT, with KeePassXC) and the KedgeKit tests. A self-hosted Apple silicon Mac runs the engine tests under AOT, the KedgeKit tests, and the app's unit tests. It builds the UI tests on every run and runs them on manual runs (Actions → CI → Run workflow), until they have proven stable on the runner.
+CI (`.github/workflows/ci.yml`) runs for pull requests, pushes to master and manual runs, on GitHub-hosted runners. Linux runs the engine tests (JIT and AOT, with KeePassXC) and the KedgeKit tests. macOS (Apple silicon) runs the engine tests under AOT, the KedgeKit tests, the app's unit tests and the UI tests.

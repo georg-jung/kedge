@@ -63,29 +63,20 @@ jobs:
             --cobertura build/coverage/engine.cobertura.xml \
             --llvm-cov-json "$(cd apple/KedgeKit && swift test --show-codecov-path)" >> "$GITHUB_STEP_SUMMARY"
 
-  # The Mac build runs on a self-hosted Apple silicon runner (no hosted macOS
-  # minutes). Never run untrusted fork PRs on it.
+  # The Mac build runs on a GitHub-hosted Apple silicon VM: a fresh machine per
+  # run, so the UI tests can take over its mouse and keyboard.
   macos:
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    env:
-      PATH: /opt/homebrew/bin:/usr/local/share/dotnet:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
       - name: Toolchain
         run: |
-          # Prefer the newest installed Xcode, without requiring `sudo xcode-select`.
-          # The engine and KedgeKit steps work with the Command Line Tools alone;
-          # only the app build needs Xcode.
-          XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
-          if [[ -n "$XCODE" ]]; then
-            echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
-            export DEVELOPER_DIR="$XCODE/Contents/Developer"
-            xcodebuild -version
-          else
-            echo "::warning::No Xcode in /Applications; using $(xcode-select -p). The app build step will fail."
-          fi
+          brew install xcodegen
+          xcodebuild -version
           sw_vers
           swift --version
           dotnet --version
@@ -96,24 +87,9 @@ jobs:
           dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r osx-arm64 -p:PublishAot=true -o build/tests-aot
           build/tests-aot/Kedge.Engine.Tests
       - name: KedgeKit tests against the AOT dylib
-        run: |
-          cd apple/KedgeKit
-          if [[ -n "${DEVELOPER_DIR:-}" ]]; then
-            swift test
-          else
-            # The Command Line Tools ship neither XCTest nor the Swift Testing
-            # macro plugin, so the test target can't build; build the library.
-            echo "::warning::No Xcode: building KedgeKit only, tests skipped."
-            swift build
-          fi
+        run: cd apple/KedgeKit && swift test
       - name: Generate Xcode project
-        run: |
-          if [[ -z "${DEVELOPER_DIR:-}" ]]; then
-            echo "::error::Building the app needs Xcode. Install it on the runner machine (App Store or developer.apple.com)."
-            exit 1
-          fi
-          command -v xcodegen >/dev/null || { echo "::error::xcodegen missing: brew install xcodegen"; exit 1; }
-          cd apple && xcodegen generate
+        run: cd apple && xcodegen generate
       - name: Build app and run its tests
         run: |
           set -o pipefail
@@ -125,16 +101,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/xcodebuild.log \
             | grep -E "error:|warning:|✔|✘|Test run|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild.log
-      # The UI tests only run on demand; make sure they still compile.
-      - name: Build UI tests
-        if: github.event_name != 'workflow_dispatch'
-        run: |
-          set -o pipefail
-          xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
-            -derivedDataPath apple/build -destination 'platform=macOS,arch=arm64' \
-            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build/xcodebuild-ui-build.log \
-            | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
-          grep -q "BUILD SUCCEEDED" build/xcodebuild-ui-build.log
       - name: Coverage summary (app)
         continue-on-error: true
         run: |
@@ -147,19 +113,13 @@ jobs:
           ls -la "$APP/Contents/Frameworks"
           otool -L "$APP/Contents/MacOS/Kedge" | grep -i kedge
           du -sh "$APP"
-      # End-to-end UI tests take over the runner Mac's mouse and keyboard:
-      # manual runs only (Actions → CI → Run workflow). They need an unlocked GUI
-      # session, and UI automation allowed on the runner: once with
-      # `sudo automationmodetool enable-automationmode-without-authentication`,
-      # or approved at the Mac each run. The step timeout keeps an unanswered
-      # prompt from holding the runner. The app is ad-hoc signed without the
-      # sandbox (an ad-hoc build with a new signature would ask for access to
-      # its own container every time), so sandbox access isn't covered here.
-      # Without a Team ID, the hardened runtime's library validation would
-      # reject the ad-hoc signed engine dylib and test bundle, so it's off too.
+      # End-to-end UI tests. The app is ad-hoc signed without the sandbox (an
+      # ad-hoc build with a new signature would ask for access to its own
+      # container every time), so sandbox access isn't covered here. Without a
+      # Team ID, the hardened runtime's library validation would reject the
+      # ad-hoc signed engine dylib and test bundle, so it's off too.
       - name: UI tests (end to end)
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           set -o pipefail
           rm -rf build/ui.xcresult
@@ -171,17 +131,17 @@ jobs:
             | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild-ui.log
       - name: Coverage summary (UI tests)
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always()
         continue-on-error: true
         run: |
           [ -d build/ui.xcresult ] || exit 0 # the UI tests didn't run
           # Report first: if xccov fails, nothing half-written lands in the summary.
           report=$(xcrun xccov view --report --only-targets build/ui.xcresult)
           { echo '### Coverage (UI tests)'; echo '```'; echo "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      # Kept for every manual run, passed or failed: the result bundle has
-      # screenshots and screen recordings of each test.
+      # On failure: the result bundle has screenshots and screen recordings of
+      # each test.
       - name: Keep UI test results
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: ui-test-results

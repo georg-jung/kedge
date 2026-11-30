@@ -7,8 +7,9 @@ import XCTest
 /// unlock test opens and unlocks the way a user does; the others start in
 /// the unlocked browser (UITestHooks in the app).
 ///
-/// These drive the mouse and keyboard of the Mac they run on. CI runs them
-/// on demand only (own scheme, `KedgeUITests`).
+/// These drive the mouse and keyboard of the Mac they run on (own scheme,
+/// `KedgeUITests`, so ⌘U doesn't start them). CI runs them on a fresh
+/// GitHub-hosted macOS VM.
 @MainActor
 final class KedgeUITests: XCTestCase {
     private func launch(with database: TestDatabase) -> XCUIApplication {

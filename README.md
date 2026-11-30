@@ -6,8 +6,6 @@ A native macOS client for KeePass databases: polished, fast, and at home on the 
 - **KeePass-compatible.** Reads KDBX 3.1 and 4.x and writes exactly what KeePass 2.62 writes (KDBX 4.x), using the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
 - **Planned:** macOS AutoFill (credential provider), Touch ID and quick unlock, and direct OneDrive sync over Microsoft Graph.
 
-> Status: early bootstrap. See [docs/milestones.md](docs/milestones.md).
-
 ## Documentation
 
 | Document | What's in it |
@@ -30,7 +28,7 @@ apple/                  Swift side
   Kedge/                macOS app (SwiftUI, AppKit where needed)
   KedgeTests/           app tests: save/merge/lock state machine, browser and editor logic
   KedgeUITests/         end-to-end UI tests (XCUITest)
-  KedgeAutoFill/        credential provider extension (spike in M2)
+  KedgeAutoFill/        credential provider extension (planned, M2)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
 scripts/                build and maintenance scripts
