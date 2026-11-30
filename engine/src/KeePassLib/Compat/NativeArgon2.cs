@@ -4,8 +4,9 @@
 // library (KeePass's own DLL on Windows, a distribution's libargon2.so.0/.1 on
 // Linux). Kedge instead links the reference libargon2 (engine/native/argon2)
 // statically into every Native AOT build (engine/native/Argon2.targets), so
-// this import becomes a direct call. JIT builds have no such library: the
-// call throws DllNotFoundException and Argon2Kdf falls back to its managed
+// this import becomes a direct call. JIT builds normally find no such library
+// (unless a system libargon2 is installed, which computes the same): the call
+// throws DllNotFoundException and Argon2Kdf falls back to its managed
 // implementation, as upstream does.
 // Wired up by the "KeePassLib patch: use Kedge's statically linked libargon2"
 // commit in upstream/KeePassLib/Cryptography/KeyDerivation/Argon2Kdf.cs.
