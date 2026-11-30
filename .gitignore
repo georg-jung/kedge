@@ -1,0 +1,19 @@
+# macOS / Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+/apple/Kedge.xcodeproj/
+/apple/build/
+.swiftpm/
+.build/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Engine build output consumed by Xcode / SwiftPM
+/build/

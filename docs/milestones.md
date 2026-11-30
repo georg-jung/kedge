@@ -1,0 +1,67 @@
+# Milestones
+
+Each milestone is a **vertical slice**: something that works end to end, from KDBX bytes to UI, and that is tested against KeePassLib as the oracle. The later milestones are the plan, not a commitment. We re-plan after each slice.
+
+## M0: Bootstrap
+- Repository layout, architecture notes, this plan, license.
+- CI: engine tests on Linux, which is cheap. The macOS build is manual or runs on a self-hosted Mac runner.
+
+## M1: Open, view and save a local KDBX  ← *current*
+**Engine**
+- Pristine KeePassLib 2.62 import. Minimal patch commits so it builds for `net10.0` with Native AOT: trim/AOT-safe, no WinForms/System.Drawing/DPAPI, key file from bytes.
+- `Kedge.Engine` facade and C ABI: open, create, snapshot, get-secret, apply (edit, add or delete entries and groups), save, merge, close.
+- Tests:
+  - round-trip fidelity (KDBX 3.1/4.x; AES-KDF, Argon2d, Argon2id; AES, ChaCha20; key files)
+  - merge equals KeePassLib `Synchronize`
+  - ABI tests through the AOT library
+
+**App**
+- `KedgeKit` (Swift wrapper, `Codable` model), tested on macOS and Linux.
+- Sandboxed app with the app group entitlement:
+  - Open… with security-scoped bookmarks and a recent-databases list.
+  - Unlock with a password and/or key file.
+  - Three-pane browser: group tree, entry list with quick search, entry detail.
+  - Reveal or copy a password; the pasteboard is marked concealed and cleared after a timeout.
+  - Edit standard fields, add or delete entries (deleting goes to the recycle bin).
+  - ⌘S save: coordinated read-check-write. If the file changed on disk, merge with KeePassLib Synchronize first. Never overwrite blindly.
+
+**Done when:** a database created by Windows KeePass opens, can be edited and saved in Kedge, and still opens in Windows KeePass with nothing lost. A save while KeePass on Windows has also saved merges both sets of edits.
+
+## M2: AutoFill spike and native Argon2
+- Statically link libargon2 into the engine dylib. Benchmark it against managed Argon2 with KeePass's 1 s and 2 s parameters.
+- Minimal `ASCredentialProviderViewController` extension:
+  - links the engine dylib
+  - opens a KDBX copy from the app group container
+  - fills one credential
+- Measure cold start, peak memory and KDF time inside the extension. **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit.
+
+## M3: Everyday editing parity
+- Group create, rename, move and delete; drag and drop.
+- Entry history (view and restore); attachments (add, export, Quick Look); custom string fields (protected flag); tags; expiry; custom icons (view).
+- Password generator, based on KeePassLib `PwGenerator` profiles.
+- Undo/redo (`UndoManager`), autosave after committed edits, `NSFilePresenter` live reload and merge.
+- Auto-lock on sleep, screen lock and idle (notification-driven); lock all (⌘L).
+- KeePass-style search options (fields, regex) in the engine; tokens in the search field.
+
+## M4: Touch ID and quick unlock
+- Keychain-cached transformed key, keyed by the KDF salt hash. `.biometryCurrentSet`, ThisDeviceOnly, shared access group, expiry enforced by Kedge (timeout, reboot, manual lock).
+- KeePassLib patches: open with a precomputed transformed key; optionally keep the KDF salt on save.
+- Separate opt-in: store the composite (password-equivalent) key.
+
+## M5: AutoFill as a feature
+- Populate `ASCredentialIdentityStore` from all unlocked databases' entries (no secrets).
+- URL and domain matching close to KeePass/KeePassXC conventions.
+- TOTP (KeePass `TimeOtp-*` fields).
+- Fill from the app group cache. Unlock with quick unlock.
+- Passkeys **(open)**: there is no standard KDBX representation yet. Look at what KeePassXC stores.
+
+## M6: OneDrive via Microsoft Graph
+- OAuth 2.0 PKCE with `ASWebAuthenticationSession`. Refresh token in the keychain. No MSAL unless it pays for itself.
+- `DatabaseSource` for a drive item: download, upload with `If-Match: eTag`, HTTP 412 → read, merge, retry.
+- Local cache in the app group container; offline edits queue and are merged on reconnect.
+- Change detection on activate, unlock and save. A low-frequency check while unlocked only if we can justify it. No push channel without a server.
+
+## M7: Polish and distribution
+- Signing, notarization, packaging.
+- Import/export (CSV, KeePass XML), print, localization, accessibility audit, Help.
+- KeePass features that need macOS equivalents: triggers, plugins (no), Auto-Type (replaced by AutoFill).
