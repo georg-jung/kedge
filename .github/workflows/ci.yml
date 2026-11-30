@@ -29,8 +29,20 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Engine tests (JIT)
-        run: dotnet run --project engine/tests/Kedge.Engine.Tests -c Release
+      - name: Install KeePassXC (interop oracle)
+        run: |
+          # Fails the job if it can't be installed: the interop tests would
+          # silently skip without it.
+          sudo apt-get update -q
+          sudo apt-get install -y -q keepassxc
+          echo "KEDGE_KEEPASSXC_CLI=$(command -v keepassxc-cli)" >> "$GITHUB_ENV"
+          keepassxc-cli --version
+      - name: Engine tests (JIT, with coverage)
+        run: |
+          dotnet run --project engine/tests/Kedge.Engine.Tests -c Release -- \
+            --coverage --coverage-output-format cobertura \
+            --coverage-output "$PWD/build/coverage/engine.cobertura.xml" \
+            --coverage-settings "$PWD/engine/tests/coverage.settings.xml"
       - name: Engine tests (Native AOT)
         run: |
           dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r linux-x64 -p:PublishAot=true -o build/tests-aot
@@ -40,13 +52,22 @@ jobs:
       - name: KedgeKit tests against the AOT library
         run: |
           swift --version
-          cd apple/KedgeKit && swift test
+          cd apple/KedgeKit
+          swift test --enable-code-coverage
+      # Coverage is informational: a reporting problem shows as a warning and
+      # never fails the job.
+      - name: Coverage summary
+        continue-on-error: true
+        run: |
+          python3 -I scripts/coverage-summary.py --title "Coverage (Linux)" \
+            --cobertura build/coverage/engine.cobertura.xml \
+            --llvm-cov-json "$(cd apple/KedgeKit && swift test --show-codecov-path)" >> "$GITHUB_STEP_SUMMARY"
 
   # The Mac build runs on a self-hosted Apple silicon runner (no hosted macOS
   # minutes). Never run untrusted fork PRs on it.
   macos:
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 30
+    timeout-minutes: 45
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       PATH: /opt/homebrew/bin:/usr/local/share/dotnet:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
@@ -96,15 +117,64 @@ jobs:
       - name: Build app and run its tests
         run: |
           set -o pipefail
+          rm -rf build/app.xcresult
           xcodebuild -project apple/Kedge.xcodeproj -scheme Kedge -configuration Debug \
             -derivedDataPath apple/build -destination 'platform=macOS,arch=arm64' \
+            -resultBundlePath build/app.xcresult -enableCodeCoverage YES \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/xcodebuild.log \
             | grep -E "error:|warning:|✔|✘|Test run|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild.log
+      # The UI tests only run on demand; make sure they still compile.
+      - name: Build UI tests
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          set -o pipefail
+          xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
+            -derivedDataPath apple/build -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build/xcodebuild-ui-build.log \
+            | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build/xcodebuild-ui-build.log
+      - name: Coverage summary (app)
+        continue-on-error: true
+        run: |
+          { echo '### Coverage (app)'; echo '```'; xcrun xccov view --report --only-targets build/app.xcresult; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Inspect app bundle
         run: |
           APP=apple/build/Build/Products/Debug/Kedge.app
           ls -la "$APP/Contents/Frameworks"
           otool -L "$APP/Contents/MacOS/Kedge" | grep -i kedge
           du -sh "$APP"
+      # End-to-end UI tests take over the runner Mac's mouse and keyboard:
+      # manual runs only (Actions → CI → Run workflow). They need an unlocked GUI
+      # session, and UI automation allowed on the runner: once with
+      # `sudo automationmodetool enable-automationmode-without-authentication`,
+      # or approved at the Mac each run. The step timeout keeps an unanswered
+      # prompt from holding the runner. The app is ad-hoc signed without the
+      # sandbox (an ad-hoc build with a new signature would ask for access to
+      # its own container every time), so sandbox access isn't covered here.
+      # Without a Team ID, the hardened runtime's library validation would
+      # reject the ad-hoc signed engine dylib and test bundle, so it's off too.
+      - name: UI tests (end to end)
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          rm -rf build/ui.xcresult
+          xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
+            -derivedDataPath apple/build-ui -destination 'platform=macOS,arch=arm64' \
+            -resultBundlePath build/ui.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test 2>&1 | tee build/xcodebuild-ui.log \
+            | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build/xcodebuild-ui.log
+      - name: Keep UI test results
+        if: failure() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-results
+          path: |
+            build/ui.xcresult
+            build/xcodebuild-ui.log
+          retention-days: 7
+          if-no-files-found: ignore

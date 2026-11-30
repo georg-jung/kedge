@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings for Microsoft.Testing.Extensions.CodeCoverage (coverage-settings option):
+     measure only the engine and KeePassLib, not the tests, TUnit or the BCL. -->
+<Configuration>
+  <CodeCoverage>
+    <ModulePaths>
+      <Include>
+        <ModulePath>.*Kedge\.Engine\.dll$</ModulePath>
+        <ModulePath>.*KeePassLib\.dll$</ModulePath>
+      </Include>
+    </ModulePaths>
+  </CodeCoverage>
+</Configuration>
