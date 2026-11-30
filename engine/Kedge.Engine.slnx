@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KeePassLib/KeePassLib.csproj" />
+    <Project Path="src/Kedge.Engine/Kedge.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Kedge.Engine.Tests/Kedge.Engine.Tests.csproj" />
+  </Folder>
+</Solution>

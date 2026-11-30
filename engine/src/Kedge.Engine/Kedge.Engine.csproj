@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Kedge engine: KeePassLib plus a small facade with a C ABI
+    (include/kedge_engine.h). Published with Native AOT as a shared library:
+      dotnet publish -c Release -r osx-arm64   (see scripts/build-engine.sh)
+  -->
+  <PropertyGroup>
+    <AssemblyName>Kedge.Engine</AssemblyName>
+    <RootNamespace>Kedge.Engine</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Native AOT shared library -->
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <StripSymbols>true</StripSymbols>
+
+    <!-- Small, quiet runtime: no ICU, no background GC thread, no server GC. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <AutoreleasePoolSupport>false</AutoreleasePoolSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <UseNativeHttpHandler>false</UseNativeHttpHandler>
+    <DebuggerSupport>false</DebuggerSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KeePassLib/KeePassLib.csproj" />
+    <InternalsVisibleTo Include="Kedge.Engine.Tests" />
+  </ItemGroup>
+
+  <!-- Give the library a soname matching libKedgeEngine.so. On macOS ILC
+       overrides -install_name; scripts/build-engine.sh fixes it there. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <LinkerArg Include="-Wl,-soname,libKedgeEngine.so" />
+  </ItemGroup>
+</Project>
