@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
+import KedgeCore
+import SwiftUI
+
+@main
+struct KedgeApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        Window("Welcome to Kedge", id: WindowID.launcher) {
+            LauncherView()
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.presented)
+
+        // One window per open database; native window tabs come for free.
+        WindowGroup(id: WindowID.database, for: DatabaseLocation.self) { $location in
+            if let location {
+                DatabaseWindow(location: location)
+            }
+        }
+        .defaultSize(width: 1100, height: 700)
+        .commands { KedgeCommands() }
+    }
+}
+
+enum WindowID {
+    static let launcher = "launcher"
+    static let database = "database"
+}
+
+/// App-wide UI state that crosses windows.
+@MainActor @Observable
+final class AppState {
+    static let shared = AppState()
+    /// Show the New Database sheet in the launcher (also when it opens later).
+    var showNewDatabase = false
+    /// A just-created, unlocked session waiting for its window. Window values
+    /// must be Codable, a live session isn't.
+    var createdSessions: [DatabaseLocation.ID: (DatabaseSession, VersionToken)] = [:]
+}
+
+extension FocusedValues {
+    @Entry var database: DatabaseDocument?
+}
+
+struct KedgeCommands: Commands {
+    @FocusedValue(\.database) private var database
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Entry") { database?.newEntryRequests += 1 }
+                .keyboardShortcut("n")
+                .disabled(database?.phase != .unlocked)
+
+            Button("New Database…") {
+                AppState.shared.showNewDatabase = true
+                openWindow(id: WindowID.launcher)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option])
+
+            Button("Open Database…") {
+                if let location = FilePanels.chooseDatabase() { openWindow(id: WindowID.database, value: location) }
+            }
+            .keyboardShortcut("o")
+        }
+        // After the standard Close (⌘W). Closing after a failed save is
+        // blocked by windowDismissBehavior (DatabaseContentView).
+        CommandGroup(after: .saveItem) {
+            Button("Save") { Task { await database?.save() } }
+                .keyboardShortcut("s")
+                .disabled(database?.hasUnsavedChanges != true || database?.saveBlock != nil)
+
+            Button("Lock") { database?.lock() }
+                .keyboardShortcut("l")
+                .disabled(database?.phase != .unlocked || database?.mustNotClose == true)
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Don't quit while a database has changes that couldn't be saved.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let unsaved = DatabaseDocument.openDocuments.values.filter(\.mustNotClose)
+        guard !unsaved.isEmpty else { return .terminateNow }
+        Task { @MainActor in
+            for document in unsaved { await document.save() }
+            let stillUnsaved = unsaved.filter(\.mustNotClose)
+            var quit = stillUnsaved.isEmpty
+            if !quit {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Some changes couldn't be saved.")
+                alert.informativeText = stillUnsaved.map(\.displayName).joined(separator: ", ")
+                alert.addButton(withTitle: String(localized: "Cancel"))
+                alert.addButton(withTitle: String(localized: "Quit Anyway"))
+                quit = alert.runModal() == .alertSecondButtonReturn
+            }
+            sender.reply(toApplicationShouldTerminate: quit)
+        }
+        return .terminateLater
+    }
+}

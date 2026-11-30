@@ -1,0 +1,16 @@
+// Shared build settings for Kedge targets.
+//
+// Identifiers are placeholders until the final ones are registered. Put your
+// own DEVELOPMENT_TEAM (and any overrides) into Config/Local.xcconfig, which
+// is not committed:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   KEDGE_BUNDLE_ID_PREFIX = com.example.kedge
+
+KEDGE_BUNDLE_ID_PREFIX = app.kedge
+
+// App group shared by the app and the AutoFill extension (M2). On macOS the
+// group ID is prefixed with the team ID.
+KEDGE_APP_GROUP = $(TeamIdentifierPrefix)$(KEDGE_BUNDLE_ID_PREFIX)
+
+#include? "Local.xcconfig"

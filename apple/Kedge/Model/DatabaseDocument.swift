@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import Foundation
+import KedgeCore
+import Observation
+
+/// One database window: where the bytes live, the engine session while
+/// unlocked, the latest snapshot for the UI, and the save state machine.
+///
+/// Every async operation captures `generation` when it starts and re-checks it
+/// after each `await`: `lock()` bumps it, so work that started before a lock
+/// can never touch the state of the locked (or re-unlocked) document.
+@MainActor @Observable
+final class DatabaseDocument {
+    enum Phase: Equatable {
+        case locked
+        case unlocking
+        case unlocked
+    }
+
+    /// Why saving stopped and needs the user. Edits stay in memory.
+    enum SaveBlock {
+        /// The stored file has a master key we don't know (changed elsewhere).
+        /// Kedge doesn't merge across a key change: the user saves a copy or
+        /// discards, then unlocks with the new key (docs/architecture.md §5.2).
+        case keyChanged
+        /// The file at our path is now a different database. Never merged.
+        case differentDatabase
+        /// The file was moved or deleted. Never recreated.
+        case fileMissing
+    }
+
+    enum SaveStatus {
+        case idle
+        case saving
+        case failed(String)
+        case blocked(SaveBlock)
+    }
+
+    private(set) var location: DatabaseLocation?
+    private(set) var phase: Phase = .locked
+    private(set) var snapshot: Snapshot? {
+        didSet { snapshotVersion &+= 1 }
+    }
+    /// Changes whenever `snapshot` is replaced; cheaper to observe than the snapshot itself.
+    private(set) var snapshotVersion = 0
+    private(set) var saveStatus: SaveStatus = .idle
+    /// Bumped by the New Entry command; the browser opens the editor.
+    var newEntryRequests = 0
+    /// The last error from an edit or reveal, for an alert; cleared by the UI.
+    var error: String?
+    /// Status line after a save that had to merge.
+    private(set) var lastMergeNote: String?
+
+    /// Committed changes in memory (edits, merges) vs. how many are written.
+    /// KeePassLib's Modified flag can't be used: the engine clears it when
+    /// serializing, before the write succeeds.
+    private var changeCount = 0
+    private var savedCount = 0
+    private var source: DatabaseSource
+    private let fallbackName: String
+    private var session: DatabaseSession?
+    private var generation = 0
+    /// Version of the stored file that our in-memory state is based on.
+    private var baseVersion: VersionToken?
+    /// The running save loop; callers await it instead of starting another.
+    private var saveTask: Task<Bool, Never>?
+    /// Edits applied in the engine whose result hasn't come back yet. They
+    /// count as unsaved: closing or quitting now would drop them.
+    private var editsInFlight = 0
+
+    /// Open documents, for the quit guard.
+    private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
+
+    var hasUnsavedChanges: Bool { changeCount != savedCount }
+    var isSaving: Bool { if case .saving = saveStatus { true } else { false } }
+    var saveBlock: SaveBlock? { if case .blocked(let block) = saveStatus { block } else { nil } }
+    /// The window stays open until everything is saved (or explicitly discarded).
+    var mustNotClose: Bool { hasUnsavedChanges || editsInFlight > 0 }
+    /// A save failed or is blocked: the user has to act.
+    var needsAttention: Bool {
+        switch saveStatus {
+        case .failed, .blocked: hasUnsavedChanges
+        case .idle, .saving: false
+        }
+    }
+    var displayName: String { snapshot?.database.name.nonEmpty ?? location?.name ?? fallbackName }
+
+    init(location: DatabaseLocation) throws {
+        let (url, refreshed) = try location.resolve()
+        self.location = refreshed ?? location
+        self.source = LocalFileSource(url: url)
+        self.fallbackName = location.name
+        if refreshed != nil { RecentDatabases.shared.note(refreshed!) }
+        Self.openDocuments[ObjectIdentifier(self)] = self
+    }
+
+    /// For a database created in this window: already unlocked.
+    init(location: DatabaseLocation, session: DatabaseSession, version: VersionToken) async throws {
+        let (url, _) = try location.resolve()
+        self.location = location
+        self.source = LocalFileSource(url: url)
+        self.fallbackName = location.name
+        self.session = session
+        self.baseVersion = version
+        self.snapshot = try await session.snapshot()
+        self.phase = .unlocked
+        Self.openDocuments[ObjectIdentifier(self)] = self
+    }
+
+    /// For tests: any source, no bookmarks or recents.
+    init(source: DatabaseSource, name: String) {
+        self.source = source
+        self.fallbackName = name
+    }
+
+    /// Called when the window goes away. The window can only close once
+    /// everything is saved (see `mustNotClose`), so nothing is lost here.
+    func close() {
+        lock()
+        Self.openDocuments[ObjectIdentifier(self)] = nil
+    }
+
+    // MARK: - Lock state
+
+    func unlock(password: String?, keyFileURL: URL?) async {
+        guard phase == .locked else { return }
+        let gen = generation
+        phase = .unlocking
+        error = nil
+        do {
+            let keyFile = try keyFileURL.map(Self.readKeyFile)
+            let stored = try await source.read()
+            let session = try await Self.open(stored.data, password: password, keyFile: keyFile?.data)
+            let snapshot = try await session.snapshot()
+            guard gen == generation else { return }
+            self.session = session
+            self.baseVersion = stored.version
+            self.snapshot = snapshot
+            phase = .unlocked
+            remember(keyFileBookmark: keyFile?.bookmark)
+            // The engine repairs some damage on open (e.g. duplicate UUIDs),
+            // as KeePass does. Save the repair like any other change.
+            if snapshot.database.modified {
+                changeCount += 1
+                await save()
+            }
+        } catch {
+            guard gen == generation else { return }
+            phase = .locked
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Drops the session (and with it all key material in the engine) and
+    /// invalidates every operation still in flight. Unsaved changes are
+    /// lost: callers only lock when there are none, or to discard them.
+    func lock() {
+        generation &+= 1
+        session = nil
+        saveTask = nil
+        editsInFlight = 0
+        lastMergeNote = nil
+        changeCount = 0
+        savedCount = 0
+        saveStatus = .idle
+        snapshot = nil
+        baseVersion = nil
+        phase = .locked
+    }
+
+    /// Throws away changes that couldn't be saved by locking.
+    func discardUnsavedChanges() {
+        lock()
+    }
+
+    // MARK: - Reading
+
+    func secret(_ field: String, of entry: ItemID) async -> SecureBytes? {
+        guard let session else { return nil }
+        let gen = generation
+        do { return try await session.field(field, of: entry) }
+        catch {
+            if gen == generation { self.error = error.localizedDescription }
+            return nil
+        }
+    }
+
+    // MARK: - Editing
+
+    /// Applies one edit and saves right away (macOS convention). This is
+    /// safe because saving merges instead of overwriting.
+    @discardableResult
+    func apply(_ command: DatabaseCommand) async -> CommandResult? {
+        guard let session else { return nil }
+        let gen = generation
+        editsInFlight += 1
+        defer { if gen == generation { editsInFlight -= 1 } }
+        do {
+            let result = try await session.apply(command)
+            guard gen == generation else { return nil }
+            guard result.changed else { return result }
+            changeCount += 1
+            lastMergeNote = nil
+            // Save even if refreshing the view fails: the change is in the engine.
+            if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
+            await save()
+            return result
+        } catch {
+            if gen == generation { self.error = error.localizedDescription }
+            return nil
+        }
+    }
+
+    // MARK: - Saving
+
+    /// Saves with optimistic concurrency. If the file changed since we read
+    /// it (KeePass on Windows, a sync client, ...), the other version is
+    /// merged in with KeePassLib's Synchronize and we try again. We never
+    /// overwrite blindly. Returns once everything committed so far is written,
+    /// or saving failed or is blocked (see `saveStatus`).
+    func save() async {
+        guard session != nil else { return }
+        if saveTask == nil {
+            let gen = generation
+            saveTask = Task { await self.saveLoop(generation: gen) }
+        }
+        _ = await saveTask?.value
+    }
+
+    /// The one running save: writes until nothing is unsaved, or a save
+    /// fails or is blocked. Edits made meanwhile are picked up by the next
+    /// iteration. It clears `saveTask` itself, as its last step on the main
+    /// actor, so a waiter never sees a finished task and an edit after that
+    /// point starts a new loop.
+    private func saveLoop(generation gen: Int) async -> Bool {
+        defer { if gen == generation { saveTask = nil } }
+        while gen == generation, let session, hasUnsavedChanges, saveBlock == nil {
+            saveStatus = .saving
+            guard await saveOnce(session, generation: gen) else { return false } // .failed or .blocked
+            guard gen == generation else { return false }
+            saveStatus = .idle
+        }
+        return true
+    }
+
+    func retrySave() async {
+        if !isSaving { saveStatus = .idle }
+        await save()
+    }
+
+    /// One save attempt, with merge-and-retry on conflict.
+    private func saveOnce(_ session: DatabaseSession, generation gen: Int) async -> Bool {
+        var merged = false
+        let succeeded = await attemptSave(session, generation: gen, merged: &merged)
+        // Show merged changes whether or not the write then went through.
+        if merged, let snapshot = try? await session.snapshot(), gen == generation {
+            self.snapshot = snapshot
+        }
+        return succeeded
+    }
+
+    private func attemptSave(_ session: DatabaseSession, generation gen: Int, merged: inout Bool) async -> Bool {
+        guard var ifMatch = baseVersion else {
+            saveStatus = .failed(String(localized: "The database has no stored version to save over."))
+            return false
+        }
+        var relocated = false
+        do {
+            for _ in 0..<5 {
+                let target = changeCount
+                let bytes = try await session.save()
+                guard gen == generation else { return false }
+                do {
+                    let written = try await source.write(bytes, ifMatch: ifMatch)
+                    guard gen == generation else { return false }
+                    baseVersion = written
+                    savedCount = target
+                    return true
+                } catch DatabaseSourceError.missing {
+                    guard gen == generation else { return false }
+                    // Moved or renamed (Finder, a sync client)? The bookmark
+                    // follows the file. Continue there; the root-group check
+                    // on merge still rejects a different database.
+                    if !relocated, relocate() {
+                        relocated = true
+                        continue
+                    }
+                    saveStatus = .blocked(.fileMissing)
+                    return false
+                } catch DatabaseSourceError.conflict(let current) {
+                    guard gen == generation else { return false }
+                    do {
+                        try await session.merge(current.data)
+                    } catch EngineError.invalidKey {
+                        if gen == generation { saveStatus = .blocked(.keyChanged) }
+                        return false
+                    } catch EngineError.differentDatabase {
+                        if gen == generation { saveStatus = .blocked(.differentDatabase) }
+                        return false
+                    }
+                    guard gen == generation else { return false }
+                    changeCount += 1
+                    ifMatch = current.version
+                    merged = true
+                    lastMergeNote = String(localized: "Merged changes from another app.")
+                }
+            }
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey:
+                String(localized: "The database keeps changing on disk. Try saving again.")])
+        } catch {
+            if gen == generation { saveStatus = .failed(error.localizedDescription) }
+            return false
+        }
+    }
+
+    /// Re-resolves the bookmark after the file went missing. Returns true if
+    /// it now points to an existing file elsewhere, which becomes the source.
+    private func relocate() -> Bool {
+        guard let location, let current = source as? LocalFileSource,
+              let resolved = try? location.resolve(),
+              resolved.url.standardizedFileURL != current.url.standardizedFileURL else { return false }
+        let (url, refreshed) = resolved
+        // Deleting in Finder moves the file to the Trash, and the bookmark
+        // follows it there. A trashed file counts as deleted.
+        guard !Self.isInTrash(url) else { return false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        source = LocalFileSource(url: url)
+        if let refreshed {
+            self.location = refreshed
+            RecentDatabases.shared.note(refreshed)
+        }
+        return true
+    }
+
+    /// The user's Trash (~/.Trash) or a volume's (/Volumes/X/.Trashes/<uid>).
+    /// Checked by path: in the sandbox, FileManager's trash directory is the
+    /// container's, not the user's.
+    nonisolated static func isInTrash(_ url: URL) -> Bool {
+        let components = url.standardizedFileURL.pathComponents
+        return components.contains(".Trash") || components.contains(".Trashes")
+    }
+
+    /// Writes the current state (including unsaved changes) to a new file
+    /// the user picked. An escape hatch when saving is blocked.
+    func saveCopy(to url: URL) async throws {
+        guard let session else { return }
+        // Never over the database's own file: that would be exactly the
+        // blind overwrite the blocked save is preventing.
+        if let current = source as? LocalFileSource,
+           url.standardizedFileURL.resolvingSymlinksInPath() == current.url.standardizedFileURL.resolvingSymlinksInPath() {
+            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey:
+                String(localized: "That's the database file itself. Choose a different file for the copy.")])
+        }
+        _ = try await LocalFileSource(url: url).create(try await session.save())
+    }
+
+    // MARK: - Keys
+
+    /// KeePass distinguishes "no password" from "empty password". The unlock
+    /// UI has one field: with a key file and an empty field, try key-file-only
+    /// first (the common case), then key file plus empty password.
+    private static func open(_ data: Data, password: String?, keyFile: Data?) async throws -> DatabaseSession {
+        if let keyFile, password?.isEmpty ?? true {
+            do {
+                return try await DatabaseSession.open(data, key: CompositeKey(password: nil, keyFile: keyFile))
+            } catch EngineError.invalidKey {
+                return try await DatabaseSession.open(data, key: CompositeKey(password: "", keyFile: keyFile))
+            }
+        }
+        return try await DatabaseSession.open(data, key: CompositeKey(password: password ?? "", keyFile: keyFile))
+    }
+
+    /// Reads a key file and makes a bookmark to preselect it next time. Both
+    /// need the security scope, so they happen together.
+    private static func readKeyFile(_ url: URL) throws -> (data: Data, bookmark: Data?) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        let bookmark = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        return (data, bookmark)
+    }
+
+    private func remember(keyFileBookmark: Data?) {
+        guard var location else { return }
+        location.keyFileBookmark = keyFileBookmark
+        self.location = location
+        RecentDatabases.shared.note(location)
+    }
+}
+
+extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}
