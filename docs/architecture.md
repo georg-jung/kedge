@@ -142,8 +142,8 @@ Guards around it:
 - **ABI tests** run against the AOT-compiled library, through the Swift `KedgeCore` tests on macOS and Linux.
 - **Second oracle: KeePassXC.** `KeePassXcInteropTests` check that KeePassXC reads what the engine writes (several KDFs, key files, unicode, protected and custom fields), and that the engine reads, edits and saves a database KeePassXC created. They run when `KEDGE_KEEPASSXC_CLI` points to the binary, which CI's Linux job installs, and are reported as skipped otherwise.
 - **App tests** (`apple/KedgeTests`) drive `DatabaseDocument`'s save, merge and lock state machine against the real engine and an in-memory `DatabaseSource`. They cover conflicts, missing or replaced files, failed writes and locking mid-edit. View logic that decides something (which entries a search shows and in which section, what an edit sends to the engine) lives in plain types (`BrowserLogic`, `EditorForm`, `RevealedValues`, and `DatabaseDocument`'s menu and quit rules) and is tested there, not through the UI.
-- **UI tests** (`apple/KedgeUITests`, XCUITest) run the real app end to end: the Open panel, unlock, search, add/edit/delete (and cancelling the editor), a concurrent change merged on save, a deleted file. They check the resulting file with the engine. Only the unlock test goes through the Open panel and the password field; the others start in the unlocked browser through Debug-only launch hooks (`UITestHooks`). They take over the Mac's mouse and keyboard, so CI builds them on every run and runs them on demand (`workflow_dispatch`). They run the app ad-hoc signed and without the sandbox, so sandbox access (security-scoped bookmarks) is not covered by them.
-- **Coverage** is reported in the CI job summary (engine, KedgeKit, app unit tests, and on manual runs the UI tests), and locally by `make coverage`. It is informational: a reporting problem is a warning, never a failed job.
+- **UI tests** (`apple/KedgeUITests`, XCUITest) run the real app end to end: the Open panel, unlock, search, add/edit/delete (and cancelling the editor), a concurrent change merged on save, a deleted file. They check the resulting file with the engine. Only the unlock test goes through the Open panel and the password field; the others start in the unlocked browser through Debug-only launch hooks (`UITestHooks`). They take over the Mac's mouse and keyboard; CI runs them on a fresh GitHub-hosted macOS VM. They run the app ad-hoc signed and without the sandbox, so sandbox access (security-scoped bookmarks) is not covered by them.
+- **Coverage** is reported in the CI job summary (engine, KedgeKit, app unit tests and UI tests), and locally by `make coverage`. It is informational: a reporting problem is a warning, never a failed job.
 
 | Layer | Where | Runs |
 |---|---|---|
@@ -151,7 +151,7 @@ Guards around it:
 | KeePassXC interop | `engine/tests` (TUnit) | every CI run, Linux |
 | C ABI and Swift wrapper | `apple/KedgeKit/Tests` (Swift Testing) | every CI run, Linux and macOS |
 | App logic and save state machine | `apple/KedgeTests` (Swift Testing) | every CI run, macOS |
-| End to end | `apple/KedgeUITests` (XCUITest) | on demand, macOS |
+| End to end | `apple/KedgeUITests` (XCUITest) | every CI run, macOS |
 
 ## 8. App structure (Swift)
 
