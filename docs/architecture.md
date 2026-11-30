@@ -129,7 +129,7 @@ Guards around it:
   - `UseSystemResourceKeys`
   - no `System.Net`
   - a GC heap hard limit in the extension if the spike says we need one
-- **Argon2** runs through native **libargon2**, statically linked into the dylib (M2). KeePassLib's managed Argon2 remains the reference implementation in tests.
+- **Argon2** runs through the reference **libargon2** (portable C, vendored in `engine/native/argon2`), statically linked into every Native AOT build by `engine/native/Argon2.targets`. JIT runs, such as `make engine-test`, use KeePassLib's managed Argon2. That managed code is the oracle the native path is tested against under AOT (`Argon2Tests`).
 - Native AOT cannot cross-compile from Linux or Windows to macOS. The macOS dylib is built on macOS, locally or in CI. Engine tests and a `linux-x64` AOT smoke build run anywhere.
 
 ## 7. Testing: KeePassLib as the oracle
