@@ -99,6 +99,22 @@ namespace KeePassLib.Keys
 			MemUtil.ZeroByteArray(pbFileData);
 		}
 
+		// KEDGE: construct from the key file's contents (the engine never
+		// opens files itself). Same format detection as the path-based
+		// constructors. The caller keeps ownership of pbKeyFileData.
+		public KcpKeyFile(byte[] pbKeyFileData)
+		{
+			if(pbKeyFileData == null) throw new ArgumentNullException("pbKeyFileData");
+
+			byte[] pbKey = LoadKeyFile(pbKeyFileData);
+
+			m_strPath = string.Empty;
+			m_pbKeyData = new ProtectedBinary(true, pbKey);
+
+			if(!object.ReferenceEquals(pbKey, pbKeyFileData))
+				MemUtil.ZeroByteArray(pbKey);
+		}
+
 		private static byte[] LoadKeyFile(byte[] pbFileData)
 		{
 			if(pbFileData == null) throw new ArgumentNullException("pbFileData");
