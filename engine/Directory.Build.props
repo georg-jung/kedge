@@ -7,5 +7,8 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Deterministic>true</Deterministic>
+    <!-- Nothing is packaged, and SourceLink rejects this repository's SHA-256
+         commit IDs ("not a valid commit hash") with some SDKs. -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>
