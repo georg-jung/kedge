@@ -40,9 +40,11 @@ targets:
     platform: macOS
     sources:
       - path: Kedge
+      - path: Shared
     dependencies:
       - package: KedgeKit
         product: KedgeCore
+      - target: KedgeAutoFill
       # Native AOT engine (scripts/build-engine.sh). Install name is
       # @rpath/libKedgeEngine.dylib; embedded into Contents/Frameworks.
       - framework: ../build/engine/current/libKedgeEngine.dylib
@@ -57,6 +59,7 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHumanReadableCopyright: "GPL-2.0-or-later. Includes KeePassLib © Dominik Reichl."
+        KedgeAppGroup: "$(KEDGE_APP_GROUP)"
     entitlements:
       path: Config/Kedge.entitlements
       properties:
@@ -74,6 +77,49 @@ targets:
     scheme:
       testTargets:
         - KedgeTests
+  # Password AutoFill (M2 spike). Embedded in Kedge.app/Contents/PlugIns and
+  # uses the app's copy of the engine library. The credential provider
+  # entitlement needs a provisioning profile: build with your team
+  # (Config/Local.xcconfig) to try it.
+  KedgeAutoFill:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: KedgeAutoFill
+      - path: Shared
+    dependencies:
+      - package: KedgeKit
+        product: KedgeCore
+      - framework: ../build/engine/current/libKedgeEngine.dylib
+        embed: false
+      - sdk: AuthenticationServices.framework
+    info:
+      path: Config/KedgeAutoFill-Info.plist
+      properties:
+        CFBundleDisplayName: Kedge
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        KedgeAppGroup: "$(KEDGE_APP_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController"
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+    entitlements:
+      path: Config/KedgeAutoFill.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - "$(KEDGE_APP_GROUP)"
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(KEDGE_BUNDLE_ID_PREFIX).Kedge.AutoFill"
+        PRODUCT_NAME: KedgeAutoFill
+        # Kedge.app/Contents/PlugIns/KedgeAutoFill.appex/Contents/MacOS -> Kedge.app/Contents/Frameworks
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../../../Frameworks"
   KedgeTests:
     type: bundle.unit-test
     platform: macOS

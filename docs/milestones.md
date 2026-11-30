@@ -41,7 +41,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
   - links the engine dylib
   - opens a KDBX copy from the app group container
   - fills one credential
-- Measure cold start, peak memory and KDF time inside the extension. **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit.
+- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit.
 
 ## M3: Everyday editing parity
 - Group create, rename, move and delete; drag and drop.
