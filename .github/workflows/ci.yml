@@ -86,6 +86,11 @@ jobs:
         run: |
           dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r osx-arm64 -p:PublishAot=true -o build/tests-aot
           build/tests-aot/Kedge.Engine.Tests
+      - name: Argon2 benchmark (native vs managed, informational)
+        continue-on-error: true
+        run: |
+          KEDGE_ARGON2_BENCH="$RUNNER_TEMP/argon2.md" build/tests-aot/Kedge.Engine.Tests --treenode-filter "/*/*/Argon2Benchmark/*"
+          cat "$RUNNER_TEMP/argon2.md" >> "$GITHUB_STEP_SUMMARY"
       - name: KedgeKit tests against the AOT dylib
         run: cd apple/KedgeKit && swift test
       - name: Generate Xcode project

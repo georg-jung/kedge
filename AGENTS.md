@@ -21,7 +21,7 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
 | What | Where | Run it |
 |---|---|---|
 | Engine, KeePassLib as the oracle (round-trip, merge, commands) | `engine/tests/Kedge.Engine.Tests` (TUnit) | `make engine-test` (any OS) |
-| Same suite under Native AOT | same | `dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r <rid> -p:PublishAot=true -o build/tests-aot && build/tests-aot/Kedge.Engine.Tests` |
+| Same suite under Native AOT, with native libargon2 (JIT runs use managed Argon2) | same | `dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r <rid> -p:PublishAot=true -o build/tests-aot && build/tests-aot/Kedge.Engine.Tests` |
 | Interop with KeePassXC | `KeePassXcInteropTests.cs` | set `KEDGE_KEEPASSXC_CLI=/path/to/keepassxc-cli`; skipped otherwise |
 | C ABI and Swift wrapper | `apple/KedgeKit/Tests` (Swift Testing) | `make kit-test` (macOS or Linux) |
 | App logic: save/merge/lock state machine, browser and editor logic | `apple/KedgeTests` (Swift Testing) | `make app-test` (macOS) |
