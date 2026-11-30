@@ -88,6 +88,16 @@ namespace KeePassLib.Native
 				if(g_iProcessArch >= 0) return (ArchitectureEx)g_iProcessArch;
 
 				ArchitectureEx a = ArchitectureEx.None;
+#if KEDGE // KEDGE: direct call instead of reflection (trim/AOT safe)
+				switch(RuntimeInformation.ProcessArchitecture)
+				{
+					case Architecture.X86: a = ArchitectureEx.X86; break;
+					case Architecture.X64: a = ArchitectureEx.X64; break;
+					case Architecture.Arm: a = ArchitectureEx.Arm; break;
+					case Architecture.Arm64: a = ArchitectureEx.Arm64; break;
+					default: break;
+				}
+#else
 				try
 				{
 					Type t = typeof(Marshal).Assembly.GetType(
@@ -123,6 +133,7 @@ namespace KeePassLib.Native
 					}
 				}
 				catch(Exception) { Debug.Assert(false); }
+#endif
 
 				g_iProcessArch = (int)a;
 				return a;
@@ -213,9 +224,14 @@ namespace KeePassLib.Native
 			// Mono returns PlatformID.Unix on MacOS, workaround this
 			if(g_opl.Value == PlatformID.Unix)
 			{
+#if KEDGE // KEDGE: don't spawn 'uname' (fails in sandboxes, slow)
+				if(RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+					g_opl = PlatformID.MacOSX;
+#else
 				if((RunConsoleApp("uname", null) ?? string.Empty).Trim().Equals(
 					"Darwin", StrUtil.CaseIgnoreCmp))
 					g_opl = PlatformID.MacOSX;
+#endif
 			}
 #endif
 
