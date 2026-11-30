@@ -3,122 +3,6 @@ import AppKit
 import KedgeCore
 import SwiftUI
 
-/// Everything the browser shows, derived once per snapshot so that views
-/// only do lookups.
-struct SnapshotIndex {
-    var groups: [ItemID: GroupRecord] = [:]
-    var entries: [ItemID: EntryRecord] = [:]
-    var customIcons: [ItemID: NSImage] = [:]
-    /// Child groups of the root: the root group is the database itself.
-    var topLevelGroups: [GroupNode] = []
-    var recycleBin: ItemID?
-    var recycleBinEnabled = true
-    var rootGroup: ItemID?
-    /// Rows for "All Entries" (everything outside the recycle bin).
-    var allRows: [EntryRow] = []
-    /// Rows of the entries directly in each group.
-    var rowsByGroup: [ItemID: [EntryRow]] = [:]
-    private var recycled: Set<ItemID> = []
-
-    init() {}
-
-    init(_ s: Snapshot) {
-        groups = Dictionary(uniqueKeysWithValues: s.groups.map { ($0.uuid, $0) })
-        entries = Dictionary(uniqueKeysWithValues: s.entries.map { ($0.uuid, $0) })
-        for icon in s.customIcons {
-            if let image = NSImage(data: icon.png) { customIcons[icon.uuid] = image }
-        }
-        recycleBin = s.database.recycleBinGroup
-        recycleBinEnabled = s.database.recycleBinEnabled
-        rootGroup = s.rootGroup
-        if let root = groups[s.rootGroup] {
-            topLevelGroups = root.groups.compactMap { groups[$0] }.map(node)
-        }
-        if let recycleBin { recycled = descendants(of: recycleBin) }
-
-        for entry in s.entries {
-            let row = EntryRow(entry, icon: entry.customIcon.flatMap { customIcons[$0] })
-            rowsByGroup[entry.group, default: []].append(row)
-            if !recycled.contains(entry.group) { allRows.append(row) }
-        }
-    }
-
-    func isRecycled(_ entry: EntryRecord) -> Bool { recycled.contains(entry.group) }
-    func isInRecycleBin(_ group: ItemID) -> Bool { recycled.contains(group) }
-
-    /// Mirrors the engine's (KeePass's) rule: delete permanently if the
-    /// recycle bin is off, or the item is in it (or contains it).
-    func deletesPermanently(_ target: DeletionTarget) -> Bool {
-        guard recycleBinEnabled else { return true }
-        switch target {
-        case .entry(let id): return entries[id].map(isRecycled) ?? false
-        case .group(let id): return recycled.contains(id) || (recycleBin.map { descendants(of: id).contains($0) } ?? false)
-        }
-    }
-
-    /// Rows of the entries in a group and all its subgroups.
-    func rowsInSubtree(_ id: ItemID) -> [EntryRow] {
-        descendants(of: id).flatMap { rowsByGroup[$0] ?? [] }
-    }
-
-    func name(of target: DeletionTarget) -> String {
-        switch target {
-        case .entry(let id): entries[id]?.title.nonEmpty ?? String(localized: "Untitled")
-        case .group(let id): groups[id]?.name ?? ""
-        }
-    }
-
-    private func node(_ g: GroupRecord) -> GroupNode {
-        let children = g.groups.compactMap { groups[$0] }.map(node)
-        return GroupNode(id: g.uuid, name: g.name, icon: g.icon,
-                         image: g.customIcon.flatMap { customIcons[$0] },
-                         initiallyExpanded: g.isExpanded,
-                         children: children.isEmpty ? nil : children)
-    }
-
-    private func descendants(of id: ItemID) -> Set<ItemID> {
-        var result: Set<ItemID> = [id]
-        var stack = [id]
-        while let current = stack.popLast() {
-            for child in groups[current]?.groups ?? [] where result.insert(child).inserted {
-                stack.append(child)
-            }
-        }
-        return result
-    }
-}
-
-/// One row of the entry table: only what the row shows, so diffing is cheap.
-struct EntryRow: Identifiable {
-    let id: ItemID
-    let title: String
-    let userName: String
-    let icon: Int
-    let image: NSImage?
-    /// Non-secret fields and tags, case- and diacritic-folded, for quick search.
-    let searchKey: String
-
-    init(_ e: EntryRecord, icon image: NSImage?) {
-        id = e.uuid
-        title = e.title
-        userName = e.userName
-        icon = e.icon
-        self.image = image
-        searchKey = (e.fields.compactMap(\.value) + e.tags)
-            .joined(separator: "\n")
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-    }
-}
-
-struct GroupNode: Identifiable {
-    let id: ItemID
-    let name: String
-    let icon: Int
-    let image: NSImage?
-    let initiallyExpanded: Bool
-    var children: [GroupNode]?
-}
-
 /// Makes the search state obvious: what is being searched, how many
 /// results, and a way back to browsing.
 private struct SearchHeader: View {
@@ -128,18 +12,7 @@ private struct SearchHeader: View {
     let groupName: String?
     let clear: () -> Void
 
-    private func count(_ id: String) -> Int { sections.first { $0.id == id }?.rows.count ?? 0 }
-
-    /// The search covers the whole database; with a group selected, say how
-    /// the results split, so switching groups visibly changes something.
-    private var summary: String {
-        if let groupName {
-            let inGroup = count("group"), elsewhere = count("elsewhere")
-            return String(localized: "“\(query)”: \(inGroup) in \(groupName), \(elsewhere) elsewhere")
-        }
-        let total = sections.reduce(0) { $0 + $1.rows.count }
-        return total == 1 ? String(localized: "1 result for “\(query)”") : String(localized: "\(total) results for “\(query)”")
-    }
+    private var summary: String { BrowserLogic.searchSummary(query: query, sections: sections, groupName: groupName) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -160,24 +33,6 @@ private struct SearchHeader: View {
         .padding(.vertical, 6)
         .background(.bar)
     }
-}
-
-/// A block of rows in the entry table; `title` nil means no header.
-struct EntrySection: Identifiable {
-    let id: String
-    let title: String?
-    let rows: [EntryRow]
-}
-
-enum DeletionTarget: Hashable, Identifiable {
-    case entry(ItemID)
-    case group(ItemID)
-    var id: Self { self }
-}
-
-enum SidebarItem: Hashable {
-    case allEntries
-    case group(ItemID)
 }
 
 struct BrowserView: View {
@@ -277,9 +132,7 @@ struct BrowserView: View {
     }
 
     private var targetGroupForNewEntry: ItemID? {
-        // Never into the recycle bin or a group inside it.
-        if case .group(let id) = sidebarSelection, index.groups[id] != nil, !index.isInRecycleBin(id) { return id }
-        return index.rootGroup
+        BrowserLogic.targetGroupForNewEntry(index: index, selection: sidebarSelection)
     }
 
     private func newEntry() {
@@ -287,17 +140,11 @@ struct BrowserView: View {
         editor = .new(group: group)
     }
 
-    /// The selected group, if any (nil for All Entries).
-    private var selectedGroup: ItemID? {
-        if case .group(let id) = sidebarSelection { id } else { nil }
-    }
-
-    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var isSearching: Bool { BrowserLogic.isSearching(searchText) }
 
     /// The group whose matches are listed first, if any.
     private var searchGroupName: String? {
-        guard let id = selectedGroup, id != index.rootGroup else { return nil }
-        return index.groups[id]?.name
+        BrowserLogic.searchGroupName(index: index, selection: sidebarSelection)
     }
 
     private struct RowQuery: Equatable {
@@ -311,30 +158,8 @@ struct BrowserView: View {
         RowQuery(version: document.snapshotVersion, search: searchText, selection: sidebarSelection, sortOrder: sortOrder)
     }
 
-    /// Browsing: a group shows its own entries (as in KeePass).
-    /// Searching covers the whole database outside the recycle bin; with a
-    /// group selected, matches in that group (and its subgroups) come first.
     private func makeSections() -> [EntrySection] {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        func sorted(_ rows: [EntryRow]) -> [EntryRow] { rows.sorted(using: sortOrder) }
-
-        guard !query.isEmpty else {
-            let rows = selectedGroup.map { index.rowsByGroup[$0] ?? [] } ?? index.allRows
-            return [EntrySection(id: "all", title: nil, rows: sorted(rows))]
-        }
-        let matches = { (rows: [EntryRow]) in rows.filter { $0.searchKey.contains(query) } }
-        guard let group = selectedGroup, group != index.rootGroup else {
-            return [EntrySection(id: "all", title: nil, rows: sorted(matches(index.allRows)))]
-        }
-        let inGroup = matches(index.rowsInSubtree(group))
-        let inGroupIDs = Set(inGroup.map(\.id))
-        let elsewhere = matches(index.allRows).filter { !inGroupIDs.contains($0.id) }
-        let name = index.groups[group]?.name ?? ""
-        return [
-            EntrySection(id: "group", title: String(localized: "In \(name)"), rows: sorted(inGroup)),
-            EntrySection(id: "elsewhere", title: String(localized: "Elsewhere"), rows: sorted(elsewhere)),
-        ].filter { !$0.rows.isEmpty }
+        BrowserLogic.sections(index: index, search: searchText, selection: sidebarSelection, sortOrder: sortOrder)
     }
 }
 

@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The entry editor's state and the edit it produces, separate from the view
+// so it can be unit tested (KedgeTests/EditorFormTests.swift). Only what the
+// user actually changed is sent: the engine then creates the history entry
+// and touches the entry like KeePass does.
+import Foundation
+import KedgeCore
+
+struct EditorForm {
+    struct CustomField: Identifiable {
+        let id = UUID()
+        /// The name as stored, for fields loaded from the entry. Kept verbatim
+        /// unless the user edits it: KeePass field references ({S:Name}) use
+        /// the exact name, including any surrounding spaces.
+        var originalKey: String? = nil
+        var key: String
+        var value: String
+        var isProtected: Bool
+
+        /// The name to save: untouched if unchanged, otherwise trimmed.
+        var effectiveKey: String {
+            key == originalKey ? key : key.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    var title = ""
+    var userName = ""
+    var password = ""
+    var url = ""
+    var notes = ""
+    /// Comma-separated.
+    var tags = ""
+    var custom: [CustomField] = []
+
+    private var original: [String: String] = [:]
+    private var originalProtection: [String: Bool] = [:]
+    /// nil for a new entry.
+    private var originalTags: [String]?
+
+    init() {}
+
+    /// A new entry: KeePass prefills the database's default user name.
+    static func new(defaultUserName: String) -> EditorForm {
+        var form = EditorForm()
+        form.userName = defaultUserName
+        return form
+    }
+
+    /// An existing entry. `values` holds every field's value, protected ones
+    /// included (fetched by the caller).
+    static func edit(fields: [FieldRecord], values: [String: String], tags: [String]) -> EditorForm {
+        var form = EditorForm()
+        for field in fields {
+            form.original[field.key] = values[field.key] ?? field.value ?? ""
+            form.originalProtection[field.key] = field.protected
+        }
+        form.title = form.original[StandardField.title] ?? ""
+        form.userName = form.original[StandardField.userName] ?? ""
+        form.password = form.original[StandardField.password] ?? ""
+        form.url = form.original[StandardField.url] ?? ""
+        form.notes = form.original[StandardField.notes] ?? ""
+        form.custom = fields.filter { !StandardField.all.contains($0.key) }.map {
+            CustomField(originalKey: $0.key, key: $0.key, value: form.original[$0.key] ?? "", isProtected: $0.protected)
+        }
+        form.tags = tags.joined(separator: ", ")
+        form.originalTags = tags
+        return form
+    }
+
+    /// Custom field names must be non-empty, unique, and not a standard name.
+    var customKeysValid: Bool {
+        let keys = custom.map(\.effectiveKey)
+        return !keys.contains(where: { $0.isEmpty || StandardField.all.contains($0) }) && Set(keys).count == keys.count
+    }
+
+    var parsedTags: [String] {
+        tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Only what differs from the loaded entry (for a new entry: everything set).
+    var changes: EntryChanges {
+        var fields: [String: FieldValue] = [:]
+        func set(_ key: String, _ value: String, protected: Bool? = nil) {
+            if original[key] != value || (protected != nil && originalProtection[key] != protected) {
+                fields[key] = FieldValue(value, protected: protected)
+            }
+        }
+        set(StandardField.title, title)
+        set(StandardField.userName, userName)
+        set(StandardField.password, password)
+        set(StandardField.url, url)
+        set(StandardField.notes, notes)
+        for field in custom {
+            set(field.effectiveKey, field.value, protected: field.isProtected)
+        }
+
+        let keptKeys = Set(custom.map(\.effectiveKey))
+        let removed = original.keys.filter { !StandardField.all.contains($0) && !keptKeys.contains($0) }
+
+        var changes = EntryChanges(fields: fields.isEmpty ? nil : fields,
+                                   removeFields: removed.isEmpty ? nil : removed.sorted())
+        let newTags = parsedTags
+        if let originalTags {
+            if newTags != originalTags { changes.tags = newTags }
+        } else if !newTags.isEmpty {
+            changes.tags = newTags
+        }
+        return changes
+    }
+}
