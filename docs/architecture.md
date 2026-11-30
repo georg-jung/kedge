@@ -49,10 +49,10 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 | `kedge_db_open(bytes, key) → handle` | Decrypt and parse. This is the slow call because it runs the KDF |
 | `kedge_db_create(key, options) → handle` | New database with KeePass defaults (KDBX 4, AES-256, Argon2d) |
 | `kedge_db_snapshot(handle) → JSON` | Full non-secret view of groups and entries |
-| `kedge_db_get_secret(handle, entry, field) → bytes` | One protected value, fetched when the user reveals, copies or fills it |
-| `kedge_db_apply(handle, commands JSON) → result JSON` | Batched mutations |
+| `kedge_db_get_field(handle, entry, field) → bytes` | One field value, fetched when the user reveals, copies or fills a protected one |
+| `kedge_db_apply(handle, command JSON) → result JSON` | One mutation (`addEntry`, `updateEntry`, `deleteEntry`, `deleteGroup` in M1); a failed command changes nothing |
 | `kedge_db_save(handle) → bytes` | Serialize (encrypts with a fresh master seed, as KeePass does) |
-| `kedge_db_merge(handle, bytes, key) → report JSON` | KeePassLib *Synchronize* of another version into this one |
+| `kedge_db_merge(handle, bytes)` | KeePassLib *Synchronize* of another version into this one, opened with this database's key |
 | `kedge_db_close(handle)` | Release the handle and its key material |
 | `kedge_buffer_free(buffer)` | Zero and free any buffer the engine returned |
 
@@ -64,12 +64,14 @@ Conventions:
 
 ### 3.2 Secrets never sit in the snapshot
 
-The snapshot carries every non-protected field. **Protected strings are left out.** These are the password, plus any field marked protected, which in KeePass includes custom fields the user marked "protect in memory". The snapshot only records that such a field exists. Swift fetches the value with `kedge_db_get_secret` when the user reveals or copies it, or when AutoFill fills it, and then zeroes its copy. Inside the engine, values stay in KeePassLib's in-memory protection (`ProtectedString`/`ProtectedBinary`). Attachments also stay out of the snapshot and are fetched on demand.
+The snapshot carries every non-protected field. **Protected strings are left out.** These are the password, plus any field marked protected, which in KeePass includes custom fields the user marked "protect in memory". The snapshot only records that such a field exists. Swift fetches the value with `kedge_db_get_field` when the user reveals or copies it, or when AutoFill fills it. Inside the engine, values stay in KeePassLib's in-memory protection (`ProtectedString`/`ProtectedBinary`), and every buffer the engine hands out is zeroed when it is freed. Attachment contents also stay out of the snapshot.
+
+This limits *where* secrets sit and for how long. It is not end-to-end zeroing. Once a value is shown or edited in the UI, it lives in Swift `String`s and SwiftUI state, which can't be wiped. `SecureBytes` keeps the hops in between short.
 
 ## 4. Keys, unlock, and quick unlock
 
 ### 4.1 Composite key as raw bytes
-`kedge_db_open` takes a `kedge_key`: password bytes (UTF-8) and/or **key-file bytes**. It never takes a path. KeePassLib's key-file format detection (XML v1/v2, 32-byte binary, 64-char hex, otherwise SHA-256 of the file) is reused through a small patch that gives `KcpKeyFile` a byte-array constructor. Windows-only key providers (`KcpUserAccount`/DPAPI) are not supported. A database that needs one fails to open with a clear error.
+`kedge_db_open` takes a `kedge_key`: password bytes (UTF-8) and/or **key-file bytes**. It never takes a path. KeePassLib's key-file format detection (XML v1/v2, 32-byte binary, 64-char hex, otherwise SHA-256 of the file) is reused through a small patch that gives `KcpKeyFile` a byte-array constructor. Windows-only key providers (`KcpUserAccount`/DPAPI) are not supported. The KDBX file doesn't record that it needs one, so such a database currently fails like a wrong key.
 
 ### 4.2 Quick unlock (M4, design constraint now)
 KeePass unlocks like this:
@@ -105,17 +107,21 @@ Saving works the same way for all of them:
 2. `source.write(bytes, ifMatch: baseVersion)`
 3. On `.conflict`: `remote = source.read()`, then `engine.merge(remote)` (KeePassLib Synchronize), then go back to step 1. Cap the number of retries.
 
-- **Local file.** The version token is the SHA-256 of the bytes we last read or wrote. Comparing mtime/size is only a fast path. The check and the write happen inside one `NSFileCoordinator` coordinated write (`.forMerging`), so another coordinated writer cannot slip in between. The write itself is an atomic replace. An `NSFilePresenter` tells us about external changes, so there is no polling. With no local edits we reload; with local edits we merge.
+- **Local file.** The version token is the SHA-256 of the bytes we last read or wrote. The check and the write happen inside one `NSFileCoordinator` coordinated write (`.forMerging`), so another coordinated writer cannot slip in between. The write itself is an atomic replace. **(M3)** An `NSFilePresenter` will report external changes, so there is still no polling. With no local edits we reload; with local edits we merge. Until then, an idle window shows the state as of its last unlock or save.
 - **OneDrive (M6).** The version token is the Graph `eTag`. Writes use `If-Match`, and HTTP 412 is the conflict signal. Downloads use the item's content endpoint. A copy is cached in the app group container so the AutoFill extension and offline use work without the network.
 
 ### 5.2 Merge
 Merging is **KeePassLib's** `PwDatabase.MergeIn(source, PwMergeMethod.Synchronize)` and nothing else. We do not write our own merge, so the result is exactly what Windows KeePass's *File → Synchronize* produces. It includes UUID-based matching, last-modification-wins with history merge, deleted-objects propagation, and moves via `LocationChanged`.
 
-When the other version was saved with a **different master key**, for example a password changed on Windows, the merge cannot open it with our key. The engine returns `KEDGE_E_KEY` and the UI asks for the new key.
+Guards around it:
+- **Same database only.** The engine refuses to merge a file whose root group differs (`KEDGE_E_DIFFERENT_DATABASE`), for example a different vault saved at the same path with the same key. Saving pauses and the user decides.
+- **File moved or gone.** A moved or renamed file is followed through its bookmark, without asking, the way macOS documents behave. A file that was deleted, or moved to the Trash, counts as gone. Kedge never recreates it, because that could resurrect a deleted vault or fork a moved one. Saving stops, and Save a Copy is offered. Only *New Database* creates files.
+- **Different master key**, for example a password changed on Windows: the other version can't be opened with our key, so it is never merged. Saving stops, and the banner offers **Save a Copy…**, which writes everything, unsaved changes included, to a new file, or **Discard Changes…**. After that the user unlocks with the new password. A copy can be merged in KeePass or KeePassXC (*File → Synchronize*), which asks for both keys. **This is deliberate scope, not a gap.** Merging across a key change needs a key-verification and key-adoption flow, with timestamp ambiguities and extra UI, for a rare case that the established clients already handle. We keep Kedge simple.
+- **Unsaved changes are never dropped silently.** A window can't close while its changes aren't saved, which is brief during an autosave. After a failed save it stays open until the user retries, or saves a copy and discards, or discards the changes explicitly.
 
 ## 6. Engine build
 
-- **KeePassLib** is compiled from `engine/upstream/KeePassLib` by an SDK-style project. We don't use upstream's .csproj. The project sets `IsAotCompatible` and runs trimming and AOT analyzers, and it **excludes** UI-only and Windows-only files instead of patching them where possible: translation and WinForms customization, clipboard, DPAPI key provider, and so on. Patches go to upstream files only when excluding a file isn't enough.
+- **KeePassLib** is compiled from `engine/upstream/KeePassLib` by an SDK-style project. We don't use upstream's .csproj. The project sets `IsAotCompatible` and runs trimming and AOT analyzers, and it **excludes** UI-only files instead of patching them where possible: translation and WinForms customization, `GfxUtil`, and `MessageService` and `MonoWorkarounds`, which get headless stand-ins. Files that compile but are never used headless stay in, for example the clipboard helpers and `KcpUserAccount`. Those are trimmed away by Native AOT. Patches go to upstream files only when excluding a file isn't enough. [upstream.md](upstream.md) lists them.
 - **Kedge.Engine** is a library published with Native AOT (`NativeLib=Shared`) for `osx-arm64`. Exports use `[UnmanagedCallersOnly(EntryPoint = "kedge_…")]`. The dylib's install name is `@rpath/libKedgeEngine.dylib`.
 - Runtime settings, with energy and memory in mind:
   - workstation GC, **non-concurrent**, so there is no background GC thread
@@ -129,16 +135,19 @@ When the other version was saved with a **different master key**, for example a 
 ## 7. Testing: KeePassLib as the oracle
 
 - **Fixtures.** `engine/tests/fixtures/` holds databases created by **Windows KeePass** (2.x, KDBX 3.1 and 4.x, AES-KDF/Argon2d/Argon2id, AES/ChaCha20, key files, attachments, custom icons, history, recycle bin, custom data). Each one comes with a manifest of its key. Generated fixtures cover the parameter matrix.
-- **Round-trip.** Open the fixture, then save, then open again. The inner XML of the original and the re-saved copy must be identical, after normalizing only the fields KeePass itself regenerates on save. The test runs through the C ABI path as well as directly.
+- **Format version.** KeePass 2.62 always writes KDBX 4.x: 4.0, or 4.1 when 4.1 features are present. It upgrades 3.1 files when it saves them, and Kedge does the same, because the same code runs. "No data loss" therefore means the *content* survives, not the version number.
+- **Round-trip.** Open the fixture, then save, then open again. The inner XML of the original and the re-saved copy must be identical, after normalizing only the fields KeePass itself regenerates on save. The engine tests call the managed API. The C ABI path is covered by the Swift `KedgeCore` tests, which run against the AOT library.
 - **Merge.** Two diverging edits are made from the same base, one through the engine ABI and one through plain KeePassLib (playing Windows KeePass). The engine merge must equal a plain KeePassLib `MergeIn` of the same inputs.
-- **ABI tests** run against the AOT-compiled library: a `linux-x64` build in CI, and the Swift `KedgeCore` tests on macOS (also on Linux).
+- The tests use **TUnit**, which is source-generated and runs under **Native AOT**. CI runs the oracle suite JIT-compiled *and* as an AOT binary on Linux and macOS, so trimming or AOT problems in KeePassLib show up as failing tests rather than in production.
+- **ABI tests** run against the AOT-compiled library, through the Swift `KedgeCore` tests on macOS and Linux.
+- **App tests** (`apple/KedgeTests`) drive `DatabaseDocument`'s save, merge and lock state machine against the real engine and an in-memory `DatabaseSource`. They cover conflicts, missing or replaced files, failed writes and locking mid-edit.
 
 ## 8. App structure (Swift)
 
 - **KedgeKit** is a SwiftPM package with no AppKit dependency, so it builds and tests on Linux too.
   - `KedgeEngineC`: the C module (header and module map).
   - `KedgeCore`: `Engine`/`DatabaseSession` (an actor around a handle), the `Codable` snapshot model, `DatabaseCommand`, `SecureBytes`, and errors.
-- **Kedge.app** is SwiftUI (`NavigationSplitView`: groups, entries, detail) with AppKit where it's needed: `NSOpenPanel`, pasteboard, `NSFilePresenter`. Each open database gets its own window, and native window tabs replace KeePass's tab strip. A recent-databases list is kept with **security-scoped bookmarks**, because the sandbox requires it.
+- **Kedge.app** is SwiftUI (`NavigationSplitView`: groups, entries, detail) with AppKit where it's needed: `NSOpenPanel`, pasteboard, and `NSFilePresenter` (M3). Each open database gets its own window, and native window tabs replace KeePass's tab strip. A recent-databases list is kept with **security-scoped bookmarks**, because the sandbox requires it.
 - **Autosave vs. explicit save.** macOS convention is autosave, while KeePass users expect ⌘S. The plan is for ⌘S to always work, and for autosave after each committed edit to be the default. That fits macOS, and our merge-on-write keeps it safe.
 - **Sandbox and app group from day one.** The app group is `$(TeamID).app.kedge` (open: final identifiers).
 

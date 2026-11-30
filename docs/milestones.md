@@ -9,7 +9,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
 ## M1: Open, view and save a local KDBX  ← *current*
 **Engine**
 - Pristine KeePassLib 2.62 import. Minimal patch commits so it builds for `net10.0` with Native AOT: trim/AOT-safe, no WinForms/System.Drawing/DPAPI, key file from bytes.
-- `Kedge.Engine` facade and C ABI: open, create, snapshot, get-secret, apply (edit, add or delete entries and groups), save, merge, close.
+- `Kedge.Engine` facade and C ABI: open, create, snapshot, get-secret, apply (add, edit or delete entries; delete groups), save, merge, close.
 - Tests:
   - round-trip fidelity (KDBX 3.1/4.x; AES-KDF, Argon2d, Argon2id; AES, ChaCha20; key files)
   - merge equals KeePassLib `Synchronize`
@@ -23,7 +23,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
   - Three-pane browser: group tree, entry list with quick search, entry detail.
   - Reveal or copy a password; the pasteboard is marked concealed and cleared after a timeout.
   - Edit standard fields, add or delete entries (deleting goes to the recycle bin).
-  - ⌘S save: coordinated read-check-write. If the file changed on disk, merge with KeePassLib Synchronize first. Never overwrite blindly.
+  - Saving (automatic after each edit, and ⌘S): coordinated read-check-write. If the file changed on disk, merge with KeePassLib Synchronize first. Never overwrite blindly.
 
 **Done when:** a database created by Windows KeePass opens, can be edited and saved in Kedge, and still opens in Windows KeePass with nothing lost. A save while KeePass on Windows has also saved merges both sets of edits.
 
