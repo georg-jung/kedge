@@ -48,6 +48,7 @@ struct LauncherView: View {
                     if let location = FilePanels.chooseDatabase() { open(location) }
                 }
                 .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("launcher.open")
             }
         }
         .padding(24)
@@ -55,6 +56,17 @@ struct LauncherView: View {
         .sheet(isPresented: $appState.showNewDatabase) {
             NewDatabaseView { location in open(location) }
         }
+        #if DEBUG
+        .task {
+            guard let url = UITestHooks.takeDatabaseToOpen() else { return }
+            do {
+                open(try DatabaseLocation(url: url))
+            } catch {
+                // Fail loudly: a UI test would otherwise just time out.
+                fatalError("UITestHooks: can't open \(url.path): \(error). Run UI tests with `make ui-test` (unsandboxed).")
+            }
+        }
+        #endif
     }
 
     private func open(_ location: DatabaseLocation) {

@@ -18,6 +18,19 @@ settings:
     DEAD_CODE_STRIPPING: YES
     CODE_SIGN_STYLE: Automatic
     SWIFT_STRICT_CONCURRENCY: complete
+# End-to-end UI tests have their own scheme: they take over the mouse and
+# keyboard, so ⌘U on the Kedge scheme shouldn't start them. Run them with
+# `make ui-test`, which builds the app as CI does (ad-hoc, no sandbox): in a
+# sandboxed build the app can't open the tests' database files directly.
+schemes:
+  KedgeUITests:
+    build:
+      targets:
+        KedgeUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - KedgeUITests
 packages:
   KedgeKit:
     path: KedgeKit
@@ -74,3 +87,26 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(KEDGE_BUNDLE_ID_PREFIX).KedgeTests"
+  KedgeUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: KedgeUITests
+    dependencies:
+      - target: Kedge
+      # The tests prepare and check database files with the engine.
+      - package: KedgeKit
+        product: KedgeCore
+      - framework: ../build/engine/current/libKedgeEngine.dylib
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: "$(KEDGE_BUNDLE_ID_PREFIX).KedgeUITests"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../Frameworks"
+        # The hardened runtime's library validation makes the ad-hoc signed
+        # test runner refuse to load the test bundle (no Team ID to match).
+        # A test runner doesn't need it. (make ui-test and CI also turn it
+        # off for the app, see there.)
+        ENABLE_HARDENED_RUNTIME: NO

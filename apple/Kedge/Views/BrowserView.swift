@@ -18,6 +18,7 @@ private struct SearchHeader: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             Text(summary)
+                .accessibilityIdentifier("search.summary")
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
@@ -26,6 +27,7 @@ private struct SearchHeader: View {
             }
             .buttonStyle(.borderless)
             .help("Clear Search")
+            .accessibilityIdentifier("search.clear")
             .keyboardShortcut(.cancelAction)
         }
         .font(.callout)
@@ -190,6 +192,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .accessibilityIdentifier("sidebar")
         .onChange(of: index.groups.count, initial: true) { applyStoredExpansion() }
     }
 
@@ -270,6 +273,7 @@ struct EntryTable: View {
             .onDeleteCommand {
                 if let id = selection { onDelete(.entry(id)) }
             }
+            .accessibilityIdentifier("entries")
     }
 
     @ViewBuilder private var table: some View {

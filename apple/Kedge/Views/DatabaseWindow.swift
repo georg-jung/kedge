@@ -103,10 +103,13 @@ private struct SaveProblemBanner: View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(message)
+                .accessibilityIdentifier("banner.message")
             Spacer()
             Button("Try Again") { Task { await document.retrySave() } }
             Button("Save a Copy…") { saveCopy() }
+                .accessibilityIdentifier("banner.saveCopy")
             Button("Discard Changes…") { confirmDiscard = true }
+                .accessibilityIdentifier("banner.discard")
         }
         .padding(10)
         .background(.yellow.opacity(0.2))

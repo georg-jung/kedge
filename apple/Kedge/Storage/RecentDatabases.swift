@@ -54,8 +54,18 @@ final class RecentDatabases {
 
     private(set) var items: [DatabaseLocation] = []
 
+    /// UI tests (`-KedgeUITesting YES`) start from an empty list and don't
+    /// touch the one stored for the developer's own use.
+    private static var isEphemeral: Bool {
+        #if DEBUG
+        UITestHooks.isActive
+        #else
+        false
+        #endif
+    }
+
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+        if !Self.isEphemeral, let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
            let decoded = try? PropertyListDecoder().decode([DatabaseLocation].self, from: data) {
             items = decoded
         }
@@ -78,7 +88,7 @@ final class RecentDatabases {
     }
 
     private func persist() {
-        if let data = try? PropertyListEncoder().encode(items) {
+        if !Self.isEphemeral, let data = try? PropertyListEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
     }

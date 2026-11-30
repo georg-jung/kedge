@@ -23,6 +23,7 @@ struct UnlockView: View {
                     .focused($passwordFocused)
                     .onSubmit(unlock)
                     .disabled(unlocking)
+                    .accessibilityIdentifier("unlock.password")
 
                 HStack {
                     Image(systemName: "doc.badge.ellipsis")
@@ -47,6 +48,7 @@ struct UnlockView: View {
                 Text(error)
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("unlock.error")
             }
 
             HStack {
@@ -63,6 +65,13 @@ struct UnlockView: View {
             keyFileURL = document.location?.resolveKeyFile()
             passwordFocused = true
         }
+        #if DEBUG
+        .task {
+            if let password = UITestHooks.takePassword() {
+                await document.unlock(password: password, keyFileURL: nil)
+            }
+        }
+        #endif
     }
 
     private func unlock() {
