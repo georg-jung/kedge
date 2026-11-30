@@ -1,0 +1,55 @@
+# Kedge
+
+A native macOS client for KeePass databases: polished, fast, and at home on the Mac, with your data in KDBX.
+
+- **Mac-native.** Swift, SwiftUI and AppKit. Apple silicon only, App Sandbox from day one, and no background polling.
+- **KeePass-compatible.** Reads and writes KDBX 3.1 and 4.x through the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
+- **Planned:** macOS AutoFill (credential provider), Touch ID and quick unlock, and direct OneDrive sync over Microsoft Graph.
+
+> Status: early bootstrap. See [docs/milestones.md](docs/milestones.md).
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Process model, the .NET/Swift boundary, the C ABI, key handling, sync and merge, energy |
+| [docs/milestones.md](docs/milestones.md) | Vertical-slice plan |
+| [docs/upstream.md](docs/upstream.md) | How KeePassLib source drops and our patch commits are maintained |
+
+## Repository layout
+
+```
+engine/                 .NET side (C#)
+  upstream/KeePassLib/  KeePassLib source: pristine drop + small Kedge patch commits
+  src/KeePassLib/       SDK-style project that compiles upstream/ for net10.0 (AOT/trim-safe)
+  src/Kedge.Engine/     engine facade + C ABI exports (Native AOT -> libKedgeEngine.dylib)
+  include/              kedge_engine.h, the C ABI contract shared with Swift
+  tests/                xUnit tests: KeePassLib as oracle (round-trip, merge), ABI tests
+apple/                  Swift side
+  KedgeKit/             Swift package: C module for the engine + KedgeCore (Swift API, models)
+  Kedge/                macOS app (SwiftUI, AppKit where needed)
+  KedgeAutoFill/        credential provider extension (spike in M2)
+  Config/               xcconfigs, entitlements, Info.plists
+  project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
+scripts/                build and maintenance scripts
+```
+
+## Building
+
+Requirements: macOS 15+ on Apple silicon, Xcode 16+, the .NET 10 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```bash
+make engine      # Native AOT build of libKedgeEngine.dylib into build/engine/
+make xcode       # generate apple/Kedge.xcodeproj
+open apple/Kedge.xcodeproj
+```
+
+Engine tests run on any OS with the .NET 10 SDK:
+
+```bash
+dotnet test engine/Kedge.Engine.slnx
+```
+
+## License
+
+Kedge is free software under the **GNU General Public License, version 2 or later** (see [LICENSE](LICENSE)), the same terms as KeePassLib (© Dominik Reichl), which it embeds.
