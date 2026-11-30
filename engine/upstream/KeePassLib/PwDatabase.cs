@@ -1813,7 +1813,7 @@ namespace KeePassLib
 
 			return null;
 		}
-#elif !KeePassLibSD
+#elif (!KeePassLibSD && !KEDGE) // KEDGE: System.Drawing images are not supported
 		[Obsolete("Additionally specify the size.")]
 		public Image GetCustomIcon(PwUuid pwIconId)
 		{

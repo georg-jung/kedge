@@ -39,8 +39,10 @@ namespace KeePassLib
 		private string m_strName = string.Empty;
 		private DateTime? m_odtLastMod = null;
 
+#if !KEDGE // KEDGE: System.Drawing images are not supported (use ImageDataPng)
 		private bool? m_obImageValid = null;
 		private readonly Dictionary<long, Image> m_dImageCache = new Dictionary<long, Image>();
+#endif
 
 		public PwUuid Uuid
 		{
@@ -69,6 +71,7 @@ namespace KeePassLib
 			set { m_odtLastMod = value; }
 		}
 
+#if !KEDGE // KEDGE: System.Drawing images are not supported
 		internal bool IsImageValid
 		{
 			get
@@ -89,6 +92,8 @@ namespace KeePassLib
 #endif
 		}
 
+#endif
+
 		public PwCustomIcon(PwUuid pu, byte[] pbImageDataPng)
 		{
 			if(pu == null) { Debug.Assert(false); throw new ArgumentNullException("pu"); }
@@ -104,6 +109,7 @@ namespace KeePassLib
 			return (((long)w << 32) ^ (long)h);
 		}
 
+#if !KEDGE // KEDGE: System.Drawing images are not supported
 		/// <summary>
 		/// Get the icon as an <c>Image</c> (original size).
 		/// </summary>
@@ -159,6 +165,7 @@ namespace KeePassLib
 			m_dImageCache[lKey] = img;
 			return img;
 		}
+#endif
 #endif
 
 		internal PwCustomIcon Clone()
