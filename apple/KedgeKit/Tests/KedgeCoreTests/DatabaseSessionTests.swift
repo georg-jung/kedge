@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Exercises the real Native AOT engine library through the C ABI.
+import Foundation
+import Testing
+@testable import KedgeCore
+
+private let fastKdf = CreateOptions(name: "Test", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2)
+private let key = CompositeKey(password: "pässwörd 🔑")
+
+@Suite struct DatabaseSessionTests {
+    @Test func abiVersionMatches() {
+        #expect(DatabaseSession.engineABIVersion == KEDGE_ABI_VERSION_FOR_TESTS)
+    }
+
+    @Test func createEditSaveReopen() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+
+        let result = try await db.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+            StandardField.title: FieldValue("Example"),
+            StandardField.userName: FieldValue("alice"),
+            StandardField.password: FieldValue("s3cr3t"),
+            "PIN": FieldValue("1234", protected: true),
+        ], tags: ["web"])))
+        let entry = try #require(result.created)
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [StandardField.url: FieldValue("https://example.com")])))
+
+        let data = try await db.save()
+        #expect(data.count > 100)
+
+        let reopened = try await DatabaseSession.open(data, key: key)
+        let snap = try await reopened.snapshot()
+        #expect(snap.database.name == "Test")
+        #expect(snap.database.kdf.kind == "argon2id")
+        let e = try #require(snap.entries.first { $0.uuid == entry })
+        #expect(e.group == snap.rootGroup)
+        #expect(e.url == "https://example.com")
+        #expect(e.historyCount == 1)
+        #expect(e.title == "Example")
+        #expect(e.userName == "alice")
+        #expect(e.tags == ["web"])
+        #expect(e.field(StandardField.password)?.protected == true)
+        #expect(e.field(StandardField.password)?.value == nil)
+        #expect(e.field(StandardField.password)?.length == 6)
+        #expect(try await reopened.field(StandardField.password, of: entry).utf8String() == "s3cr3t")
+        #expect(try await reopened.field("PIN", of: entry).utf8String() == "1234")
+        #expect(snap.groups.first?.uuid == snap.rootGroup)
+    }
+
+    @Test func wrongKeyAndGarbage() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let data = try await db.save()
+        await #expect(throws: EngineError.self) {
+            _ = try await DatabaseSession.open(data, key: CompositeKey(password: "wrong"))
+        }
+        do {
+            _ = try await DatabaseSession.open(data, key: CompositeKey(password: "wrong"))
+        } catch let error as EngineError {
+            guard case .invalidKey = error else { Issue.record("expected invalidKey, got \(error)"); return }
+        }
+        do {
+            _ = try await DatabaseSession.open(Data("not a database".utf8), key: key)
+            Issue.record("expected an error")
+        } catch let error as EngineError {
+            guard case .format = error else { Issue.record("expected format, got \(error)"); return }
+        }
+    }
+
+    @Test func keyFileOnly() async throws {
+        let keyFile = Data((0..<64).map { UInt8($0) })
+        let k = CompositeKey(password: nil, keyFile: keyFile)
+        let db = try await DatabaseSession.create(key: k, options: fastKdf)
+        let data = try await db.save()
+        _ = try await DatabaseSession.open(data, key: k)
+        await #expect(throws: EngineError.self) {
+            _ = try await DatabaseSession.open(data, key: CompositeKey(password: ""))
+        }
+    }
+
+    @Test func concurrentEditsMerge() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let base = try await db.save()
+
+        let mine = try await DatabaseSession.open(base, key: key)
+        try await mine.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Mine")])))
+        let theirs = try await DatabaseSession.open(base, key: key)
+        try await theirs.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
+
+        try await mine.merge(try await theirs.save())
+        let titles = Set(try await mine.snapshot().entries.map(\.title))
+        #expect(titles == ["Mine", "Theirs"])
+    }
+
+    @Test func failedCommandChangesNothing() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let entry = try #require(try await db.apply(.addEntry(group: root)).created)
+        let before = try await db.snapshot()
+        do {
+            try await db.apply(.updateEntry(entry, changes: EntryChanges(
+                fields: [StandardField.title: FieldValue("changed")], removeFields: [StandardField.password])))
+            Issue.record("expected an error")
+        } catch let error as EngineError {
+            guard case .command = error else { Issue.record("expected command, got \(error)"); return }
+        }
+        do {
+            try await db.apply(.deleteEntry("00000000000000000000000000000001"))
+            Issue.record("expected an error")
+        } catch let error as EngineError {
+            guard case .notFound = error else { Issue.record("expected notFound, got \(error)"); return }
+        }
+        #expect(try await db.snapshot() == before)
+    }
+
+    @Test func mergingADifferentDatabaseIsRejected() async throws {
+        let mine = try await DatabaseSession.create(key: key, options: fastKdf)
+        let other = try await DatabaseSession.create(key: key, options: fastKdf)
+        do {
+            _ = try await mine.merge(try await other.save())
+            Issue.record("expected an error")
+        } catch let error as EngineError {
+            guard case .differentDatabase = error else { Issue.record("expected differentDatabase, got \(error)"); return }
+        }
+    }
+}
