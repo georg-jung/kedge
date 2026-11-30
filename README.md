@@ -22,6 +22,7 @@ engine/                 .NET side (C#)
   src/KeePassLib/       SDK-style project that compiles upstream/ for net10.0 (AOT/trim-safe)
   src/Kedge.Engine/     engine facade + C ABI exports (Native AOT -> libKedgeEngine.dylib)
   include/              kedge_engine.h, the C ABI contract shared with Swift
+  native/argon2/        libargon2 (reference C), linked into the Native AOT builds
   tests/                TUnit tests (JIT and Native AOT): KeePassLib as the oracle, KeePassXC interop
 apple/                  Swift side
   KedgeKit/             Swift package: C module for the engine + KedgeCore (Swift API, models)
