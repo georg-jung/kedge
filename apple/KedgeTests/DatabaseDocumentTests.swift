@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The save/merge/lock state machine of DatabaseDocument, against the real
+// engine and an in-memory DatabaseSource.
+import Foundation
+import KedgeCore
+import Testing
+@testable import Kedge
+
+/// Lets a test hold writes at the door, to interleave edits, saves and locks
+/// deterministically.
+actor WriteGate {
+    private var isClosed = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func close() { isClosed = true }
+
+    func open() {
+        isClosed = false
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    /// Called by a write; waits while the gate is closed.
+    func pass() async {
+        guard isClosed else { return }
+        await withCheckedContinuation { continuation in
+            held.append(continuation)
+            arrivalWaiters.forEach { $0.resume() }
+            arrivalWaiters = []
+        }
+    }
+
+    /// Returns once a write is being held.
+    func waitForHeldWrite() async {
+        guard held.isEmpty else { return }
+        await withCheckedContinuation { arrivalWaiters.append($0) }
+    }
+}
+
+/// An in-memory database file with the same optimistic-write contract as
+/// LocalFileSource.
+final class MemorySource: DatabaseSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _data: Data?
+    private var _failNextWrite: Error?
+    let gate = WriteGate()
+
+    init(_ data: Data?) { _data = data }
+
+    var data: Data? {
+        get { lock.withLock { _data } }
+        set { lock.withLock { _data = newValue } }
+    }
+
+    /// The next write throws this instead of writing.
+    func failNextWrite(with error: Error) { lock.withLock { _failNextWrite = error } }
+
+    func read() async throws -> SourceSnapshot {
+        guard let data else { throw CocoaError(.fileReadNoSuchFile) }
+        return SourceSnapshot(data: data, version: VersionToken(contentsOf: data))
+    }
+
+    func write(_ data: Data, ifMatch: VersionToken) async throws -> VersionToken {
+        await gate.pass()
+        return try lock.withLock {
+            if let error = _failNextWrite { _failNextWrite = nil; throw error }
+            guard let current = _data else { throw DatabaseSourceError.missing }
+            let version = VersionToken(contentsOf: current)
+            guard version == ifMatch else {
+                throw DatabaseSourceError.conflict(SourceSnapshot(data: current, version: version))
+            }
+            _data = data
+            return VersionToken(contentsOf: data)
+        }
+    }
+}
+
+private let password = "correct horse"
+private let fastKdf = CreateOptions(name: "Test", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2)
+
+private func newDatabase(password: String = password) async throws -> Data {
+    try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
+}
+
+/// Titles of the entries stored in `data`.
+private func storedTitles(_ data: Data?, password: String = password) async throws -> Set<String> {
+    let session = try await DatabaseSession.open(try #require(data), key: CompositeKey(password: password))
+    return Set(try await session.snapshot().entries.map(\.title))
+}
+
+@MainActor @discardableResult
+private func add(_ title: String, to document: DatabaseDocument) async -> CommandResult? {
+    guard let root = document.snapshot?.rootGroup else { return nil }
+    return await document.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue(title)])))
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct DatabaseDocumentTests {
+    private func unlocked(_ source: MemorySource) async throws -> DatabaseDocument {
+        let document = DatabaseDocument(source: source, name: "Test")
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+        return document
+    }
+
+    @Test func editIsSavedThroughTheSource() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        #expect(await add("One", to: document) != nil)
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data) == ["One"])
+    }
+
+    @Test func concurrentChangeIsMergedNotOverwritten() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+
+        // "KeePass on Windows" saves meanwhile.
+        let other = try await DatabaseSession.open(try #require(source.data), key: CompositeKey(password: password))
+        let root = try await other.snapshot().rootGroup
+        try await other.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
+        source.data = try await other.save()
+
+        await add("Mine", to: document)
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
+        #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
+        #expect(document.lastMergeNote != nil)
+    }
+
+    @Test func missingFileBlocksSavingAndKeepsChanges() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.data = nil
+        await add("One", to: document)
+        guard case .fileMissing = document.saveBlock else { Issue.record("expected fileMissing"); return }
+        #expect(document.hasUnsavedChanges)
+        #expect(document.mustNotClose)
+        #expect(document.needsAttention)
+        #expect(source.data == nil) // not recreated
+    }
+
+    /// A different master key (changed elsewhere, or another database with
+    /// another key): never merged, saving stops, the edit stays in memory.
+    @Test func differentKeyOnDiskBlocksSaving() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        let replacement = try await newDatabase(password: "other")
+        source.data = replacement
+        await add("One", to: document)
+        guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
+        #expect(document.hasUnsavedChanges)
+        #expect(document.mustNotClose)
+        #expect(source.data == replacement)
+    }
+
+    /// The way out of a blocked save: copy the changes to a new file (never
+    /// over the database itself), discard, unlock with the file's key, go on.
+    @Test func saveACopyThenDiscardAndContinue() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.data = try await newDatabase(password: "other")
+        await add("One", to: document)
+        guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let copy = dir.appendingPathComponent("Copy.kdbx")
+        try await document.saveCopy(to: copy)
+        #expect(try await storedTitles(try Data(contentsOf: copy)) == ["One"]) // old key, our change
+
+        document.discardUnsavedChanges()
+        #expect(document.phase == .locked)
+        #expect(!document.mustNotClose)
+        await document.unlock(password: "other", keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+        await add("Two", to: document)
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data, password: "other") == ["Two"])
+    }
+
+    @Test func saveACopyRefusesTheDatabaseFileItself() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("Passwords.kdbx")
+        let original = try await newDatabase()
+        try original.write(to: url)
+        let document = DatabaseDocument(source: LocalFileSource(url: url), name: "Passwords")
+        await document.unlock(password: password, keyFileURL: nil)
+        await #expect(throws: CocoaError.self) { try await document.saveCopy(to: url) }
+        #expect(try Data(contentsOf: url) == original)
+    }
+
+    @Test func replacedByAnotherDatabaseWithSameKeyIsNotMerged() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        let replacement = try await newDatabase()
+        source.data = replacement
+        await add("One", to: document)
+        guard case .differentDatabase = document.saveBlock else { Issue.record("expected differentDatabase"); return }
+        #expect(source.data == replacement)
+    }
+
+    @Test func failedWriteKeepsChangesUntilRetrySucceeds() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("One", to: document)
+        guard case .failed = document.saveStatus else { Issue.record("expected failed"); return }
+        #expect(document.hasUnsavedChanges)
+
+        await document.retrySave()
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data) == ["One"])
+    }
+
+    /// An edit made while a save is writing is saved by a follow-up write
+    /// based on the new version (no lost edit, no stale ifMatch).
+    @Test func editDuringAWriteIsSavedToo() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        await source.gate.close()
+        let first = Task { await add("One", to: document) }
+        await source.gate.waitForHeldWrite()
+        let second = Task { await add("Two", to: document) }
+        // Wait until the second edit is in the engine (it then waits for the running save).
+        while !(document.snapshot?.entries.contains { $0.title == "Two" } ?? false) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(document.mustNotClose)
+        await source.gate.open()
+        _ = await first.value
+        _ = await second.value
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data) == ["One", "Two"])
+    }
+
+    /// Locking while a save is writing must not leave the locked document
+    /// claiming unsaved changes (which would keep its window from closing).
+    @Test func lockDuringAWriteDoesNotWedgeTheDocument() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        await source.gate.close()
+        let edit = Task { await add("One", to: document) }
+        await source.gate.waitForHeldWrite()
+        #expect(document.mustNotClose)
+        document.lock()
+        await source.gate.open()
+        _ = await edit.value
+        #expect(document.phase == .locked)
+        #expect(!document.hasUnsavedChanges)
+        #expect(!document.mustNotClose)
+        #expect(document.isSaving == false)
+    }
+
+    @Test func noOpSaveDoesNotRewriteTheFile() async throws {
+        let original = try await newDatabase()
+        let source = MemorySource(original)
+        let document = try await unlocked(source)
+        await document.save()
+        #expect(source.data == original)
+    }
+}
+
+@Suite struct TrashTests {
+    @Test func trashedLocationsCountAsDeleted() {
+        #expect(DatabaseDocument.isInTrash(URL(fileURLWithPath: "/Users/me/.Trash/Passwords.kdbx")))
+        #expect(DatabaseDocument.isInTrash(URL(fileURLWithPath: "/Volumes/USB/.Trashes/501/Passwords.kdbx")))
+        #expect(!DatabaseDocument.isInTrash(URL(fileURLWithPath: "/Users/me/Documents/Passwords.kdbx")))
+        #expect(!DatabaseDocument.isInTrash(URL(fileURLWithPath: "/Users/me/Trash notes/Passwords.kdbx")))
+    }
+}
+
+/// The real file source, on a temporary directory.
+@Suite struct LocalFileSourceTests {
+    @Test func optimisticWriteContract() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("db.kdbx")
+        let source = LocalFileSource(url: url)
+
+        let v1 = try await source.create(Data("one".utf8))
+        #expect(v1 == VersionToken(contentsOf: Data("one".utf8)))
+        #expect(try await source.read().version == v1)
+        let v2 = try await source.write(Data("two".utf8), ifMatch: v1)
+        #expect(v2 == VersionToken(contentsOf: Data("two".utf8)))
+
+        // Changed by someone else: conflict, carrying the current contents.
+        try Data("three".utf8).write(to: url)
+        do {
+            _ = try await source.write(Data("four".utf8), ifMatch: v2)
+            Issue.record("expected a conflict")
+        } catch DatabaseSourceError.conflict(let current) {
+            #expect(current.data == Data("three".utf8))
+            #expect(current.version == VersionToken(contentsOf: Data("three".utf8)))
+        }
+        #expect(try Data(contentsOf: url) == Data("three".utf8))
+
+        // Deleted: missing, and not recreated.
+        try FileManager.default.removeItem(at: url)
+        do {
+            _ = try await source.write(Data("five".utf8), ifMatch: v2)
+            Issue.record("expected missing")
+        } catch DatabaseSourceError.missing {}
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+}
