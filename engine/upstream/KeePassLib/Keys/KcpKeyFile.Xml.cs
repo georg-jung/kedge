@@ -116,6 +116,7 @@ namespace KeePassLib.Keys
 			return false;
 		}
 
+#if !KEDGE
 		public static KfxFile Load(Stream s)
 		{
 			return XmlUtilEx.Deserialize<KfxFile>(s);
@@ -125,6 +126,13 @@ namespace KeePassLib.Keys
 		{
 			XmlUtilEx.Serialize<KfxFile>(s, this, true);
 		}
+#else
+		// KEDGE: XmlSerializer is not trim/AOT compatible; see
+		// engine/src/KeePassLib/Compat/KfxFileXml.cs.
+		public static KfxFile Load(Stream s) { return KfxFileXml.Load(s); }
+
+		public void Save(Stream s) { KfxFileXml.Save(s, this); }
+#endif
 
 		private static string FormatKeyHex(byte[] pb, int cTabs)
 		{
