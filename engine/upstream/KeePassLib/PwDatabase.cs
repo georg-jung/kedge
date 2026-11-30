@@ -692,6 +692,60 @@ namespace KeePassLib
 			m_bModified = false;
 		}
 
+		// KEDGE: open/save from/to streams. The Kedge engine works on bytes
+		// only and never on paths; file access, coordination and sync are
+		// done by the host app. Mirrors Open(IOConnectionInfo, ...) and
+		// Save(IStatusLogger) without IOConnection/FileTransactionEx.
+		public void Open(Stream sSource, CompositeKey pwKey,
+			IStatusLogger slLogger)
+		{
+			if(sSource == null) { Debug.Assert(false); throw new ArgumentNullException("sSource"); }
+			if(pwKey == null) { Debug.Assert(false); throw new ArgumentNullException("pwKey"); }
+
+			Close();
+
+			try
+			{
+				m_pgRootGroup = new PwGroup(true, true, string.Empty,
+					PwIcon.FolderOpen);
+				m_pgRootGroup.IsExpanded = true;
+
+				m_pwUserKey = pwKey;
+				m_bModified = false;
+
+				KdbxFile kdbx = new KdbxFile(this);
+				kdbx.DetachBinaries = m_strDetachBins;
+				kdbx.Load(sSource, KdbxFormat.Default, slLogger);
+
+				m_pbHashOfLastIO = kdbx.HashOfFileOnDisk;
+				m_pbHashOfFileOnDisk = kdbx.HashOfFileOnDisk;
+				Debug.Assert(m_pbHashOfFileOnDisk != null);
+
+				m_bDatabaseOpened = true;
+			}
+			catch(Exception)
+			{
+				Clear();
+				throw;
+			}
+		}
+
+		// KEDGE: see Open(Stream, ...).
+		public void Save(Stream sTarget, IStatusLogger slLogger)
+		{
+			if(sTarget == null) { Debug.Assert(false); throw new ArgumentNullException("sTarget"); }
+			Debug.Assert(!HasDuplicateUuids());
+
+			KdbxFile kdbx = new KdbxFile(this);
+			kdbx.Save(sTarget, null, KdbxFormat.Default, slLogger);
+
+			m_pbHashOfLastIO = kdbx.HashOfFileOnDisk;
+			m_pbHashOfFileOnDisk = kdbx.HashOfFileOnDisk;
+			Debug.Assert(m_pbHashOfFileOnDisk != null);
+
+			m_bModified = false;
+		}
+
 		/// <summary>
 		/// Save the currently open database to a different location. If
 		/// <paramref name="bIsPrimaryNow" /> is <c>true</c>, the specified
