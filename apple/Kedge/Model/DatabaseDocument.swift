@@ -67,6 +67,10 @@ final class DatabaseDocument {
     /// Edits applied in the engine whose result hasn't come back yet. They
     /// count as unsaved: closing or quitting now would drop them.
     private(set) var editsInFlight = 0
+    /// Where the AutoFill extension finds this database: every version read
+    /// or written is copied there (M2 spike: the last one wins). nil keeps
+    /// no copy.
+    var autoFillCache: AutoFillCache?
 
     /// Open documents, for the quit guard.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
@@ -114,6 +118,7 @@ final class DatabaseDocument {
         self.location = refreshed ?? location
         self.source = LocalFileSource(url: url)
         self.fallbackName = location.name
+        self.autoFillCache = Self.defaultAutoFillCache()
         if refreshed != nil { RecentDatabases.shared.note(refreshed!) }
         Self.openDocuments[ObjectIdentifier(self)] = self
     }
@@ -124,6 +129,7 @@ final class DatabaseDocument {
         self.location = location
         self.source = LocalFileSource(url: url)
         self.fallbackName = location.name
+        self.autoFillCache = Self.defaultAutoFillCache()
         self.session = session
         self.baseVersion = version
         self.snapshot = try await session.snapshot()
@@ -162,6 +168,7 @@ final class DatabaseDocument {
             self.snapshot = snapshot
             phase = .unlocked
             remember(keyFileBookmark: keyFile?.bookmark)
+            await copyForAutoFill(stored.data)
             // The engine repairs some damage on open (e.g. duplicate UUIDs),
             // as KeePass does. Save the repair like any other change.
             if snapshot.database.modified {
@@ -307,6 +314,7 @@ final class DatabaseDocument {
                     guard gen == generation else { return false }
                     baseVersion = written
                     savedCount = target
+                    await copyForAutoFill(bytes)
                     return true
                 } catch DatabaseSourceError.missing {
                     guard gen == generation else { return false }
@@ -343,6 +351,22 @@ final class DatabaseDocument {
             if gen == generation { saveStatus = .failed(error.localizedDescription) }
             return false
         }
+    }
+
+    private func copyForAutoFill(_ data: Data) async {
+        do {
+            try await autoFillCache?.store(data, name: displayName)
+        } catch {
+            // AutoFill then offers an older version; saving itself succeeded.
+        }
+    }
+
+    private static func defaultAutoFillCache() -> AutoFillCache? {
+        #if DEBUG
+        // UI tests use throwaway databases; keep them out of the user's container.
+        if UITestHooks.isActive { return nil }
+        #endif
+        return AutoFillCache.appGroup()
     }
 
     /// Re-resolves the bookmark after the file went missing. Returns true if

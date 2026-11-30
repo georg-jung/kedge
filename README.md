@@ -29,7 +29,8 @@ apple/                  Swift side
   Kedge/                macOS app (SwiftUI, AppKit where needed)
   KedgeTests/           app tests: save/merge/lock state machine, browser and editor logic
   KedgeUITests/         end-to-end UI tests (XCUITest)
-  KedgeAutoFill/        credential provider extension (planned, M2)
+  KedgeAutoFill/        Password AutoFill extension (M2 spike)
+  Shared/               code in both the app and the extension (AutoFill cache, entry list)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
 scripts/                build and maintenance scripts

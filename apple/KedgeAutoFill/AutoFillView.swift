@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import KedgeCore
+import OSLog
+import SwiftUI
+
+/// Unlock, pick an entry, fill. The footer shows the M2 measurements; they
+/// are also logged (Console.app, subsystem of the extension's bundle ID).
+struct AutoFillView: View {
+    @Bindable var model: AutoFillModel
+    let startup: ProcessMetrics.Sample?
+    let engineStart: Duration
+    let fill: (AutoFillCandidate) -> Void
+    let cancel: () -> Void
+
+    @State private var password = ""
+    @State private var selection: AutoFillCandidate.ID?
+    @State private var afterUnlock: ProcessMetrics.Sample?
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge.AutoFill", category: "measurements")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch model.phase {
+            case .noDatabase:
+                Text("Open and unlock a database in Kedge first. AutoFill uses the database you unlocked or saved last.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack { Spacer(); Button("Cancel", action: cancel).keyboardShortcut(.cancelAction) }
+            case .locked, .unlocking:
+                unlockForm
+            case .unlocked:
+                entryList
+            }
+            Divider()
+            Text(measurements)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .padding()
+        .frame(minWidth: 420, minHeight: 360)
+        .task { await model.load() }
+    }
+
+    private var unlockForm: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.info?.name ?? "").font(.headline)
+            SecureField("Master Password", text: $password)
+                .onSubmit(unlock)
+                .disabled(model.phase == .unlocking)
+            if let error = model.error {
+                Text(error).foregroundStyle(.red)
+            }
+            Spacer()
+            HStack {
+                if model.phase == .unlocking { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button("Unlock", action: unlock)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(password.isEmpty || model.phase == .unlocking)
+            }
+        }
+    }
+
+    private var entryList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Search", text: $model.search)
+            List(model.visibleCandidates, selection: $selection) { candidate in
+                VStack(alignment: .leading) {
+                    Text(candidate.title.isEmpty ? String(localized: "Untitled") : candidate.title)
+                    Text(candidate.userName).font(.caption).foregroundStyle(.secondary)
+                }
+                .tag(candidate.id)
+            }
+            .contextMenu(forSelectionType: AutoFillCandidate.ID.self, menu: { _ in }) { ids in
+                if let id = ids.first { fill(id) }
+            }
+            if let error = model.error {
+                Text(error).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button("Fill") { if let selection { fill(selection) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selection == nil)
+            }
+        }
+    }
+
+    private func unlock() {
+        let entered = password
+        password = ""
+        Task {
+            await model.unlock(password: entered)
+            guard model.phase == .unlocked else { return }
+            afterUnlock = ProcessMetrics.sample()
+            selection = model.visibleCandidates.first?.id
+            Self.log.notice("\(measurements, privacy: .public)")
+        }
+    }
+
+    private func fill(_ id: AutoFillCandidate.ID) {
+        if let candidate = model.candidates.first(where: { $0.id == id }) { fill(candidate) }
+    }
+
+    private var measurements: String {
+        var parts: [String] = []
+        if let startup { parts.append(String(format: "Start to window %.0f ms", startup.sinceStart.milliseconds)) }
+        parts.append(String(format: "engine start %.0f ms", engineStart.milliseconds))
+        if let unlock = model.unlockDuration {
+            parts.append(String(format: "unlock %.0f ms", unlock.milliseconds) + (model.kdf.map { " (\(Self.describe($0)))" } ?? ""))
+        }
+        if let memory = afterUnlock ?? startup {
+            parts.append(String(format: "memory %.0f MB, peak %.0f MB", Double(memory.footprint) / 1e6, Double(memory.peakFootprint) / 1e6))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func describe(_ kdf: KdfInfo) -> String {
+        if let memory = kdf.memory, let iterations = kdf.iterations {
+            return "\(kdf.kind), \(memory >> 20) MiB, \(iterations) iterations, \(kdf.parallelism ?? 1) lanes"
+        }
+        if let rounds = kdf.rounds { return "\(kdf.kind), \(rounds) rounds" }
+        return kdf.kind
+    }
+}
