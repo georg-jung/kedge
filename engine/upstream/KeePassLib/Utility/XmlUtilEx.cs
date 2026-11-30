@@ -107,7 +107,7 @@ namespace KeePassLib.Utility
 			xrs.IgnoreProcessingInstructions = true;
 			xrs.IgnoreWhitespace = true;
 
-#if KeePassUAP
+#if (KeePassUAP || KEDGE) // KEDGE: no reflection (trim/AOT safe)
 			xrs.DtdProcessing = DtdProcessing.Ignore;
 #else
 			Type tXrs = typeof(XmlReaderSettings);
