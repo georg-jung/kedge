@@ -87,7 +87,7 @@ namespace KeePassLib.Security
 		{
 			get
 			{
-#if KeePassLibSD
+#if (KeePassLibSD || KEDGE) // KEDGE: no ProtectedMemory (Windows-only), use ChaCha20
 				return false;
 #else
 				bool? ob = g_obProtectedMemorySupported;
@@ -266,7 +266,9 @@ namespace KeePassLib.Security
 
 			if(ProtectedBinary.ProtectedMemorySupported)
 			{
+#if !KEDGE // KEDGE: unreachable, ProtectedMemorySupported is false
 				ProtectedMemory.Protect(m_pbData, MemoryProtectionScope.SameProcess);
+#endif
 
 				m_mp = PbMemProt.ProtectedMemory;
 				return;
@@ -293,7 +295,11 @@ namespace KeePassLib.Security
 			if(m_pbData.Length == 0) return;
 
 			if(m_mp == PbMemProt.ProtectedMemory)
+#if !KEDGE
 				ProtectedMemory.Unprotect(m_pbData, MemoryProtectionScope.SameProcess);
+#else
+			{ Debug.Assert(false); } // KEDGE: ProtectedMemory is never used
+#endif
 			else if(m_mp == PbMemProt.ChaCha20)
 			{
 				byte[] pbIV = new byte[12];
