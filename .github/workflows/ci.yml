@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Superseded PR pushes are cancelled; every master build runs to completion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  # Cheap and fast: engine + KeePassLib oracle tests, Linux AOT build, and the
+  # Swift wrapper tested against the Linux AOT library.
+  linux:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Engine tests (JIT)
+        run: dotnet run --project engine/tests/Kedge.Engine.Tests -c Release
+      - name: Engine tests (Native AOT)
+        run: |
+          dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r linux-x64 -p:PublishAot=true -o build/tests-aot
+          build/tests-aot/Kedge.Engine.Tests
+      - name: Build engine library (Native AOT)
+        run: scripts/build-engine.sh linux-x64
+      - name: KedgeKit tests against the AOT library
+        run: |
+          swift --version
+          cd apple/KedgeKit && swift test
+
+  # The Mac build runs on a self-hosted Apple silicon runner (no hosted macOS
+  # minutes). Never run untrusted fork PRs on it.
+  macos:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 30
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      PATH: /opt/homebrew/bin:/usr/local/share/dotnet:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: |
+          # Prefer the newest installed Xcode, without requiring `sudo xcode-select`.
+          # The engine and KedgeKit steps work with the Command Line Tools alone;
+          # only the app build needs Xcode.
+          XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
+          if [[ -n "$XCODE" ]]; then
+            echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$XCODE/Contents/Developer"
+            xcodebuild -version
+          else
+            echo "::warning::No Xcode in /Applications; using $(xcode-select -p). The app build step will fail."
+          fi
+          sw_vers
+          swift --version
+          dotnet --version
+      - name: Build engine library (osx-arm64, Native AOT)
+        run: scripts/build-engine.sh osx-arm64
+      - name: Engine tests (Native AOT, macOS)
+        run: |
+          dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r osx-arm64 -p:PublishAot=true -o build/tests-aot
+          build/tests-aot/Kedge.Engine.Tests
+      - name: KedgeKit tests against the AOT dylib
+        run: |
+          cd apple/KedgeKit
+          if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+            swift test
+          else
+            # The Command Line Tools ship neither XCTest nor the Swift Testing
+            # macro plugin, so the test target can't build; build the library.
+            echo "::warning::No Xcode: building KedgeKit only, tests skipped."
+            swift build
+          fi
+      - name: Generate Xcode project
+        run: |
+          if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+            echo "::error::Building the app needs Xcode. Install it on the runner machine (App Store or developer.apple.com)."
+            exit 1
+          fi
+          command -v xcodegen >/dev/null || { echo "::error::xcodegen missing: brew install xcodegen"; exit 1; }
+          cd apple && xcodegen generate
+      - name: Build app and run its tests
+        run: |
+          set -o pipefail
+          xcodebuild -project apple/Kedge.xcodeproj -scheme Kedge -configuration Debug \
+            -derivedDataPath apple/build -destination 'platform=macOS,arch=arm64' \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/xcodebuild.log \
+            | grep -E "error:|warning:|✔|✘|Test run|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build/xcodebuild.log
+      - name: Inspect app bundle
+        run: |
+          APP=apple/build/Build/Products/Debug/Kedge.app
+          ls -la "$APP/Contents/Frameworks"
+          otool -L "$APP/Contents/MacOS/Kedge" | grep -i kedge
+          du -sh "$APP"
