@@ -66,7 +66,7 @@ final class DatabaseDocument {
     private var saveTask: Task<Bool, Never>?
     /// Edits applied in the engine whose result hasn't come back yet. They
     /// count as unsaved: closing or quitting now would drop them.
-    private var editsInFlight = 0
+    private(set) var editsInFlight = 0
 
     /// Open documents, for the quit guard.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
@@ -86,6 +86,21 @@ final class DatabaseDocument {
         }
     }
     var displayName: String { snapshot?.database.name.nonEmpty ?? location?.name ?? fallbackName }
+    // Menu commands (KedgeCommands).
+    var canAddEntry: Bool { phase == .unlocked }
+    /// Save needs unsaved changes and a file it may write to.
+    var canSave: Bool { hasUnsavedChanges && saveBlock == nil }
+    /// Lock only when it loses nothing: locking drops unsaved changes.
+    var canLock: Bool { phase == .unlocked && !mustNotClose }
+
+    /// The quit guard: saves every document that must not close, and returns
+    /// all documents still unsaved afterwards, for the app to ask about. All
+    /// are checked again: one can become unsaved while another is saving.
+    static func saveBeforeQuit(_ documents: [DatabaseDocument]) async -> [DatabaseDocument] {
+        for document in documents where document.mustNotClose { await document.save() }
+        return documents.filter(\.mustNotClose)
+    }
+
     /// The window subtitle: a save problem first, then unsaved edits, then
     /// the last merge.
     var statusLine: String {
@@ -202,22 +217,30 @@ final class DatabaseDocument {
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
         guard let session else { return nil }
         let gen = generation
+        // In flight until the change is counted; from then on
+        // hasUnsavedChanges covers it. Not until our own save returns:
+        // another waiter on that save (the quit guard) would see a saved
+        // document as still busy.
         editsInFlight += 1
-        defer { if gen == generation { editsInFlight -= 1 } }
+        let result: CommandResult
         do {
-            let result = try await session.apply(command)
-            guard gen == generation else { return nil }
-            guard result.changed else { return result }
-            changeCount += 1
-            lastMergeNote = nil
-            // Save even if refreshing the view fails: the change is in the engine.
-            if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
-            await save()
-            return result
+            result = try await session.apply(command)
         } catch {
-            if gen == generation { self.error = error.localizedDescription }
+            if gen == generation {
+                editsInFlight -= 1
+                self.error = error.localizedDescription
+            }
             return nil
         }
+        guard gen == generation else { return nil }
+        if result.changed { changeCount += 1 }
+        editsInFlight -= 1
+        guard result.changed else { return result }
+        lastMergeNote = nil
+        // Save even if refreshing the view fails: the change is in the engine.
+        if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
+        await save()
+        return result
     }
 
     // MARK: - Saving

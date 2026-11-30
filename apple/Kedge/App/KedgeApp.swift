@@ -53,7 +53,7 @@ struct KedgeCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Entry") { database?.newEntryRequests += 1 }
                 .keyboardShortcut("n")
-                .disabled(database?.phase != .unlocked)
+                .disabled(database?.canAddEntry != true)
 
             Button("New Database…") {
                 AppState.shared.showNewDatabase = true
@@ -71,11 +71,11 @@ struct KedgeCommands: Commands {
         CommandGroup(after: .saveItem) {
             Button("Save") { Task { await database?.save() } }
                 .keyboardShortcut("s")
-                .disabled(database?.hasUnsavedChanges != true || database?.saveBlock != nil)
+                .disabled(database?.canSave != true)
 
             Button("Lock") { database?.lock() }
                 .keyboardShortcut("l")
-                .disabled(database?.phase != .unlocked || database?.mustNotClose == true)
+                .disabled(database?.canLock != true)
         }
     }
 }
@@ -84,11 +84,10 @@ struct KedgeCommands: Commands {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Don't quit while a database has changes that couldn't be saved.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let unsaved = DatabaseDocument.openDocuments.values.filter(\.mustNotClose)
-        guard !unsaved.isEmpty else { return .terminateNow }
+        let documents = Array(DatabaseDocument.openDocuments.values)
+        guard documents.contains(where: \.mustNotClose) else { return .terminateNow }
         Task { @MainActor in
-            for document in unsaved { await document.save() }
-            let stillUnsaved = unsaved.filter(\.mustNotClose)
+            let stillUnsaved = await DatabaseDocument.saveBeforeQuit(documents)
             var quit = stillUnsaved.isEmpty
             if !quit {
                 let alert = NSAlert()

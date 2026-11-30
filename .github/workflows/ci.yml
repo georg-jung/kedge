@@ -138,7 +138,9 @@ jobs:
       - name: Coverage summary (app)
         continue-on-error: true
         run: |
-          { echo '### Coverage (app)'; echo '```'; xcrun xccov view --report --only-targets build/app.xcresult; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Report first: if xccov fails, nothing half-written lands in the summary.
+          report=$(xcrun xccov view --report --only-targets build/app.xcresult)
+          { echo '### Coverage (app)'; echo '```'; echo "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Inspect app bundle
         run: |
           APP=apple/build/Build/Products/Debug/Kedge.app
@@ -163,11 +165,19 @@ jobs:
           rm -rf build/ui.xcresult
           xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
             -derivedDataPath apple/build-ui -destination 'platform=macOS,arch=arm64' \
-            -resultBundlePath build/ui.xcresult \
+            -resultBundlePath build/ui.xcresult -enableCodeCoverage YES \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test 2>&1 | tee build/xcodebuild-ui.log \
             | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild-ui.log
+      - name: Coverage summary (UI tests)
+        if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          [ -d build/ui.xcresult ] || exit 0 # the UI tests didn't run
+          # Report first: if xccov fails, nothing half-written lands in the summary.
+          report=$(xcrun xccov view --report --only-targets build/ui.xcresult)
+          { echo '### Coverage (UI tests)'; echo '```'; echo "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # Kept for every manual run, passed or failed: the result bundle has
       # screenshots and screen recordings of each test.
       - name: Keep UI test results

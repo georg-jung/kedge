@@ -9,8 +9,7 @@ struct EntryDetailView: View {
     let index: SnapshotIndex
     let onEdit: () -> Void
 
-    /// Revealed protected values, by field name. Cleared when the entry changes.
-    @State private var revealed: [String: String] = [:]
+    @State private var revealed = RevealedValues()
 
     var body: some View {
         Form {
@@ -33,7 +32,7 @@ struct EntryDetailView: View {
             Section {
                 ForEach(entry.fields.filter { $0.key != StandardField.title && $0.key != StandardField.notes }) { field in
                     if !(field.value?.isEmpty ?? (field.length == 0)) {
-                        FieldRow(field: field, revealedValue: revealed[field.key]) {
+                        FieldRow(field: field, revealedValue: shown(field)) {
                             await toggleReveal(field)
                         } copy: {
                             await copy(field)
@@ -46,7 +45,7 @@ struct EntryDetailView: View {
                 Section("Notes") {
                     if notes.protected {
                         // "Protect notes in memory": masked until revealed, like a password.
-                        FieldRow(field: notes, revealedValue: revealed[notes.key]) {
+                        FieldRow(field: notes, revealedValue: shown(notes)) {
                             await toggleReveal(notes)
                         } copy: {
                             await copy(notes)
@@ -93,18 +92,25 @@ struct EntryDetailView: View {
                     .disabled(index.isRecycled(entry))
             }
         }
-        // Hide revealed values when the entry changes, including edits and
-        // merges of the same entry, so nothing stale stays on screen.
-        .onChange(of: entry.uuid) { revealed = [:] }
-        .onChange(of: document.snapshotVersion) { revealed = [:] }
-        .onDisappear { revealed = [:] }
+        // Hiding also drops the strings and cancels reveals still in progress.
+        .onChange(of: entry.uuid) { revealed.hideAll() }
+        .onChange(of: document.snapshotVersion) { revealed.hideAll() }
+        .onDisappear { revealed.hideAll() }
+    }
+
+    private func shown(_ field: FieldRecord) -> String? {
+        revealed.value(field.key, entry: entry.uuid, version: document.snapshotVersion)
     }
 
     private func toggleReveal(_ field: FieldRecord) async {
-        if revealed[field.key] != nil {
-            revealed[field.key] = nil
-        } else if let value = await document.secret(field.key, of: entry.uuid) {
-            revealed[field.key] = value.utf8String()
+        if shown(field) != nil {
+            revealed.hide(field.key)
+            return
+        }
+        // For what is shown now: a late answer after the detail changed is dropped.
+        let request = revealed.request(field.key, entry: entry.uuid, version: document.snapshotVersion)
+        if let value = await document.secret(field.key, of: entry.uuid) {
+            revealed.reveal(value.utf8String(), for: request)
         }
     }
 

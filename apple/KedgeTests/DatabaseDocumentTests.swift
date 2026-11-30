@@ -275,6 +275,119 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(await document.apply(.deleteEntry(entry)) == nil)
     }
 
+    /// Save and Lock in the menu: Lock is never offered while it would drop
+    /// changes, Save never while saving is blocked.
+    @Test func menuCommandsFollowTheSaveState() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = DatabaseDocument(source: source, name: "Test")
+        #expect(!document.canAddEntry && !document.canSave && !document.canLock) // locked
+
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.canAddEntry && document.canLock && !document.canSave)
+
+        // While a write is in flight: savable, not lockable.
+        await source.gate.close()
+        let edit = Task { await add("One", to: document) }
+        await source.gate.waitForHeldWrite()
+        #expect(document.canSave && !document.canLock)
+        await source.gate.open()
+        _ = await edit.value
+        #expect(document.canLock && !document.canSave)
+
+        // A failed write can be retried with Save; still not lockable.
+        source.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("Two", to: document)
+        #expect(document.canSave && !document.canLock)
+        await document.save()
+        #expect(document.canLock && !document.canSave)
+
+        // Blocked (file gone): neither.
+        source.data = nil
+        await add("Three", to: document)
+        #expect(!document.canSave && !document.canLock)
+    }
+
+    /// Quitting saves what it can first and reports only what stays unsaved.
+    @Test func quitSavesFirstAndReportsWhatStaysUnsaved() async throws {
+        let clean = try await unlocked(MemorySource(try await newDatabase()))
+
+        let retrySource = MemorySource(try await newDatabase())
+        let retried = try await unlocked(retrySource)
+        retrySource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("One", to: retried)
+        #expect(retried.mustNotClose)
+
+        let goneSource = MemorySource(try await newDatabase())
+        let gone = try await unlocked(goneSource)
+        goneSource.data = nil
+        await add("One", to: gone)
+        #expect(gone.mustNotClose)
+
+        // Fails again on the retry when quitting: not blocked, but unsaved.
+        let failingSource = MemorySource(try await newDatabase())
+        let failing = try await unlocked(failingSource)
+        failingSource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("One", to: failing)
+        failingSource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+
+        let stillUnsaved = await DatabaseDocument.saveBeforeQuit([clean, retried, gone, failing])
+        #expect(stillUnsaved.map(ObjectIdentifier.init) == [ObjectIdentifier(gone), ObjectIdentifier(failing)])
+        #expect(!retried.mustNotClose)
+        #expect(try await storedTitles(retrySource.data) == ["One"])
+    }
+
+    /// Quitting while an edit's own save is still writing: the edit no
+    /// longer counts as in flight once its change is counted, so the quit
+    /// guard, waiting on the same save, finds the document saved.
+    @Test func quitRightAfterAnEditReportsNothing() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        await source.gate.close()
+        let edit = Task { await add("One", to: document) }
+        await source.gate.waitForHeldWrite()
+        #expect(document.editsInFlight == 0) // counted; unsaved until the write lands
+        #expect(document.mustNotClose)
+        let quit = Task { await DatabaseDocument.saveBeforeQuit([document]) }
+        await source.gate.open()
+        #expect(await quit.value.isEmpty)
+        _ = await edit.value
+        #expect(try await storedTitles(source.data) == ["One"])
+    }
+
+    /// Documents that become unsaved while quitting: one the quit guard has
+    /// already passed is still reported (the final check); one it reaches
+    /// later is saved if possible.
+    @Test func quitRechecksDocumentsThatChangedWhileSaving() async throws {
+        let goneSource = MemorySource(try await newDatabase())
+        let gone = try await unlocked(goneSource)
+        let heldSource = MemorySource(try await newDatabase())
+        let held = try await unlocked(heldSource)
+        let recoverableSource = MemorySource(try await newDatabase())
+        let recoverable = try await unlocked(recoverableSource)
+
+        // held has a failed save, so quitting retries it; hold that retry.
+        heldSource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("Held", to: held)
+        #expect(held.mustNotClose)
+        await heldSource.gate.close()
+        let quit = Task { await DatabaseDocument.saveBeforeQuit([gone, held, recoverable]) }
+        await heldSource.gate.waitForHeldWrite() // quit has passed gone (clean) and waits on held
+
+        // Meanwhile: gone loses its file (can't be saved), recoverable gets
+        // an edit whose save fails once (a retry works).
+        goneSource.data = nil
+        await add("Gone", to: gone)
+        recoverableSource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("Recoverable", to: recoverable)
+        #expect(gone.mustNotClose && recoverable.mustNotClose)
+
+        await heldSource.gate.open()
+        let stillUnsaved = await quit.value
+        #expect(stillUnsaved.map(ObjectIdentifier.init) == [ObjectIdentifier(gone)])
+        #expect(try await storedTitles(heldSource.data) == ["Held"])
+        #expect(try await storedTitles(recoverableSource.data) == ["Recoverable"])
+    }
+
     @Test func noOpSaveDoesNotRewriteTheFile() async throws {
         let original = try await newDatabase()
         let source = MemorySource(original)
