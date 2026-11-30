@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+using System.Text;
+using KeePassLib;
+using KeePassLib.Security;
+using static Kedge.Engine.Tests.TestDatabases;
+
+namespace Kedge.Engine.Tests;
+
+/// <summary>
+/// Concurrent edits: Kedge edits through the engine, "Windows KeePass" edits
+/// the same base with plain KeePassLib. The engine merge must equal a plain
+/// KeePassLib Synchronize of the same two versions.
+/// </summary>
+public class MergeTests
+{
+    private static Dictionary<string, FieldValueDto> Fields(params (string Key, string Value)[] f)
+        => f.ToDictionary(x => x.Key, x => new FieldValueDto { Value = x.Value });
+
+    private static string Uuid(PwDatabase pd, string title)
+        => pd.RootGroup.GetEntries(true).First(e => e.Strings.ReadSafe(PwDefs.TitleField) == title).Uuid.ToHexString();
+
+    [Test]
+    public async Task MergeEqualsKeePassLibSynchronize()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        PwDatabase baseDb = Load(baseBytes, Key());
+        string example = Uuid(baseDb, "Example");
+        string mail = Uuid(baseDb, "Mail");
+        string internet = baseDb.RootGroup.Groups.First(g => g.Name == "Internet").Uuid.ToHexString();
+
+        // Make base, Kedge and Windows edits fall into distinct seconds: KDBX times have one-second
+        // resolution on disk but the engine's in-memory edit times do not, so history entries that
+        // share a second are deduplicated differently before and after a save/load round trip.
+        Thread.Sleep(1100);
+
+        // Kedge: edit "Example", add an entry, delete "Mail".
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        kedge.Database.RecycleBinEnabled = false; // delete for good, as the oracle comparison expects
+        kedge.Apply(new UpdateEntryCommand { Uuid = example, Changes = new() { Fields = Fields(("UserName", "alice-kedge")) } });
+        kedge.Apply(new AddEntryCommand { Group = internet, Changes = new() { Fields = Fields(("Title", "Added in Kedge")) } });
+        kedge.Apply(new DeleteEntryCommand { Uuid = mail });
+        byte[] kedgeBytes = kedge.Save();
+
+        Thread.Sleep(1100); // KDBX times have one-second resolution; make "Windows" strictly newer.
+
+        // "Windows KeePass": edit another field of "Example", and add an entry.
+        PwDatabase windows = Load(baseBytes, Key());
+        PwEntry pe = windows.RootGroup.GetEntries(true).First(e => e.Uuid.ToHexString() == example);
+        pe.CreateBackup(windows);
+        pe.Strings.Set(PwDefs.UrlField, new ProtectedString(false, "https://windows.example.com"));
+        pe.Touch(true, false);
+        windows.RootGroup.AddEntry(Entry(windows, "Added on Windows", "", "", "", ""), true);
+        byte[] windowsBytes = Save(windows);
+
+        kedge.Merge(windowsBytes);
+
+        // Oracle: KeePassLib's own Synchronize of the same two files.
+        PwDatabase oracle = Load(kedgeBytes, Key());
+        oracle.MergeIn(Load(windowsBytes, Key()), PwMergeMethod.Synchronize);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(Xml(oracle));
+
+        // And the obvious expectations.
+        SnapshotDto s = kedge.Snapshot();
+        await Assert.That(s.Entries.Any(e => Title(e) == "Added in Kedge")).IsTrue();
+        await Assert.That(s.Entries.Any(e => Title(e) == "Added on Windows")).IsTrue();
+        await Assert.That(s.Entries.Any(e => e.Uuid == mail)).IsFalse();
+        EntryDto ex = s.Entries.Single(e => e.Uuid == example);
+        // Entry-level last-writer-wins: Windows edited later, so its version
+        // is current and Kedge's version is kept in the history.
+        await Assert.That(ex.Fields.Single(f => f.Key == "URL").Value).IsEqualTo("https://windows.example.com");
+        await Assert.That(s.Database.Modified).IsTrue();
+    }
+
+    [Test]
+    public async Task MergeWithDifferentKeyFailsAndChangesNothing()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        PwDatabase windows = Load(baseBytes, Key());
+        windows.MasterKey = Key("changed on windows");
+        windows.MasterKeyChanged = DateTime.UtcNow;
+        byte[] windowsBytes = Save(windows);
+
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        string before = Xml(kedge.Database);
+        var ex = Assert.Throws<EngineException>(() => kedge.Merge(windowsBytes));
+        await Assert.That(ex.Status).IsEqualTo(EngineStatus.Key);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
+    }
+
+    /// <summary>A different vault at the same path, with the same key, must not be merged in.</summary>
+    [Test]
+    public async Task MergeOfDifferentDatabaseIsRejected()
+    {
+        using Session kedge = Session.Open(Save(CreateRich(Key())), KeyInput());
+        byte[] otherVault = Save(CreateRich(Key())); // same key, new UUIDs, different root
+        string before = Xml(kedge.Database);
+        var ex = Assert.Throws<EngineException>(() => kedge.Merge(otherVault));
+        await Assert.That(ex.Status).IsEqualTo(EngineStatus.DifferentDatabase);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
+    }
+
+    private static string? Title(EntryDto e) => e.Fields.FirstOrDefault(f => f.Key == "Title")?.Value;
+}
