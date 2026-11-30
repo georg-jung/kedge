@@ -3,7 +3,7 @@
 A native macOS client for KeePass databases: polished, fast, and at home on the Mac, with your data in KDBX.
 
 - **Mac-native.** Swift, SwiftUI and AppKit. Apple silicon only, App Sandbox from day one, and no background polling.
-- **KeePass-compatible.** Reads and writes KDBX 3.1 and 4.x through the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
+- **KeePass-compatible.** Reads KDBX 3.1 and 4.x and writes exactly what KeePass 2.62 writes (KDBX 4.x), using the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
 - **Planned:** macOS AutoFill (credential provider), Touch ID and quick unlock, and direct OneDrive sync over Microsoft Graph.
 
 > Status: early bootstrap. See [docs/milestones.md](docs/milestones.md).
@@ -24,10 +24,11 @@ engine/                 .NET side (C#)
   src/KeePassLib/       SDK-style project that compiles upstream/ for net10.0 (AOT/trim-safe)
   src/Kedge.Engine/     engine facade + C ABI exports (Native AOT -> libKedgeEngine.dylib)
   include/              kedge_engine.h, the C ABI contract shared with Swift
-  tests/                xUnit tests: KeePassLib as oracle (round-trip, merge), ABI tests
+  tests/                TUnit tests (JIT and Native AOT), KeePassLib as the oracle: round-trip, merge
 apple/                  Swift side
   KedgeKit/             Swift package: C module for the engine + KedgeCore (Swift API, models)
   Kedge/                macOS app (SwiftUI, AppKit where needed)
+  KedgeTests/           app tests: DatabaseDocument's save/merge/lock state machine
   KedgeAutoFill/        credential provider extension (spike in M2)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
@@ -44,10 +45,18 @@ make xcode       # generate apple/Kedge.xcodeproj
 open apple/Kedge.xcodeproj
 ```
 
-Engine tests run on any OS with the .NET 10 SDK:
+For signing, put `DEVELOPMENT_TEAM = <your team ID>` into `apple/Config/Local.xcconfig`, which is not committed.
+
+The engine tests (TUnit) run on any OS with the .NET 10 SDK, either JIT or as a Native AOT binary:
 
 ```bash
-dotnet test engine/Kedge.Engine.slnx
+dotnet run --project engine/tests/Kedge.Engine.Tests -c Release
+```
+
+The Swift wrapper is tested against the AOT library on macOS and Linux:
+
+```bash
+make kit-test
 ```
 
 ## License

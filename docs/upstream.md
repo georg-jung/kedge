@@ -29,14 +29,14 @@ Rules for patches:
 ## Pulling in a new KeePass release
 
 ```bash
-scripts/keepasslib-update.sh 2.63
+scripts/keepasslib-update.sh 2.63 <SHA-256 of KeePass-2.63-Source.zip from keepass.info/integrity.html>
 ```
 
 The script:
-1. Downloads `KeePass-2.63-Source.zip` and checks its SHA-256 against keepass.info's integrity page (you must confirm the hash).
+1. Downloads `KeePass-2.63-Source.zip` and checks it against the SHA-256 you pass, taken from keepass.info's integrity page.
 2. Replaces `engine/upstream/` with the new pristine sources and commits `KeePassLib 2.63: pristine import`. This commit reverts our patches along with everything else.
 3. Cherry-picks every `Upstream-Patch: KeePassLib` commit since the previous pristine import, in order. Patches that upstream has absorbed become empty and are dropped. Conflicts stop the script for manual resolution.
-4. Run `dotnet test engine/Kedge.Engine.slnx`. The round-trip and merge suites are the gate.
+4. Run `make engine-test` and let CI run the suite under Native AOT as well. The round-trip and merge suites are the gate.
 
 `git log --grep='^Upstream-Patch: KeePassLib' -- engine/upstream` lists the current series.
 
@@ -46,7 +46,17 @@ Tracked in the commit log. This summary is kept current by hand:
 
 | Patch | Why |
 |---|---|
-| *(M1)* populated with the first import | — |
+| open and save databases from streams | `PwDatabase.Open(Stream, …)` / `Save(Stream, …)`; the engine works on bytes, never on paths |
+| construct `KcpKeyFile` from key file bytes | key files arrive as sandboxed file contents |
+| build without System.Windows.Forms | cursor entropy, `DoEvents`, X11 WM class (`#if !KEDGE`) |
+| build without System.Drawing images | `PwCustomIcon`/`PwDatabase` image accessors; icons stay PNG bytes |
+| disable ProtectedMemory (Windows DPAPI) | `ProtectedBinary` uses its ChaCha20 path, as upstream does on Unix |
+| use FileInfo ACL extensions | `File.GetAccessControl` is .NET Framework only |
+| set DtdProcessing directly in XmlUtilEx | the reflection fallback breaks under trimming and would reject DOCTYPEs |
+| AOT-safe platform detection in NativeLib | `RuntimeInformation` instead of spawning `uname` (slow, sandbox-hostile) |
+| read and write XML key files without XmlSerializer | `XmlSerializer` is not AOT-compatible; implementation lives in `engine/src/KeePassLib/Compat/KfxFileXml.cs` |
+
+Outside upstream, `engine/src/KeePassLib/KeePassLib.csproj` excludes `Translation/*`, `Utility/GfxUtil.cs`, `Utility/MessageService.cs` and `Utility/MonoWorkarounds.cs`. Headless stand-ins for the last two live in `engine/src/KeePassLib/Compat/`.
 
 ### Planned (later milestones)
 - **M2:** route `Argon2Kdf` through native libargon2 (statically linked), with a managed fallback.
