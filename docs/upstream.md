@@ -55,11 +55,13 @@ Tracked in the commit log. This summary is kept current by hand:
 | set DtdProcessing directly in XmlUtilEx | the reflection fallback breaks under trimming and would reject DOCTYPEs |
 | AOT-safe platform detection in NativeLib | `RuntimeInformation` instead of spawning `uname` (slow, sandbox-hostile) |
 | read and write XML key files without XmlSerializer | `XmlSerializer` is not AOT-compatible; implementation lives in `engine/src/KeePassLib/Compat/KfxFileXml.cs` |
+| use Kedge's statically linked libargon2 | `Argon2Kdf` calls the libargon2 linked into Kedge's AOT builds instead of looking for a shared library; managed fallback as upstream. Import in `engine/src/KeePassLib/Compat/NativeArgon2.cs` |
+
+libargon2 itself is not part of KeePassLib. It is vendored unmodified in `engine/native/argon2/` (version and source in `VERSION`) and used under CC0 1.0.
 
 Outside upstream, `engine/src/KeePassLib/KeePassLib.csproj` excludes `Translation/*`, `Utility/GfxUtil.cs`, `Utility/MessageService.cs` and `Utility/MonoWorkarounds.cs`. Headless stand-ins for the last two live in `engine/src/KeePassLib/Compat/`.
 
 ### Planned (later milestones)
-- **M2:** route `Argon2Kdf` through native libargon2 (statically linked), with a managed fallback.
 - **M4:** open with a precomputed transformed key (quick unlock); optionally keep the KDF salt on save.
 
 ### Reference: Keepass2Android
