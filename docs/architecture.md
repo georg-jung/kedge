@@ -138,9 +138,20 @@ Guards around it:
 - **Format version.** KeePass 2.62 always writes KDBX 4.x: 4.0, or 4.1 when 4.1 features are present. It upgrades 3.1 files when it saves them, and Kedge does the same, because the same code runs. "No data loss" therefore means the *content* survives, not the version number.
 - **Round-trip.** Open the fixture, then save, then open again. The inner XML of the original and the re-saved copy must be identical, after normalizing only the fields KeePass itself regenerates on save. The engine tests call the managed API. The C ABI path is covered by the Swift `KedgeCore` tests, which run against the AOT library.
 - **Merge.** Two diverging edits are made from the same base, one through the engine ABI and one through plain KeePassLib (playing Windows KeePass). The engine merge must equal a plain KeePassLib `MergeIn` of the same inputs.
-- The tests use **TUnit**, which is source-generated and runs under **Native AOT**. CI runs the oracle suite JIT-compiled *and* as an AOT binary on Linux and macOS, so trimming or AOT problems in KeePassLib show up as failing tests rather than in production.
+- The tests use **TUnit**, which is source-generated and runs under **Native AOT**. CI runs the oracle suite JIT-compiled *and* as an AOT binary on Linux, and as an AOT binary on macOS, so trimming or AOT problems in KeePassLib show up as failing tests rather than in production.
 - **ABI tests** run against the AOT-compiled library, through the Swift `KedgeCore` tests on macOS and Linux.
-- **App tests** (`apple/KedgeTests`) drive `DatabaseDocument`'s save, merge and lock state machine against the real engine and an in-memory `DatabaseSource`. They cover conflicts, missing or replaced files, failed writes and locking mid-edit.
+- **Second oracle: KeePassXC.** `KeePassXcInteropTests` check that KeePassXC reads what the engine writes (several KDFs, key files, unicode, protected and custom fields), and that the engine reads, edits and saves a database KeePassXC created. They run when `KEDGE_KEEPASSXC_CLI` points to the binary, which CI's Linux job installs, and are reported as skipped otherwise.
+- **App tests** (`apple/KedgeTests`) drive `DatabaseDocument`'s save, merge and lock state machine against the real engine and an in-memory `DatabaseSource`. They cover conflicts, missing or replaced files, failed writes and locking mid-edit. View logic that decides something (which entries a search shows and in which section, what an edit sends to the engine) lives in plain types (`BrowserLogic`, `EditorForm`) and is tested there, not through the UI.
+- **UI tests** (`apple/KedgeUITests`, XCUITest) run the real app end to end: the Open panel, unlock, search, add/edit/delete (and cancelling the editor), a concurrent change merged on save, a deleted file. They check the resulting file with the engine. Only the unlock test goes through the Open panel and the password field; the others start in the unlocked browser through Debug-only launch hooks (`UITestHooks`). They take over the Mac's mouse and keyboard, so CI builds them on every run and runs them on demand (`workflow_dispatch`). They run the app ad-hoc signed and without the sandbox, so sandbox access (security-scoped bookmarks) is not covered by them.
+- **Coverage** is reported in the CI job summary (engine, KedgeKit, app), and locally by `make coverage`. It is informational: a reporting problem is a warning, never a failed job.
+
+| Layer | Where | Runs |
+|---|---|---|
+| Engine and KeePassLib oracle | `engine/tests` (TUnit) | every CI run: Linux JIT and AOT, macOS AOT |
+| KeePassXC interop | `engine/tests` (TUnit) | every CI run, Linux |
+| C ABI and Swift wrapper | `apple/KedgeKit/Tests` (Swift Testing) | every CI run, Linux and macOS |
+| App logic and save state machine | `apple/KedgeTests` (Swift Testing) | every CI run, macOS |
+| End to end | `apple/KedgeUITests` (XCUITest) | on demand, macOS |
 
 ## 8. App structure (Swift)
 

@@ -1,0 +1,41 @@
+# Working on Kedge
+
+Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Native AOT into `libKedgeEngine.dylib`, behind a small C ABI, with a Swift/SwiftUI app on top. Read [docs/architecture.md](docs/architecture.md) before changing a boundary, and [docs/upstream.md](docs/upstream.md) before touching `engine/upstream/`.
+
+## Rules
+
+1. **Every behaviour change comes with a test** in the lowest layer that can show it (table below). A bug fix starts with a test that fails without the fix.
+2. **Never weaken the oracle.** Don't relax, skip or delete a failing round-trip, merge or interop test to get green. Find out why it fails. If the expectation itself is wrong, say so explicitly in the commit message.
+3. **Invariants** that no change may break:
+   - The engine works on **bytes, not paths**. Keys go in as raw bytes. The facade (`engine/src/Kedge.Engine`) does no file I/O.
+   - **No blind overwrite.** Every write is check-then-write against the version that was read. On a conflict, read, merge, retry.
+   - **Never merge across a different database** (different root group) **or a different master key.** Saving is blocked instead, and the user can save a copy or discard.
+   - Secrets aren't in snapshots and aren't logged. They're fetched one field at a time and wiped (`SecureBytes`).
+   - App Sandbox on. No polling: work happens on user action or a system notification.
+4. **Keep it simple.** Kedge doesn't need to handle every edge case in-app. When a rare case can be handed to KeePass or KeePassXC with a clear message, prefer that to a new flow.
+5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. Merge PRs with rebase or a merge commit, not squash.
+6. **The repository is public-facing.** No comparisons to other products, and no private or distribution deliberations, in code, docs or commit messages.
+
+## Test layers
+
+| What | Where | Run it |
+|---|---|---|
+| Engine, KeePassLib as the oracle (round-trip, merge, commands) | `engine/tests/Kedge.Engine.Tests` (TUnit) | `make engine-test` (any OS) |
+| Same suite under Native AOT | same | `dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r <rid> -p:PublishAot=true -o build/tests-aot && build/tests-aot/Kedge.Engine.Tests` |
+| Interop with KeePassXC | `KeePassXcInteropTests.cs` | set `KEDGE_KEEPASSXC_CLI=/path/to/keepassxc-cli`; skipped otherwise |
+| C ABI and Swift wrapper | `apple/KedgeKit/Tests` (Swift Testing) | `make kit-test` (macOS or Linux) |
+| App logic: save/merge/lock state machine, browser and editor logic | `apple/KedgeTests` (Swift Testing) | `make app-test` (macOS) |
+| End to end through the UI | `apple/KedgeUITests` (XCUITest, own scheme) | `make ui-test` (macOS; takes over mouse and keyboard) |
+| Coverage of engine and KedgeKit, informational | — | `make coverage` |
+
+Where a new test goes:
+- **Engine behaviour** (format, merge, commands): `engine/tests`, with KeePassLib as the oracle where possible.
+- **Swift API across the ABI:** `apple/KedgeKit/Tests`.
+- **Decisions in the app** (what is listed, what is saved, when saving is blocked): move the logic into a plain type next to `BrowserLogic` (`apple/Kedge/Model/BrowserLogic.swift`), `EditorForm` or `DatabaseDocument`, and test it in `apple/KedgeTests`. Keep SwiftUI views thin.
+- **UI tests** are for flows a user would notice breaking. Keep them few; they're slow. New controls they need get an `accessibilityIdentifier` (`area.control`, e.g. `editor.commit`). Start a new test unlocked (`launchUnlocked`, via the Debug-only `UITestHooks`); only the unlock test goes through the Open panel and the password field. Run them with `make ui-test` (or the CI workflow), not ⌘U in Xcode: they need the unsandboxed ad-hoc build.
+
+## Building
+
+Requirements are in the [README](README.md). The engine dylib must be built before KedgeKit or the app: `make engine` writes `build/engine/current/`. `make xcode` generates `apple/Kedge.xcodeproj` from `apple/project.yml`; never commit the generated project.
+
+CI (`.github/workflows/ci.yml`) runs for pull requests, pushes to master and manual runs. Linux runs the engine tests (JIT and AOT, with KeePassXC) and the KedgeKit tests. A self-hosted Apple silicon Mac runs the engine tests under AOT, the KedgeKit tests, and the app's unit tests. It builds the UI tests on every run and runs them on manual runs (Actions → CI → Run workflow), until they have proven stable on the runner.

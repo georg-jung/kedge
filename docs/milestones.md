@@ -6,7 +6,7 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
 - Repository layout, architecture notes, this plan, license.
 - CI: engine tests on Linux, which is cheap. The macOS build is manual or runs on a self-hosted Mac runner.
 
-## M1: Open, view and save a local KDBX  ← *current*
+## M1: Open, view and save a local KDBX
 **Engine**
 - Pristine KeePassLib 2.62 import. Minimal patch commits so it builds for `net10.0` with Native AOT: trim/AOT-safe, no WinForms/System.Drawing/DPAPI, key file from bytes.
 - `Kedge.Engine` facade and C ABI: open, create, snapshot, get-secret, apply (add, edit or delete entries; delete groups), save, merge, close.
@@ -26,6 +26,14 @@ Each milestone is a **vertical slice**: something that works end to end, from KD
   - Saving (automatic after each edit, and ⌘S): coordinated read-check-write. If the file changed on disk, merge with KeePassLib Synchronize first. Never overwrite blindly.
 
 **Done when:** a database created by Windows KeePass opens, can be edited and saved in Kedge, and still opens in Windows KeePass with nothing lost. A save while KeePass on Windows has also saved merges both sets of edits.
+
+## M1b: Test foundation  ← *current*
+Kedge is developed largely with AI agents, so the tests are the safety net and the specification.
+- `AGENTS.md`: how to build and test each layer, where tests go, and the invariants no change may break.
+- View logic pulled out of SwiftUI views into plain, unit-tested types.
+- XCUITest end-to-end flows against the real app (on demand in CI).
+- KeePassXC as a second interop oracle for the engine.
+- Coverage in the CI summary for engine, KedgeKit and app.
 
 ## M2: AutoFill spike and native Argon2
 - Statically link libargon2 into the engine dylib. Benchmark it against managed Argon2 with KeePass's 1 s and 2 s parameters.

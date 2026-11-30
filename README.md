@@ -24,11 +24,12 @@ engine/                 .NET side (C#)
   src/KeePassLib/       SDK-style project that compiles upstream/ for net10.0 (AOT/trim-safe)
   src/Kedge.Engine/     engine facade + C ABI exports (Native AOT -> libKedgeEngine.dylib)
   include/              kedge_engine.h, the C ABI contract shared with Swift
-  tests/                TUnit tests (JIT and Native AOT), KeePassLib as the oracle: round-trip, merge
+  tests/                TUnit tests (JIT and Native AOT): KeePassLib as the oracle, KeePassXC interop
 apple/                  Swift side
   KedgeKit/             Swift package: C module for the engine + KedgeCore (Swift API, models)
   Kedge/                macOS app (SwiftUI, AppKit where needed)
-  KedgeTests/           app tests: DatabaseDocument's save/merge/lock state machine
+  KedgeTests/           app tests: save/merge/lock state machine, browser and editor logic
+  KedgeUITests/         end-to-end UI tests (XCUITest)
   KedgeAutoFill/        credential provider extension (spike in M2)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
@@ -58,6 +59,8 @@ The Swift wrapper is tested against the AOT library on macOS and Linux:
 ```bash
 make kit-test
 ```
+
+On a Mac, `make app-test` runs the app's unit tests and `make ui-test` the end-to-end UI tests, which take over mouse and keyboard. `make coverage` prints line coverage of the engine and KedgeKit. [AGENTS.md](AGENTS.md) lists every test layer and where new tests go.
 
 ## License
 
