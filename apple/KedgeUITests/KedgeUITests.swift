@@ -113,8 +113,17 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
-        let confirm = app.buttons["Delete"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        // The dialog's button, looked up in windows and dialogs only: on Macs
+        // with a Touch Bar (GitHub's macOS VMs emulate one) it is mirrored
+        // there, and that copy can't be clicked.
+        let inWindow = app.windows.buttons.matching(identifier: "Delete").firstMatch
+        let inDialog = app.dialogs.buttons.matching(identifier: "Delete").firstMatch
+        let deadline = Date().addingTimeInterval(5)
+        while !inWindow.exists, !inDialog.exists, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let confirm = inWindow.exists ? inWindow : inDialog
+        XCTAssertTrue(confirm.exists, "Delete button in the confirmation dialog")
         confirm.click()
         await eventually("entry deleted permanently") {
             try await db.read().entries(titled: "Bank").isEmpty
