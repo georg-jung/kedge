@@ -234,7 +234,11 @@ namespace KeePassLib.Serialization
 					sStat = SimpleStat.Get(m_iocBase.Path);
 #if !KeePassUAP
 					// May throw with Mono
+#if !KEDGE
 					FileSecurity sec = File.GetAccessControl(m_iocBase.Path, acs);
+#else // KEDGE: File.GetAccessControl is .NET Framework only
+					FileSecurity sec = new FileInfo(m_iocBase.Path).GetAccessControl(acs);
+#endif
 					if(sec != null) pbSec = sec.GetSecurityDescriptorBinaryForm();
 #endif
 				}
@@ -280,7 +284,11 @@ namespace KeePassLib.Serialization
 					FileSecurity sec = new FileSecurity();
 					sec.SetSecurityDescriptorBinaryForm(pbSec, acs);
 
+#if !KEDGE
 					File.SetAccessControl(m_iocBase.Path, sec);
+#else // KEDGE: File.SetAccessControl is .NET Framework only
+					new FileInfo(m_iocBase.Path).SetAccessControl(sec);
+#endif
 				}
 #endif
 			}
