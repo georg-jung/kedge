@@ -36,17 +36,22 @@ struct EntryEditorView: View {
             Form {
                 Section {
                     TextField("Title", text: $form.title)
+                        .accessibilityIdentifier("editor.title")
                     TextField("User Name", text: $form.userName)
+                        .accessibilityIdentifier("editor.userName")
                     HStack {
                         if showPassword {
                             TextField("Password", text: $form.password).font(.body.monospaced())
+                                .accessibilityIdentifier("editor.password")
                         } else {
                             SecureField("Password", text: $form.password)
+                                .accessibilityIdentifier("editor.password")
                         }
                         Button { showPassword.toggle() } label: {
                             Image(systemName: showPassword ? "eye.slash" : "eye")
                         }
                         .buttonStyle(.borderless)
+                        .accessibilityIdentifier("editor.showPassword")
                     }
                     TextField("URL", text: $form.url)
                     TextField("Tags", text: $form.tags, prompt: Text("comma-separated"))
@@ -81,6 +86,7 @@ struct EntryEditorView: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .accessibilityIdentifier("editor.cancel")
                     .keyboardShortcut(.cancelAction)
                 if committing { ProgressView().controlSize(.small) }
                 // Disabled while saving (KDF + write can take seconds), so a
@@ -88,6 +94,7 @@ struct EntryEditorView: View {
                 Button(isNew ? "Add" : "Save") { Task { await commit() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!loaded || !form.customKeysValid || committing)
+                    .accessibilityIdentifier("editor.commit")
             }
             .padding()
         }
