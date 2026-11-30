@@ -120,7 +120,7 @@ final class KedgeUITests: XCTestCase {
         let inDialog = app.dialogs.buttons.matching(identifier: "Delete").firstMatch
         let deadline = Date().addingTimeInterval(5)
         while !inWindow.exists, !inDialog.exists, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            try await Task.sleep(for: .milliseconds(100))
         }
         let confirm = inWindow.exists ? inWindow : inDialog
         XCTAssertTrue(confirm.exists, "Delete button in the confirmation dialog")
