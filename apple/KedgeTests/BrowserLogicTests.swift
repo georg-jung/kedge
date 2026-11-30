@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// What the browser shows: browsing, search sections, where new entries go,
+// which deletes are permanent. Pure logic over a snapshot, no engine needed.
+import Foundation
+import KedgeCore
+import Testing
+@testable import Kedge
+
+/// Builds snapshots through the JSON contract (Snapshot has no public init).
+struct SnapshotBuilder {
+    private var groups: [[String: Any]] = []
+    private var entries: [[String: Any]] = []
+    private(set) var root = "R".padded
+    var recycleBin: String?
+    var recycleBinEnabled = true
+
+    init() {
+        groups.append(group(root, name: "Database", parent: nil))
+    }
+
+    private func group(_ id: String, name: String, parent: String?) -> [String: Any] {
+        var g: [String: Any] = ["uuid": id, "name": name, "icon": 48, "isExpanded": true, "groups": [String](), "entries": [String]()]
+        if let parent { g["parent"] = parent }
+        return g
+    }
+
+    @discardableResult
+    mutating func addGroup(_ name: String, in parent: String? = nil) -> String {
+        let id = name.padded
+        let parentID = parent ?? root
+        groups.append(group(id, name: name, parent: parentID))
+        let index = groups.firstIndex { $0["uuid"] as? String == parentID }!
+        groups[index]["groups"] = (groups[index]["groups"] as! [String]) + [id]
+        return id
+    }
+
+    @discardableResult
+    mutating func addEntry(_ title: String, in group: String? = nil, userName: String = "", notes: String = "",
+                           tags: [String] = [], password: String = "secret") -> String {
+        let id = ("E" + title).padded
+        let groupID = group ?? root
+        let fields: [[String: Any]] = [
+            ["key": "Title", "protected": false, "value": title, "length": title.count],
+            ["key": "UserName", "protected": false, "value": userName, "length": userName.count],
+            ["key": "Password", "protected": true, "length": password.count],
+            ["key": "URL", "protected": false, "value": "", "length": 0],
+            ["key": "Notes", "protected": false, "value": notes, "length": notes.count],
+        ]
+        let date = "2026-01-01T00:00:00Z"
+        entries.append(["uuid": id, "group": groupID, "icon": 0, "tags": tags,
+                        "times": ["created": date, "modified": date, "expires": false, "expiry": date],
+                        "fields": fields, "attachments": [Any](), "historyCount": 0])
+        let index = groups.firstIndex { $0["uuid"] as? String == groupID }!
+        groups[index]["entries"] = (groups[index]["entries"] as! [String]) + [id]
+        return id
+    }
+
+    func build() throws -> Snapshot {
+        var database: [String: Any] = ["name": "Test", "description": "", "defaultUserName": "", "modified": false,
+                                       "recycleBinEnabled": recycleBinEnabled, "cipher": "AES", "kdf": ["kind": "argon2d"]]
+        if let recycleBin { database["recycleBinGroup"] = recycleBin }
+        let json: [String: Any] = ["database": database, "rootGroup": root, "groups": groups,
+                                   "entries": entries, "customIcons": [Any]()]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+}
+
+private extension String {
+    /// A 32-character hex-like UUID derived from a name (stable, readable in failures).
+    var padded: String {
+        let hex = unicodeScalars.map { String(format: "%02x", $0.value & 0xff) }.joined()
+        return String((hex + String(repeating: "0", count: 32)).prefix(32))
+    }
+}
+
+private let byTitle = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
+
+/// Database: Root Mail
+/// ├─ Internet: GitHub, Mail Login
+/// │  └─ Social: Mastodon [social]
+/// ├─ Banking: Bank ("mail me" in notes), Café
+/// └─ Recycle Bin: Old Mail
+///    └─ Trashed: Older Mail
+private struct Fixture {
+    let index: SnapshotIndex
+    let internet, social, banking, recycleBin, trashed, root: String
+
+    init(recycleBinEnabled: Bool = true) throws {
+        var b = SnapshotBuilder()
+        internet = b.addGroup("Internet")
+        social = b.addGroup("Social", in: internet)
+        banking = b.addGroup("Banking")
+        recycleBin = b.addGroup("Recycle Bin")
+        trashed = b.addGroup("Trashed", in: recycleBin)
+        root = b.root
+        b.recycleBin = recycleBin
+        b.recycleBinEnabled = recycleBinEnabled
+        b.addEntry("Root Mail")
+        b.addEntry("GitHub", in: internet, userName: "alice")
+        b.addEntry("Mail Login", in: internet)
+        b.addEntry("Mastodon", in: social, tags: ["social"])
+        b.addEntry("Bank", in: banking, notes: "mail me")
+        b.addEntry("Café", in: banking)
+        b.addEntry("Old Mail", in: recycleBin)
+        b.addEntry("Older Mail", in: trashed)
+        index = SnapshotIndex(try b.build())
+    }
+
+    func titles(search: String = "", selection: SidebarItem? = .allEntries) -> [[String]] {
+        BrowserLogic.sections(index: index, search: search, selection: selection, sortOrder: byTitle)
+            .map { $0.rows.map(\.title) }
+    }
+
+    func sectionTitles(search: String, selection: SidebarItem?) -> [String?] {
+        BrowserLogic.sections(index: index, search: search, selection: selection, sortOrder: byTitle).map(\.title)
+    }
+}
+
+@Suite struct BrowserLogicTests {
+    @Test func allEntriesExcludesTheRecycleBin() throws {
+        let f = try Fixture()
+        #expect(f.titles() == [["Bank", "Café", "GitHub", "Mail Login", "Mastodon", "Root Mail"]])
+    }
+
+    @Test func aGroupShowsOnlyItsOwnEntries() throws {
+        let f = try Fixture()
+        #expect(f.titles(selection: .group(f.internet)) == [["GitHub", "Mail Login"]])
+        #expect(f.titles(selection: .group(f.recycleBin)) == [["Old Mail"]])
+    }
+
+    @Test func searchCoversEverythingOutsideTheRecycleBin() throws {
+        let f = try Fixture()
+        // Notes are searched too; the recycle bin is not.
+        #expect(f.titles(search: "mail") == [["Bank", "Mail Login", "Root Mail"]])
+        #expect(f.sectionTitles(search: "mail", selection: .allEntries) == [nil])
+    }
+
+    @Test func searchIsCaseAndDiacriticInsensitiveAndCoversTags() throws {
+        let f = try Fixture()
+        #expect(f.titles(search: "CAFE") == [["Café"]])
+        #expect(f.titles(search: "social") == [["Mastodon"]])
+        #expect(f.titles(search: "  alice  ") == [["GitHub"]])
+    }
+
+    @Test func searchInAGroupListsItsSubtreeFirstThenElsewhere() throws {
+        let f = try Fixture()
+        #expect(f.titles(search: "ma", selection: .group(f.internet)) == [["Mail Login", "Mastodon"], ["Bank", "Root Mail"]])
+        #expect(f.sectionTitles(search: "ma", selection: .group(f.internet)) == ["In Internet", "Elsewhere"])
+        // Empty sections are dropped.
+        #expect(f.sectionTitles(search: "github", selection: .group(f.banking)) == ["Elsewhere"])
+    }
+
+    @Test func searchWithTheRootSelectedIsOneList() throws {
+        let f = try Fixture()
+        #expect(f.sectionTitles(search: "mail", selection: .group(f.root)) == [nil])
+        #expect(BrowserLogic.searchGroupName(index: f.index, selection: .group(f.root)) == nil)
+    }
+
+    @Test func searchSummaryReflectsTheSplit() throws {
+        let f = try Fixture()
+        let sections = BrowserLogic.sections(index: f.index, search: "ma", selection: .group(f.internet), sortOrder: byTitle)
+        let name = BrowserLogic.searchGroupName(index: f.index, selection: .group(f.internet))
+        #expect(BrowserLogic.searchSummary(query: "ma", sections: sections, groupName: name) == "“ma”: 2 in Internet, 2 elsewhere")
+        let all = BrowserLogic.sections(index: f.index, search: "github", selection: .allEntries, sortOrder: byTitle)
+        #expect(BrowserLogic.searchSummary(query: "github", sections: all, groupName: nil) == "1 result for “github”")
+    }
+
+    @Test func newEntriesNeverGoIntoTheRecycleBin() throws {
+        let f = try Fixture()
+        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.banking)) == f.banking)
+        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .allEntries) == f.root)
+        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.recycleBin)) == f.root)
+        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.trashed)) == f.root)
+        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group("gone".padded)) == f.root)
+    }
+
+    @Test func deletesArePermanentInsideTheRecycleBinOnly() throws {
+        let f = try Fixture()
+        let bank = f.index.allRows.first { $0.title == "Bank" }!.id
+        let old = f.index.rowsByGroup[f.recycleBin]!.first!.id
+        #expect(!f.index.deletesPermanently(.entry(bank)))
+        #expect(f.index.deletesPermanently(.entry(old)))
+        #expect(!f.index.deletesPermanently(.group(f.banking)))
+        #expect(f.index.deletesPermanently(.group(f.recycleBin)))
+        #expect(f.index.deletesPermanently(.group(f.trashed)))
+    }
+
+    @Test func withoutARecycleBinEveryDeleteIsPermanent() throws {
+        let f = try Fixture(recycleBinEnabled: false)
+        let bank = f.index.allRows.first { $0.title == "Bank" }!.id
+        #expect(f.index.deletesPermanently(.entry(bank)))
+        #expect(f.index.deletesPermanently(.group(f.banking)))
+    }
+}
