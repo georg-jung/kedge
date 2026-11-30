@@ -217,6 +217,13 @@ namespace KeePassLib.Cryptography.KeyDerivation
 				IntPtr pZ = IntPtr.Zero;
 
 				bool b = false;
+#if KEDGE
+				// KEDGE: libargon2 is linked into Kedge's Native AOT builds;
+				// see engine/src/KeePassLib/Compat/NativeArgon2.cs.
+				b = (NativeArgon2.Hash(t, m, uParallel,
+					nbMsg.Data, cbMsg, nbSalt.Data, cbSalt,
+					nbHash.Data, cbHash, pZ, pZ, iType, uVersion) == 0);
+#else
 				if(NativeLib.IsUnix())
 				{
 					if(!MonoWorkarounds.IsRequired(100004)) return null;
@@ -239,6 +246,7 @@ namespace KeePassLib.Cryptography.KeyDerivation
 					b = (NativeMethods.argon2_hash(t, m, uParallel,
 						nbMsg.Data, cbMsg, nbSalt.Data, cbSalt,
 						nbHash.Data, cbHash, pZ, pZ, iType, uVersion) == 0);
+#endif
 
 				if(b)
 				{
