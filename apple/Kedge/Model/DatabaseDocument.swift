@@ -72,6 +72,8 @@ final class DatabaseDocument {
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
 
     var hasUnsavedChanges: Bool { changeCount != savedCount }
+    /// Whether the engine session (and with it the key) is held. For tests.
+    var hasSession: Bool { session != nil }
     var isSaving: Bool { if case .saving = saveStatus { true } else { false } }
     var saveBlock: SaveBlock? { if case .blocked(let block) = saveStatus { block } else { nil } }
     /// The window stays open until everything is saved (or explicitly discarded).

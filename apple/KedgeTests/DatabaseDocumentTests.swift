@@ -260,6 +260,21 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(document.isSaving == false)
     }
 
+    /// Locking forgets everything decrypted: no snapshot, no field values.
+    @Test func lockForgetsDecryptedState() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        let entry = try #require(await add("One", to: document)?.created)
+        #expect(await document.secret(StandardField.title, of: entry) != nil)
+        #expect(document.hasSession)
+        document.lock()
+        #expect(document.phase == .locked)
+        #expect(!document.hasSession) // the engine session, and with it the key, is released
+        #expect(document.snapshot == nil)
+        #expect(await document.secret(StandardField.title, of: entry) == nil)
+        #expect(await document.apply(.deleteEntry(entry)) == nil)
+    }
+
     @Test func noOpSaveDoesNotRewriteTheFile() async throws {
         let original = try await newDatabase()
         let source = MemorySource(original)

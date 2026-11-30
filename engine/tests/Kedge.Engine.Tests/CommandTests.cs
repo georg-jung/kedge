@@ -159,6 +159,63 @@ public class CommandTests
         await Assert.That(ex2.Status).IsEqualTo(EngineStatus.NotFound);
         await Assert.That(Xml(s.Database)).IsEqualTo(before);
         await Assert.That(s.Snapshot().Database.Modified).IsEqualTo(modified);
+
+        var ex3 = Assert.Throws<EngineException>(() => Run(s,
+            new UpdateEntryCommand { Uuid = example, Changes = new() { Fields = new() { ["Title"] = V("changed"), [""] = V("nameless") } } }));
+        await Assert.That(ex3.Status).IsEqualTo(EngineStatus.Command);
+        await Assert.That(Xml(s.Database)).IsEqualTo(before);
+        await Assert.That(s.Snapshot().Database.Modified).IsEqualTo(modified);
+    }
+
+    /// The entry editor removes custom fields this way. KeePass keeps the old
+    /// value in the entry's history, and the rest of the entry is untouched.
+    [Test]
+    public async Task RemovingACustomFieldKeepsTheRest()
+    {
+        using Session s = Open();
+        EntryDto before = Entry(s, "Example");
+        Run(s, new UpdateEntryCommand { Uuid = before.Uuid, Changes = new() { RemoveFields = new() { "Plain Custom" } } });
+
+        EntryDto after = Entry(s, "Example");
+        await Assert.That(after.Fields.Select(f => f.Key))
+            .IsEquivalentTo(before.Fields.Select(f => f.Key).Where(k => k != "Plain Custom"), StringComparer.Ordinal);
+        await Assert.That(Encoding.UTF8.GetString(s.GetField(after.Uuid, "API Key"))).IsEqualTo("protected-custom");
+        await Assert.That(after.Attachments.Count).IsEqualTo(before.Attachments.Count);
+
+        // The old value stays recoverable: the new history version still has the field.
+        await Assert.That(after.HistoryCount).IsEqualTo(before.HistoryCount + 1);
+        PwEntry entry = s.Database.RootGroup.FindEntry(new PwUuid(Convert.FromHexString(after.Uuid)), true);
+        await Assert.That(entry.History.GetAt(entry.History.UCount - 1).Strings.ReadSafe("Plain Custom")).IsEqualTo("plain-custom");
+    }
+
+    /// Deleting a group moves it, with everything in it, to the recycle bin;
+    /// deleting it there removes the whole subtree and records it for sync.
+    [Test]
+    public async Task DeleteGroupMovesTheSubtreeToTheRecycleBinThenPermanently()
+    {
+        using Session s = Open();
+        SnapshotDto snap = s.Snapshot();
+        string internet = snap.Groups.Single(g => g.Name == "Internet").Uuid;
+        string nested = snap.Groups.Single(g => g.Name == "Nested").Uuid;
+        string example = Entry(s, "Example").Uuid;
+        string nestedEntry = Entry(s, "Nested Entry").Uuid;
+        int deletedBefore = s.Database.DeletedObjects.Count();
+
+        Run(s, new DeleteGroupCommand { Uuid = internet });
+        snap = s.Snapshot();
+        string bin = snap.Database.RecycleBinGroup!;
+        await Assert.That(snap.Groups.Single(g => g.Uuid == internet).Parent).IsEqualTo(bin);
+        await Assert.That(snap.Groups.Single(g => g.Uuid == nested).Parent).IsEqualTo(internet);
+        await Assert.That(snap.Entries.Single(e => e.Uuid == example).Group).IsEqualTo(internet);
+        await Assert.That(snap.Entries.Single(e => e.Uuid == nestedEntry).Group).IsEqualTo(nested);
+        await Assert.That(s.Database.DeletedObjects.Count()).IsEqualTo(deletedBefore);
+
+        Run(s, new DeleteGroupCommand { Uuid = internet }); // in the bin: permanent
+        snap = s.Snapshot();
+        await Assert.That(snap.Groups.Any(g => g.Uuid == internet || g.Uuid == nested)).IsFalse();
+        await Assert.That(snap.Entries.Any(e => e.Uuid == example || e.Uuid == nestedEntry)).IsFalse();
+        var deleted = s.Database.DeletedObjects.Select(d => d.Uuid.ToHexString()).ToHashSet();
+        await Assert.That(new[] { internet, nested, example, nestedEntry }.All(deleted.Contains)).IsTrue();
     }
 
     [Test]

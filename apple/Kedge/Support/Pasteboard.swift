@@ -11,8 +11,11 @@ enum Pasteboard {
     private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-    static func copy(_ string: String, secret: Bool) {
-        let pb = NSPasteboard.general
+    /// `pasteboard` and `delay` are for tests, which can also await the
+    /// returned clearing task (nil for non-secrets).
+    @discardableResult
+    static func copy(_ string: String, secret: Bool, to pb: NSPasteboard = .general,
+                     clearAfter delay: Duration = clearAfter) -> Task<Void, Never>? {
         // One item with the value and its markers, published atomically:
         // clipboard managers never see the secret without the concealed flag.
         let item = NSPasteboardItem()
@@ -23,11 +26,11 @@ enum Pasteboard {
         }
         pb.clearContents()
         pb.writeObjects([item])
-        guard secret else { return }
+        guard secret else { return nil }
         let change = pb.changeCount
         // A one-shot timer is justified here: clearing is the whole point.
-        Task { @MainActor in
-            try? await Task.sleep(for: clearAfter)
+        return Task { @MainActor in
+            try? await Task.sleep(for: delay)
             if pb.changeCount == change { pb.clearContents() }
         }
     }
