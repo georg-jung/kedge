@@ -109,6 +109,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         let document = try await unlocked(source)
         #expect(await add("One", to: document) != nil)
         #expect(!document.hasUnsavedChanges)
+        #expect(document.statusLine == "")
         #expect(try await storedTitles(source.data) == ["One"])
     }
 
@@ -127,6 +128,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
         #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
         #expect(document.lastMergeNote != nil)
+        #expect(document.statusLine == document.lastMergeNote)
     }
 
     @Test func missingFileBlocksSavingAndKeepsChanges() async throws {
@@ -138,6 +140,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(document.hasUnsavedChanges)
         #expect(document.mustNotClose)
         #expect(document.needsAttention)
+        #expect(document.statusLine == "Not Saved")
         #expect(source.data == nil) // not recreated
     }
 
@@ -231,6 +234,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(document.mustNotClose)
+        #expect(document.statusLine == "Edited")
         await source.gate.open()
         _ = await first.value
         _ = await second.value
