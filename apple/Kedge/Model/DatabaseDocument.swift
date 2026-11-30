@@ -84,6 +84,13 @@ final class DatabaseDocument {
         }
     }
     var displayName: String { snapshot?.database.name.nonEmpty ?? location?.name ?? fallbackName }
+    /// The window subtitle: a save problem first, then unsaved edits, then
+    /// the last merge.
+    var statusLine: String {
+        if needsAttention { return String(localized: "Not Saved") }
+        if hasUnsavedChanges { return String(localized: "Edited") }
+        return lastMergeNote ?? ""
+    }
 
     init(location: DatabaseLocation) throws {
         let (url, refreshed) = try location.resolve()

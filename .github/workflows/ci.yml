@@ -168,8 +168,10 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test 2>&1 | tee build/xcodebuild-ui.log \
             | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild-ui.log
+      # Kept for every manual run, passed or failed: the result bundle has
+      # screenshots and screen recordings of each test.
       - name: Keep UI test results
-        if: failure() && github.event_name == 'workflow_dispatch'
+        if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: ui-test-results

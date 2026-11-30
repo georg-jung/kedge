@@ -58,7 +58,7 @@ struct DatabaseContentView: View {
             }
         }
         .navigationTitle(document.displayName)
-        .navigationSubtitle(document.hasUnsavedChanges ? String(localized: "Edited") : document.lastMergeNote ?? "")
+        .navigationSubtitle(document.statusLine)
         .focusedSceneValue(\.database, document)
         .background(WindowObserver(document: document))
         // The window stays open until everything is saved: briefly while an
@@ -99,11 +99,15 @@ private struct SaveProblemBanner: View {
         }
     }
 
+    /// Styled like the system's info bars (Mail, Safari): bar material under
+    /// the toolbar, a warning symbol, small controls.
     var body: some View {
-        HStack {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
             Text(message)
                 .accessibilityIdentifier("banner.message")
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Try Again") { Task { await document.retrySave() } }
             Button("Save a Copy…") { saveCopy() }
@@ -111,8 +115,12 @@ private struct SaveProblemBanner: View {
             Button("Discard Changes…") { confirmDiscard = true }
                 .accessibilityIdentifier("banner.discard")
         }
-        .padding(10)
-        .background(.yellow.opacity(0.2))
+        .font(.callout)
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
         .alert("Couldn't Save a Copy", isPresented: Binding(get: { copyError != nil }, set: { if !$0 { copyError = nil } })) {
             Button("OK") { copyError = nil }
         } message: {
