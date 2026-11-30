@@ -215,7 +215,7 @@ public class KeePassXcInteropTests
     {
         // Layout: both entries directly under the root group.
         string[] listed = db.Ls().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        await Assert.That(Sorted(listed)).IsEqualTo(Sorted(new[] { RichExpected["Title"], "Second" }));
+        await Assert.That(listed).IsEquivalentTo(new[] { RichExpected["Title"], "Second" }, StringComparer.Ordinal);
 
         db.ExpectEntry("/" + RichExpected["Title"], RichExpected);
         db.ExpectEntry("/Second", new Dictionary<string, string> { ["UserName"] = "bob", ["Password"] = "pw2", ["URL"] = "", ["Notes"] = "" });
@@ -223,7 +223,7 @@ public class KeePassXcInteropTests
         // KeePassXC separates tags with ';' or ','; compare as a set.
         string tags = db.Attr("/" + RichExpected["Title"], "Tags");
         string[] tagSet = tags.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        await Assert.That(Sorted(tagSet)).IsEqualTo(Sorted(new[] { "important", "work", "ünï" }));
+        await Assert.That(tagSet).IsEquivalentTo(new[] { "important", "work", "ünï" }, StringComparer.Ordinal);
 
         // The custom field is protected in the file: `show --all` without -s lists it, masked.
         string all = db.ShowAll("/" + RichExpected["Title"]);
@@ -386,7 +386,7 @@ public class KeePassXcInteropTests
 
             // Kedge -> KeePassXC: the edited file still reads, with both sides' data intact.
             string[] listed = db.Ls().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            await Assert.That(Sorted(listed)).IsEqualTo(Sorted(new[] { "Mail", "Work/", "Work/Added by Kedge", "Work/Server ünï" }));
+            await Assert.That(listed).IsEquivalentTo(new[] { "Mail", "Work/", "Work/Added by Kedge", "Work/Server ünï" }, StringComparer.Ordinal);
             db.ExpectEntry("/Mail", new Dictionary<string, string>
             {
                 ["UserName"] = "carol@example.com",
@@ -397,7 +397,7 @@ public class KeePassXcInteropTests
             });
             await Assert.That(db.ShowAll("/Mail")).Contains("Token: PROTECTED");
             string[] mailTags = db.Attr("/Mail", "Tags").Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            await Assert.That(Sorted(mailTags)).IsEqualTo(Sorted(new[] { "edited", "kedge" }));
+            await Assert.That(mailTags).IsEquivalentTo(new[] { "edited", "kedge" }, StringComparer.Ordinal);
             db.ExpectEntry("/Work/Added by Kedge", new Dictionary<string, string> { ["UserName"] = "kedge", ["Password"] = "kp-ü" });
             db.ExpectEntry("/Work/Server ünï", new Dictionary<string, string> { ["UserName"] = "root", ["Password"] = "srv-😀-pw" });
 
@@ -413,7 +413,6 @@ public class KeePassXcInteropTests
         finally { Cleanup(dir); }
     }
 
-    private static string Sorted(IEnumerable<string> xs) => string.Join("\n", xs.OrderBy(x => x, StringComparer.Ordinal));
 
     private static string? Field(EntryDto e, string key) => e.Fields.FirstOrDefault(f => f.Key == key)?.Value;
 }

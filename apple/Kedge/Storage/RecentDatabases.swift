@@ -53,6 +53,8 @@ final class RecentDatabases {
     private static let maxCount = 10
 
     private(set) var items: [DatabaseLocation] = []
+    private let defaults: UserDefaults
+    private let ephemeral: Bool
 
     /// UI tests (`-KedgeUITesting YES`) start from an empty list and don't
     /// touch the one stored for the developer's own use.
@@ -64,8 +66,11 @@ final class RecentDatabases {
         #endif
     }
 
-    private init() {
-        if !Self.isEphemeral, let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+    /// Tests pass their own defaults; the app uses `shared`.
+    init(defaults: UserDefaults = .standard, ephemeral: Bool = RecentDatabases.isEphemeral) {
+        self.defaults = defaults
+        self.ephemeral = ephemeral
+        if !ephemeral, let data = defaults.data(forKey: Self.defaultsKey),
            let decoded = try? PropertyListDecoder().decode([DatabaseLocation].self, from: data) {
             items = decoded
         }
@@ -88,8 +93,8 @@ final class RecentDatabases {
     }
 
     private func persist() {
-        if !Self.isEphemeral, let data = try? PropertyListEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        if !ephemeral, let data = try? PropertyListEncoder().encode(items) {
+            defaults.set(data, forKey: Self.defaultsKey)
         }
     }
 }

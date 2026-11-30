@@ -29,7 +29,7 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
 | Coverage of engine and KedgeKit, informational | — | `make coverage` |
 
 Where a new test goes:
-- **Engine behaviour** (format, merge, commands): `engine/tests`, with KeePassLib as the oracle where possible.
+- **Engine behaviour** (format, merge, commands): `engine/tests`, with KeePassLib as the oracle where possible. The tests also run as Native AOT, so the test project turns trim/AOT warnings into errors: use assertions without reflection, e.g. `IsEquivalentTo(expected, StringComparer.Ordinal)` rather than the overload without a comparer.
 - **Swift API across the ABI:** `apple/KedgeKit/Tests`.
 - **Decisions in the app** (what is listed, what is saved, when saving is blocked): move the logic into a plain type next to `BrowserLogic` (`apple/Kedge/Model/BrowserLogic.swift`), `EditorForm` or `DatabaseDocument`, and test it in `apple/KedgeTests`. Keep SwiftUI views thin.
 - **UI tests** are for flows a user would notice breaking. Keep them few; they're slow. New controls they need get an `accessibilityIdentifier` (`area.control`, e.g. `editor.commit`). Start a new test unlocked (`launchUnlocked`, via the Debug-only `UITestHooks`); only the unlock test goes through the Open panel and the password field. Run them with `make ui-test` (or the CI workflow), not ⌘U in Xcode: they need the unsandboxed ad-hoc build.
