@@ -113,11 +113,17 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
-        // macOS 26 exposes the dialog's Delete button more than once (macOS 27
-        // once): click the one on screen.
-        let deleteButtons = app.buttons.matching(identifier: "Delete")
-        XCTAssertTrue(deleteButtons.firstMatch.waitForExistence(timeout: 5))
-        let confirm = try XCTUnwrap(deleteButtons.allElementsBoundByIndex.first { $0.isHittable }, "visible Delete button")
+        // The dialog's button, looked up in windows and dialogs only: on Macs
+        // with a Touch Bar (GitHub's macOS VMs emulate one) it is mirrored
+        // there, and that copy can't be clicked.
+        let inWindow = app.windows.buttons.matching(identifier: "Delete").firstMatch
+        let inDialog = app.dialogs.buttons.matching(identifier: "Delete").firstMatch
+        let deadline = Date().addingTimeInterval(5)
+        while !inWindow.exists, !inDialog.exists, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        let confirm = inWindow.exists ? inWindow : inDialog
+        XCTAssertTrue(confirm.exists, "Delete button in the confirmation dialog")
         confirm.click()
         await eventually("entry deleted permanently") {
             try await db.read().entries(titled: "Bank").isEmpty
