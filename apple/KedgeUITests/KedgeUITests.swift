@@ -113,8 +113,11 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
-        let confirm = app.buttons["Delete"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        // macOS 26 exposes the dialog's Delete button more than once (macOS 27
+        // once): click the one on screen.
+        let deleteButtons = app.buttons.matching(identifier: "Delete")
+        XCTAssertTrue(deleteButtons.firstMatch.waitForExistence(timeout: 5))
+        let confirm = try XCTUnwrap(deleteButtons.allElementsBoundByIndex.first { $0.isHittable }, "visible Delete button")
         confirm.click()
         await eventually("entry deleted permanently") {
             try await db.read().entries(titled: "Bank").isEmpty
