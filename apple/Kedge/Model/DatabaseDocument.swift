@@ -170,6 +170,7 @@ final class DatabaseDocument {
             phase = .unlocked
             remember(keyFileBookmark: keyFile?.bookmark)
             await copyForAutoFill(stored.data)
+            guard gen == generation else { return } // locked meanwhile
             // The engine repairs some damage on open (e.g. duplicate UUIDs),
             // as KeePass does. Save the repair like any other change.
             if snapshot.database.modified {
