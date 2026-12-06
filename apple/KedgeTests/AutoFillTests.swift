@@ -34,6 +34,26 @@ private func database(_ entries: [(String, String, String, String)], deleting de
     return try await session.save()
 }
 
+/// Fixtures/duplicate-uuids.kdbx: one entry stored twice under the same
+/// UUID, which the engine repairs on open (as KeePass does) and reports as
+/// modified. Written with KeePassLib; password "correct horse", Argon2id
+/// with 1 MiB.
+private func duplicateUuidsDatabase() throws -> Data {
+    let url = try #require(Bundle(for: MemorySource.self).url(forResource: "duplicate-uuids", withExtension: "kdbx"))
+    return try Data(contentsOf: url)
+}
+
+/// Holds copies at the gate, to lock the document while one is in flight.
+actor GatedAutoFillStore: AutoFillStore {
+    let gate = WriteGate()
+    private(set) var stored: [Data] = []
+
+    func store(_ data: Data, name: String) async throws {
+        await gate.pass()
+        stored.append(data)
+    }
+}
+
 private func snapshot(_ data: Data) async throws -> Snapshot {
     try await DatabaseSession.open(data, key: CompositeKey(password: password)).snapshot()
 }
@@ -50,6 +70,16 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         try await cache.store(Data([4, 5]), name: "Vault 2", now: date)
         #expect(await cache.database() == Data([4, 5]))
         #expect(await cache.info() == AutoFillCache.Info(name: "Vault 2", updated: date))
+    }
+
+    /// The group in the entitlements is "$(TeamIdentifierPrefix)suffix";
+    /// without a team (unsigned builds) there is none to use.
+    @Test func groupIdentifierNeedsATeam() {
+        #expect(AutoFillCache.groupIdentifier(team: "ABCDE12345", suffix: "app.kedge") == "ABCDE12345.app.kedge")
+        #expect(AutoFillCache.groupIdentifier(team: "", suffix: "app.kedge") == nil)
+        #expect(AutoFillCache.groupIdentifier(team: " ", suffix: "app.kedge") == nil)
+        #expect(AutoFillCache.groupIdentifier(team: nil, suffix: "app.kedge") == nil)
+        #expect(AutoFillCache.groupIdentifier(team: "ABCDE12345", suffix: "") == nil)
     }
 }
 
@@ -128,6 +158,43 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         let credential = try #require(await model.credential(for: github))
         #expect(credential.user == "octocat")
         #expect(credential.password.utf8String() == "s3cret")
+
+        model.close()
+        #expect(await model.credential(for: github) == nil)
+        #expect(model.candidates.isEmpty)
+        #expect(model.phase == .locked)
+    }
+
+    /// Fill acts on the selected entry, and only a visible one: a search
+    /// that hides it moves the selection to the first visible entry.
+    @Test func selectionFollowsTheSearch() async throws {
+        let (cache, dir) = try temporaryCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await cache.store(try await database([
+            ("GitHub", "octocat", "pw", "https://github.com"),
+            ("Mail", "me", "pw", "https://mail.example.org"),
+            ("Mastodon", "toot", "pw", "https://example.social"),
+        ]), name: "Vault")
+        let model = AutoFillModel(cache: cache, sites: ["github.com"])
+        await model.load()
+        await model.unlock(password: password)
+        #expect(model.selectedCandidate?.title == "GitHub") // the site match comes first
+
+        model.search = "ma"
+        #expect(model.selectedCandidate?.title == "Mail")
+        model.selection = try #require(model.visibleCandidates.first { $0.title == "Mastodon" }?.id)
+        model.search = "mast" // still visible: kept
+        #expect(model.selectedCandidate?.title == "Mastodon")
+
+        model.search = "nothing matches"
+        #expect(model.selectedCandidate == nil)
+        let github = try #require(model.candidates.first { $0.title == "GitHub" })
+        model.selection = github.id // e.g. a stale selection in the list
+        #expect(model.selectedCandidate == nil)
+        #expect(model.visibleCandidate(github.id) == nil)
+
+        model.search = ""
+        #expect(model.selectedCandidate?.title == "GitHub")
     }
 }
 
@@ -149,5 +216,49 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         #expect(!document.hasUnsavedChanges)
         #expect(await cache.database() == source.data)
         #expect(Set(try await snapshot(try #require(await cache.database())).entries.map(\.title)) == ["Mine"])
+    }
+
+    /// The engine repairs duplicate UUIDs on open; the repair is saved and
+    /// AutoFill gets the repaired version.
+    @Test func repairOnOpenIsSavedAndCopied() async throws {
+        let (cache, dir) = try temporaryCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = try duplicateUuidsDatabase()
+        #expect(try await snapshot(original).database.modified)
+        let source = MemorySource(original)
+        let document = DatabaseDocument(source: source, name: "Vault")
+        document.autoFillCache = cache
+
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+        #expect(!document.hasUnsavedChanges)
+        #expect(source.data != original)
+        #expect(await cache.database() == source.data)
+        let repaired = try await snapshot(try #require(source.data))
+        #expect(!repaired.database.modified)
+        #expect(Set(repaired.entries.map(\.uuid)).count == 2)
+    }
+
+    /// Locking while the copy on unlock is in flight wins: the unlock must
+    /// not go on to count the repair as a change of the locked document
+    /// (which then couldn't be closed) or save it.
+    @Test func lockWhileCopyingOnUnlock() async throws {
+        let original = try duplicateUuidsDatabase()
+        let source = MemorySource(original)
+        let document = DatabaseDocument(source: source, name: "Vault")
+        let store = GatedAutoFillStore()
+        document.autoFillCache = store
+        await store.gate.close()
+
+        let unlocking = Task { await document.unlock(password: password, keyFileURL: nil) }
+        await store.gate.waitForHeldWrite()
+        document.lock()
+        await store.gate.open()
+        await unlocking.value
+
+        #expect(document.phase == .locked)
+        #expect(!document.hasSession)
+        #expect(!document.hasUnsavedChanges)
+        #expect(source.data == original)
     }
 }

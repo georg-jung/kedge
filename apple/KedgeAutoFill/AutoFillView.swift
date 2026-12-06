@@ -5,15 +5,21 @@ import SwiftUI
 
 /// Unlock, pick an entry, fill. The footer shows the M2 measurements; they
 /// are also logged (Console.app, subsystem of the extension's bundle ID).
+/// The engine's .NET runtime starts when the library loads, before any of
+/// the extension's code runs, so it is part of "process start to window";
+/// "first engine call" is only what is left after that.
 struct AutoFillView: View {
     @Bindable var model: AutoFillModel
     let startup: ProcessMetrics.Sample?
-    let engineStart: Duration
+    /// Requests this extension process has served; above 1 the process was
+    /// reused, and the start figures aren't a cold start.
+    let request: Int
+    let firstEngineCall: Duration
     let fill: (AutoFillCandidate) -> Void
     let cancel: () -> Void
 
     @State private var password = ""
-    @State private var selection: AutoFillCandidate.ID?
+    @FocusState private var passwordFocused: Bool
     @State private var afterUnlock: ProcessMetrics.Sample?
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge.AutoFill", category: "measurements")
@@ -46,6 +52,7 @@ struct AutoFillView: View {
             Text(model.info?.name ?? "").font(.headline)
             SecureField("Master Password", text: $password)
                 .onSubmit(unlock)
+                .focused($passwordFocused)
                 .disabled(model.phase == .unlocking)
             if let error = model.error {
                 Text(error).foregroundStyle(.red)
@@ -57,15 +64,16 @@ struct AutoFillView: View {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Button("Unlock", action: unlock)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(password.isEmpty || model.phase == .unlocking)
+                    .disabled(model.phase == .unlocking)
             }
         }
+        .onAppear { passwordFocused = true }
     }
 
     private var entryList: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Search", text: $model.search)
-            List(model.visibleCandidates, selection: $selection) { candidate in
+            List(model.visibleCandidates, selection: $model.selection) { candidate in
                 VStack(alignment: .leading) {
                     Text(candidate.title.isEmpty ? String(localized: "Untitled") : candidate.title)
                     Text(candidate.userName).font(.caption).foregroundStyle(.secondary)
@@ -73,7 +81,7 @@ struct AutoFillView: View {
                 .tag(candidate.id)
             }
             .contextMenu(forSelectionType: AutoFillCandidate.ID.self, menu: { _ in }) { ids in
-                if let id = ids.first { fill(id) }
+                if let candidate = ids.first.flatMap(model.visibleCandidate(_:)) { fill(candidate) }
             }
             if let error = model.error {
                 Text(error).foregroundStyle(.red)
@@ -81,33 +89,32 @@ struct AutoFillView: View {
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button("Fill") { if let selection { fill(selection) } }
+                Button("Fill") { if let candidate = model.selectedCandidate { fill(candidate) } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(selection == nil)
+                    .disabled(model.selectedCandidate == nil)
             }
         }
     }
 
     private func unlock() {
+        guard model.phase == .locked else { return }
         let entered = password
         password = ""
         Task {
             await model.unlock(password: entered)
             guard model.phase == .unlocked else { return }
             afterUnlock = ProcessMetrics.sample()
-            selection = model.visibleCandidates.first?.id
             Self.log.notice("\(measurements, privacy: .public)")
         }
     }
 
-    private func fill(_ id: AutoFillCandidate.ID) {
-        if let candidate = model.candidates.first(where: { $0.id == id }) { fill(candidate) }
-    }
-
     private var measurements: String {
         var parts: [String] = []
-        if let startup { parts.append(String(format: "Start to window %.0f ms", startup.sinceStart.milliseconds)) }
-        parts.append(String(format: "engine start %.0f ms", engineStart.milliseconds))
+        if let startup {
+            parts.append(String(format: "Process start to window %.0f ms", startup.sinceStart.milliseconds)
+                + (request > 1 ? " (process reused, request \(request))" : ""))
+        }
+        parts.append(String(format: "first engine call %.0f ms", firstEngineCall.milliseconds))
         if let unlock = model.unlockDuration {
             parts.append(String(format: "unlock %.0f ms", unlock.milliseconds) + (model.kdf.map { " (\(Self.describe($0)))" } ?? ""))
         }

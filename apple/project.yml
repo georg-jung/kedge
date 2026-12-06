@@ -59,7 +59,8 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHumanReadableCopyright: "GPL-2.0-or-later. Includes KeePassLib © Dominik Reichl."
-        KedgeAppGroup: "$(KEDGE_APP_GROUP)"
+        KedgeTeamID: "$(DEVELOPMENT_TEAM)"
+        KedgeAppGroupSuffix: "$(KEDGE_BUNDLE_ID_PREFIX)"
     entitlements:
       path: Config/Kedge.entitlements
       properties:
@@ -100,7 +101,8 @@ targets:
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: "1"
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
-        KedgeAppGroup: "$(KEDGE_APP_GROUP)"
+        KedgeTeamID: "$(DEVELOPMENT_TEAM)"
+        KedgeAppGroupSuffix: "$(KEDGE_BUNDLE_ID_PREFIX)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController"

@@ -30,9 +30,22 @@ final class AutoFillModel {
     /// KDF that ran. For the M2 measurements.
     private(set) var unlockDuration: Duration?
     private(set) var kdf: KdfInfo?
-    var search = ""
+    var search = "" {
+        didSet { keepSelectionVisible() }
+    }
+    var selection: AutoFillCandidate.ID?
 
     var visibleCandidates: [AutoFillCandidate] { AutoFillCandidates.filter(candidates, search: search) }
+
+    /// The selected entry, if the search shows it. Only a visible entry can
+    /// be filled.
+    var selectedCandidate: AutoFillCandidate? {
+        selection.flatMap(visibleCandidate(_:))
+    }
+
+    func visibleCandidate(_ id: AutoFillCandidate.ID) -> AutoFillCandidate? {
+        visibleCandidates.first { $0.id == id }
+    }
 
     private let cache: AutoFillCache?
     private let siteHosts: [String]
@@ -67,10 +80,24 @@ final class AutoFillModel {
             candidates = AutoFillCandidates.make(from: snapshot, siteHosts: siteHosts)
             self.session = session
             phase = .unlocked
+            keepSelectionVisible()
         } catch {
             self.error = error.localizedDescription
             phase = .locked
         }
+    }
+
+    /// Drops the session (and with it the key) once the request is done.
+    func close() {
+        session = nil
+        candidates = []
+        selection = nil
+        phase = info == nil ? .noDatabase : .locked
+    }
+
+    /// When the search hides the selected entry, selects the first visible one.
+    private func keepSelectionVisible() {
+        if selectedCandidate == nil { selection = visibleCandidates.first?.id }
     }
 
     /// User name and password of a candidate, fetched from the engine only now.

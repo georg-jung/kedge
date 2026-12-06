@@ -10,7 +10,9 @@
 KEDGE_BUNDLE_ID_PREFIX = app.kedge
 
 // App group shared by the app and the AutoFill extension (M2). On macOS the
-// group ID is prefixed with the team ID.
+// group ID is prefixed with the team ID. The app finds it from KedgeTeamID and
+// KedgeAppGroupSuffix in Info.plist (AutoFillCache.groupIdentifier); keep the
+// two in step.
 KEDGE_APP_GROUP = $(TeamIdentifierPrefix)$(KEDGE_BUNDLE_ID_PREFIX)
 
 #include? "Local.xcconfig"

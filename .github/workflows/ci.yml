@@ -119,7 +119,14 @@ jobs:
           otool -L "$APP/Contents/MacOS/Kedge" | grep -i kedge
           # The AutoFill extension uses the app's copy of the engine, through its rpath.
           APPEX="$APP/Contents/PlugIns/KedgeAutoFill.appex"
-          otool -L "$APPEX/Contents/MacOS/KedgeAutoFill" | grep -i kedge
+          # Debug builds put the code in KedgeAutoFill.debug.dylib (the executable
+          # is a stub), and KedgeCore may be a framework in the app; one of them
+          # links the engine, which then resolves through the executable's rpath.
+          LINKED=$(for b in "$APPEX/Contents/MacOS/KedgeAutoFill" "$APPEX/Contents/MacOS/KedgeAutoFill.debug.dylib" \
+                     "$APP"/Contents/Frameworks/KedgeCore*.framework/KedgeCore*; do
+                     if [ -f "$b" ]; then otool -L "$b"; fi; done)
+          echo "$LINKED" | grep -i kedge
+          echo "$LINKED" | grep -q "@rpath/libKedgeEngine.dylib"
           otool -l "$APPEX/Contents/MacOS/KedgeAutoFill" | grep -A2 LC_RPATH | grep path
           test -f "$APPEX/Contents/MacOS/../../../../Frameworks/libKedgeEngine.dylib"
           test ! -e "$APPEX/Contents/Frameworks/libKedgeEngine.dylib"
