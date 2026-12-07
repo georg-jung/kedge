@@ -198,6 +198,33 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(groups.filter { $0 == "Job" || $0 == "Work" }, ["Job"])
     }
 
+    func testAnEarlierVersionCanBeRestored() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+
+        app.row("GitHub").click()
+        app.typeKey("e", modifierFlags: .command)
+        app.fillEditor(userName: "hubot")
+        await eventually("edit saved") {
+            try await db.read().entries(titled: "GitHub").first?.historyCount == 1
+        }
+
+        // The history opens on the newest earlier version.
+        let history = app.element("detail.history")
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.click()
+        let restore = app.element("history.restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.text("octocat").waitForExistence(timeout: 5), "the earlier user name is shown")
+        restore.click()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5), "sheet closes")
+        await eventually("restore saved, the edited version kept in the history") {
+            let entry = try await db.read().entries(titled: "GitHub").first
+            return entry?.userName == "octocat" && entry?.historyCount == 2
+        }
+    }
+
     func testAChangeMadeElsewhereIsMergedOnSave() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)

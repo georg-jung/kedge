@@ -42,7 +42,7 @@ Why the line is here:
 
 ### 3.1 The C ABI
 
-The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h) and it is the source of truth. It is deliberately **coarse**: about ten functions, operating on whole documents.
+The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h) and it is the source of truth. It is deliberately **coarse**: about a dozen functions, operating on whole documents.
 
 | Function | Purpose |
 |---|---|
@@ -50,8 +50,9 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 | `kedge_db_open(bytes, key) → handle` | Decrypt and parse. This is the slow call because it runs the KDF |
 | `kedge_db_create(key, options) → handle` | New database with KeePass defaults (KDBX 4, AES-256, Argon2d) |
 | `kedge_db_snapshot(handle) → JSON` | Full non-secret view of groups and entries |
-| `kedge_db_get_field(handle, entry, field) → bytes` | One field value, fetched when the user reveals, copies or fills a protected one |
-| `kedge_db_apply(handle, command JSON) → result JSON` | One mutation (`addEntry`, `updateEntry`, `deleteEntry`, `moveEntry`, `addGroup`, `renameGroup`, `moveGroup`, `deleteGroup`); a failed command changes nothing |
+| `kedge_db_get_field(handle, entry, version, field) → bytes` | One field value of the entry or of a history version, fetched when the user reveals, copies or fills a protected one |
+| `kedge_db_history(handle, entry) → JSON` | An entry's history versions, without protected values, like the snapshot |
+| `kedge_db_apply(handle, command JSON) → result JSON` | One mutation (`addEntry`, `updateEntry`, `deleteEntry`, `moveEntry`, `addGroup`, `renameGroup`, `moveGroup`, `deleteGroup`, `restoreEntry`); a failed command changes nothing |
 | `kedge_db_save(handle) → bytes` | Serialize (encrypts with a fresh master seed, as KeePass does) |
 | `kedge_db_merge(handle, bytes)` | KeePassLib *Synchronize* of another version into this one, opened with this database's key |
 | `kedge_db_close(handle)` | Release the handle and its key material |

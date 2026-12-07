@@ -168,9 +168,12 @@ public enum DatabaseCommand: Encodable, Sendable, Equatable {
     case renameGroup(ItemID, name: String)
     /// Fails for the root group and for a target inside the group.
     case moveGroup(ItemID, to: ItemID)
+    /// Reverts to a history version (an index into `history(of:)`); the
+    /// current state goes into the history first.
+    case restoreEntry(ItemID, version: Int)
 
     private enum Key: String, CodingKey {
-        case op, uuid, group, changes, parent, name
+        case op, uuid, group, changes, parent, name, version
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -206,6 +209,10 @@ public enum DatabaseCommand: Encodable, Sendable, Equatable {
             try c.encode("moveGroup", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
             try c.encode(parent, forKey: .parent)
+        case let .restoreEntry(uuid, version):
+            try c.encode("restoreEntry", forKey: .op)
+            try c.encode(uuid, forKey: .uuid)
+            try c.encode(version, forKey: .version)
         }
     }
 }

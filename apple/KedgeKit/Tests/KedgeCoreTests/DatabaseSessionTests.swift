@@ -114,6 +114,28 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot() == before)
     }
 
+    /// History versions and their secrets, and restoring one.
+    @Test func historyAndRestore() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let entry = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+            StandardField.title: FieldValue("Old"), StandardField.password: FieldValue("one"),
+        ]))).created)
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [
+            StandardField.title: FieldValue("New"), StandardField.password: FieldValue("two"),
+        ])))
+
+        let history = try await db.history(of: entry)
+        #expect(history.map(\.title) == ["Old"])
+        #expect(history[0].field(StandardField.password)?.value == nil)
+        #expect(try await db.field(StandardField.password, of: entry, version: 0).utf8String() == "one")
+
+        try await db.apply(.restoreEntry(entry, version: 0))
+        #expect(try await db.history(of: entry).map(\.title) == ["Old", "New"])
+        #expect(try await db.field(StandardField.password, of: entry).utf8String() == "one")
+        #expect(try await db.snapshot().entries.first { $0.uuid == entry }?.title == "Old")
+    }
+
     /// Every group command and a move, across the ABI and through a save.
     @Test func groupsAndMoves() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)

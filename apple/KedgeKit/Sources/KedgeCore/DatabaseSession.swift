@@ -103,10 +103,18 @@ public actor DatabaseSession {
         }
     }
 
-    /// Value of a string field, protected or not. Use it for revealing,
-    /// copying and filling.
-    public func field(_ name: String, of entry: ItemID) throws -> SecureBytes {
-        try callReturningSecret { out, err in kedge_db_get_field(handle, entry, name, out, err) }
+    /// Value of a string field, protected or not, of the entry or of one of
+    /// its history versions (an index into `history(of:)`). Use it for
+    /// revealing, copying and filling.
+    public func field(_ name: String, of entry: ItemID, version: Int? = nil) throws -> SecureBytes {
+        let version = Int32(clamping: version ?? -1)
+        return try callReturningSecret { out, err in kedge_db_get_field(handle, entry, version, name, out, err) }
+    }
+
+    /// The entry's history versions, oldest first, without protected values.
+    public func history(of entry: ItemID) throws -> [EntryRecord] {
+        let json = try callReturningData { out, err in kedge_db_history(handle, entry, out, err) }
+        return try Self.decoder.decode([EntryRecord].self, from: json)
     }
 
     /// Applies one command. A command that fails changes nothing.

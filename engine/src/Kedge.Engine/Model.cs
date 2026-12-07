@@ -113,6 +113,7 @@ public sealed class CustomIconDto
 [JsonDerivedType(typeof(AddGroupCommand), "addGroup")]
 [JsonDerivedType(typeof(RenameGroupCommand), "renameGroup")]
 [JsonDerivedType(typeof(MoveGroupCommand), "moveGroup")]
+[JsonDerivedType(typeof(RestoreEntryCommand), "restoreEntry")]
 public abstract class CommandDto { }
 
 /// <summary>Changes to an entry's data. Null members are left unchanged.</summary>
@@ -180,6 +181,14 @@ public sealed class MoveGroupCommand : CommandDto
     public required string Parent { get; set; }
 }
 
+/// <summary>Reverts an entry to one of its history versions, as KeePass's Restore.</summary>
+public sealed class RestoreEntryCommand : CommandDto
+{
+    public required string Uuid { get; set; }
+    /// <summary>Index into the entry's history, oldest first (as kedge_db_history lists it).</summary>
+    public required int Version { get; set; }
+}
+
 public sealed class CommandResultDto
 {
     /// <summary>UUID of the created entry or group (addEntry, addGroup), otherwise null.</summary>
@@ -213,6 +222,7 @@ public sealed class ErrorDto
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     Converters = new[] { typeof(UtcSecondsConverter) })]
 [JsonSerializable(typeof(SnapshotDto))]
+[JsonSerializable(typeof(List<EntryDto>))]
 [JsonSerializable(typeof(CommandDto))]
 [JsonSerializable(typeof(CommandResultDto))]
 [JsonSerializable(typeof(CreateOptionsDto))]
@@ -238,5 +248,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 }

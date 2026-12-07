@@ -212,13 +212,25 @@ final class DatabaseDocument {
 
     // MARK: - Reading
 
-    func secret(_ field: String, of entry: ItemID) async -> SecureBytes? {
+    /// A field of the entry, or of one of its history versions.
+    func secret(_ field: String, of entry: ItemID, version: Int? = nil) async -> SecureBytes? {
         guard let session else { return nil }
         let gen = generation
-        do { return try await session.field(field, of: entry) }
+        do { return try await session.field(field, of: entry, version: version) }
         catch {
             if gen == generation { self.error = error.localizedDescription }
             return nil
+        }
+    }
+
+    /// The entry's history versions, oldest first.
+    func history(of entry: ItemID) async -> [EntryRecord] {
+        guard let session else { return [] }
+        let gen = generation
+        do { return try await session.history(of: entry) }
+        catch {
+            if gen == generation { self.error = error.localizedDescription }
+            return []
         }
     }
 

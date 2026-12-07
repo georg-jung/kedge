@@ -7,7 +7,10 @@ struct EntryDetailView: View {
     let document: DatabaseDocument
     let entry: EntryRecord
     let index: SnapshotIndex
-    let onEdit: () -> Void
+    /// Set to show one of the entry's history versions, read-only.
+    var version: Int?
+    var onEdit: () -> Void = {}
+    var onShowHistory: () -> Void = {}
 
     @State private var revealed = RevealedValues()
 
@@ -79,17 +82,23 @@ struct EntryDetailView: View {
                 LabeledContent("Modified", value: entry.times.modified.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Created", value: entry.times.created.formatted(date: .abbreviated, time: .shortened))
                 if entry.historyCount > 0 {
-                    LabeledContent("History", value: String(localized: "\(entry.historyCount) versions"))
+                    LabeledContent("History") {
+                        Button(String(localized: "\(entry.historyCount) versions…"), action: onShowHistory)
+                            .buttonStyle(.link)
+                            .accessibilityIdentifier("detail.history")
+                    }
                 }
             }
             .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
         .toolbar {
-            ToolbarItem {
-                Button("Edit", action: onEdit)
-                    .keyboardShortcut("e")
-                    .disabled(index.isRecycled(entry))
+            if version == nil {
+                ToolbarItem {
+                    Button("Edit", action: onEdit)
+                        .keyboardShortcut("e")
+                        .disabled(index.isRecycled(entry))
+                }
             }
         }
         // Hiding also drops the strings and cancels reveals still in progress.
@@ -109,14 +118,14 @@ struct EntryDetailView: View {
         }
         // For what is shown now: a late answer after the detail changed is dropped.
         let request = revealed.request(field.key, entry: entry.uuid, version: document.snapshotVersion)
-        if let value = await document.secret(field.key, of: entry.uuid) {
+        if let value = await document.secret(field.key, of: entry.uuid, version: version) {
             revealed.reveal(value.utf8String(), for: request)
         }
     }
 
     private func copy(_ field: FieldRecord) async {
         if field.protected {
-            if let value = await document.secret(field.key, of: entry.uuid) {
+            if let value = await document.secret(field.key, of: entry.uuid, version: version) {
                 Pasteboard.copy(value.utf8String(), secret: true)
             }
         } else {

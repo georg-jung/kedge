@@ -66,8 +66,12 @@ public static unsafe class Exports
         => Guard(outError, () => { NonNull(outJson); Return(outJson, Get(db).SnapshotJson()); });
 
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_get_field")]
-    public static int GetField(IntPtr db, byte* entryUuid, byte* field, KedgeBuffer* outValue, KedgeBuffer* outError)
-        => Guard(outError, () => { NonNull(outValue); ReturnSecret(outValue, Get(db).GetField(Str(entryUuid), Str(field))); });
+    public static int GetField(IntPtr db, byte* entryUuid, int version, byte* field, KedgeBuffer* outValue, KedgeBuffer* outError)
+        => Guard(outError, () => { NonNull(outValue); ReturnSecret(outValue, Get(db).GetField(Str(entryUuid), Str(field), version)); });
+
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_history")]
+    public static int History(IntPtr db, byte* entryUuid, KedgeBuffer* outJson, KedgeBuffer* outError)
+        => Guard(outError, () => { NonNull(outJson); Return(outJson, Get(db).HistoryJson(Str(entryUuid))); });
 
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_apply")]
     public static int Apply(IntPtr db, byte* commandsJson, long length, KedgeBuffer* outResult, KedgeBuffer* outError)

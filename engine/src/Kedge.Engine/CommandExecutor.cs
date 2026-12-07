@@ -32,6 +32,7 @@ internal static class CommandExecutor
             AddGroupCommand c => AddGroup(pd, c),
             RenameGroupCommand c => RenameGroup(pd, c),
             MoveGroupCommand c => MoveGroup(pd, c),
+            RestoreEntryCommand c => RestoreEntry(pd, c),
             _ => throw new EngineException(EngineStatus.Command, "Unknown command."),
         };
         if (result.Changed) pd.Modified = true;
@@ -74,6 +75,20 @@ internal static class CommandExecutor
         ApplyChanges(pd, pe, c.Changes);
         pe.Touch(true, false);
         pe.MaintainBackups(pd);
+        return new CommandResultDto { Changed = true };
+    }
+
+    private static CommandResultDto RestoreEntry(PwDatabase pd, RestoreEntryCommand c)
+    {
+        PwEntry pe = Session.FindEntry(pd, c.Uuid);
+        if (c.Version < 0 || c.Version >= pe.History.UCount)
+            throw new EngineException(EngineStatus.Command, $"Version {c.Version} not found.");
+
+        // As KeePass's Restore in the entry dialog: the current state goes
+        // into the history, the version's data comes back, and the entry is
+        // touched.
+        pe.RestoreFromBackup((uint)c.Version, pd);
+        pe.Touch(true, false);
         return new CommandResultDto { Changed = true };
     }
 

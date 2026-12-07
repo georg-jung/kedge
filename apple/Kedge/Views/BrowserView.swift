@@ -46,7 +46,7 @@ struct BrowserView: View {
     @State private var entrySelection: ItemID?
     @State private var searchText = ""
     @State private var sortOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
-    /// The entry editor or the group name prompt; one at a time.
+    /// The entry editor, the group name prompt or an entry's history; one at a time.
     @State private var sheet: BrowserSheet?
     @State private var confirmDeletion: BrowserItem?
 
@@ -82,9 +82,9 @@ struct BrowserView: View {
             }
         } detail: {
             if let id = entrySelection, let entry = index.entries[id] {
-                EntryDetailView(document: document, entry: entry, index: index) {
-                    present(.editor(.edit(entry)))
-                }
+                EntryDetailView(document: document, entry: entry, index: index,
+                                onEdit: { present(.editor(.edit(entry))) },
+                                onShowHistory: { present(.history(entry.uuid)) })
             } else {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
             }
@@ -109,6 +109,11 @@ struct BrowserView: View {
                 }
             case .groupName(let prompt):
                 GroupNameSheet(prompt: prompt) { name in commit(prompt, name: name) }
+            case .history(let id):
+                // Gone if a merge removed the entry meanwhile.
+                if let entry = index.entries[id] {
+                    HistorySheet(document: document, entry: entry, index: index)
+                }
             }
         }
         // Rows are derived only when their inputs change, not on every
@@ -238,12 +243,14 @@ private struct BrowserActions {
 private enum BrowserSheet: Identifiable {
     case editor(EditorRequest)
     case groupName(GroupPrompt)
+    case history(ItemID)
 
     var id: String {
         switch self {
         case .editor(let request): "editor-\(request.id)"
         case .groupName(.new(let parent)): "new-group-\(parent)"
         case .groupName(.rename(let id, _)): "rename-\(id)"
+        case .history(let id): "history-\(id)"
         }
     }
 }
