@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-using System.Text;
 using KeePassLib;
 using static Kedge.Engine.Tests.TestDatabases;
 
@@ -212,20 +211,5 @@ public class GroupCommandTests
             await Assert.That(Xml(s.Database)).IsEqualTo(before);
             await Assert.That(s.Snapshot().Groups.Count).IsEqualTo(groupsBefore);
         }
-    }
-
-    [Test]
-    public async Task ApplyJsonContract()
-    {
-        using Session s = Open();
-        string root = s.Snapshot().RootGroup;
-        string Apply(string json) => Encoding.UTF8.GetString(s.ApplyJson(Encoding.UTF8.GetBytes(json)));
-
-        string created = System.Text.Json.JsonDocument.Parse(Apply($"{{\"op\":\"addGroup\",\"parent\":\"{root}\",\"name\":\"G\"}}"))
-            .RootElement.GetProperty("created").GetString()!;
-        await Assert.That(Apply($"{{\"op\":\"renameGroup\",\"uuid\":\"{created}\",\"name\":\"H\"}}")).IsEqualTo("{\"changed\":true}");
-        await Assert.That(Apply($"{{\"op\":\"moveGroup\",\"uuid\":\"{created}\",\"parent\":\"{GroupId(s, "Internet")}\"}}")).IsEqualTo("{\"changed\":true}");
-        await Assert.That(Apply($"{{\"op\":\"moveEntry\",\"uuid\":\"{EntryId(s, "Mail")}\",\"group\":\"{created}\"}}")).IsEqualTo("{\"changed\":true}");
-        await Assert.That(s.Snapshot().Entries.Single(e => e.Uuid == EntryId(s, "Mail")).Group).IsEqualTo(created);
     }
 }

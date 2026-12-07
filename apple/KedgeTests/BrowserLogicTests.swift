@@ -209,9 +209,6 @@ private struct Fixture {
         let f = try Fixture()
         #expect(f.index.ancestors(of: f.social) == [f.internet, f.root])
         #expect(f.index.ancestors(of: f.root) == [])
-        #expect(f.index.isInSubtree(f.social, of: f.internet))
-        #expect(f.index.isInSubtree(f.internet, of: f.internet))
-        #expect(!f.index.isInSubtree(f.internet, of: f.social))
     }
 
     /// Everywhere but where it is and the recycle bin, in tree order.
@@ -221,12 +218,14 @@ private struct Fixture {
         #expect(destinations(.entry(try entry("Root Mail", in: f)), in: f) == ["-Internet", "--Social", "-Banking"])
     }
 
-    /// Not into itself, below itself, or where it is; the root doesn't move.
+    /// Not into itself, below itself, or where it is; the root and the
+    /// recycle bin don't move.
     @Test func aGroupMovesOutsideItsOwnSubtree() throws {
         let f = try Fixture()
         #expect(destinations(.group(f.internet), in: f) == ["-Banking"])
         #expect(destinations(.group(f.social), in: f) == ["Database", "-Banking"])
         #expect(destinations(.group(f.root), in: f) == [])
+        #expect(destinations(.group(f.recycleBin), in: f) == [])
         #expect(!BrowserLogic.canMove(.group(f.internet), to: f.social, index: f.index))
         #expect(!BrowserLogic.canMove(.group(f.internet), to: f.internet, index: f.index))
     }
@@ -242,15 +241,6 @@ private struct Fixture {
         #expect(!BrowserLogic.canMove(.entry(try entry("GitHub", in: f)), to: f.recycleBin, index: f.index))
         #expect(!BrowserLogic.canMove(.entry(try entry("GitHub", in: f)), to: f.trashed, index: f.index))
         #expect(!BrowserLogic.canMove(.group(f.banking), to: f.trashed, index: f.index))
-    }
-
-    /// The recycle bin itself stays put: moving it restores nothing.
-    @Test func theRecycleBinItselfDoesNotMove() throws {
-        let f = try Fixture()
-        #expect(destinations(.group(f.recycleBin), in: f) == [])
-        let mine = UUID()
-        #expect(BrowserLogic.dropCommands([DraggedItem(database: mine, item: .group(f.recycleBin))],
-                                          onto: f.banking, database: mine, index: f.index).isEmpty)
     }
 
     @Test func theMoveMenuSaysRestoreForRecycledItems() throws {

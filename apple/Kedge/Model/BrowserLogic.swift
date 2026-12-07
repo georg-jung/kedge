@@ -279,13 +279,11 @@ enum BrowserLogic {
         guard let root = index.rootGroup else { return [] }
         var result: [MoveDestination] = []
         func visit(_ id: ItemID, depth: Int) {
-            guard let group = index.groups[id], !index.isInRecycleBin(id) else { return }
+            guard let group = index.groups[id] else { return }
             if canMove(item, to: id, index: index) {
                 let name = id == root ? (group.name.nonEmpty ?? String(localized: "Top Level")) : group.name
                 result.append(MoveDestination(id: id, name: name, depth: depth))
             }
-            // A group's own subtree holds no destinations for it.
-            if case .group(let moved) = item, moved == id { return }
             for child in group.groups { visit(child, depth: depth + 1) }
         }
         visit(root, depth: 0)

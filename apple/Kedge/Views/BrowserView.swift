@@ -94,7 +94,6 @@ struct BrowserView: View {
             ToolbarItemGroup {
                 Button { newGroup() } label: { Label("New Group", systemImage: "folder.badge.plus") }
                     .help("New Group (⇧⌘N)")
-                    .accessibilityIdentifier("toolbar.newGroup")
                 Button { newEntry() } label: { Label("New Entry", systemImage: "plus") }
                     .help("New Entry (⌘N)")
                 if document.isSaving {
@@ -283,7 +282,6 @@ private struct GroupNameSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("group.cancel")
                 Button(isNew ? "Create" : "Rename", action: submit)
                     .keyboardShortcut(.defaultAction)
                     .disabled(BrowserLogic.groupName(name) == nil)
@@ -377,11 +375,6 @@ private struct SidebarView: View {
                 // Dropping here moves to the top level.
                 Text(index.groups[index.rootGroup ?? ""]?.name ?? String(localized: "Groups"))
                     .modifier(SidebarDragAndDrop(group: index.rootGroup ?? "", drop: actions.drop))
-                    .contextMenu {
-                        if let root = index.rootGroup {
-                            Button("New Group…") { actions.newGroup(root) }
-                        }
-                    }
             }
         }
         .listStyle(.sidebar)

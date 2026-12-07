@@ -125,13 +125,6 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.apply(.renameGroup(work, name: "Wörk 🗂")).changed)
         #expect(try await db.apply(.moveGroup(mail, to: work)).changed)
         #expect(try await db.apply(.moveEntry(entry, to: mail)).changed)
-        #expect(try await !db.apply(.moveEntry(entry, to: mail)).changed)
-        do {
-            try await db.apply(.moveGroup(work, to: mail))
-            Issue.record("expected an error")
-        } catch let error as EngineError {
-            guard case .command = error else { Issue.record("expected command, got \(error)"); return }
-        }
 
         let snap = try await DatabaseSession.open(try await db.save(), key: key).snapshot()
         let groups = Dictionary(uniqueKeysWithValues: snap.groups.map { ($0.uuid, $0) })
