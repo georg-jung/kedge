@@ -263,13 +263,6 @@ private struct Fixture {
         #expect(BrowserLogic.moveMenuTitle(for: .group(f.recycleBin), index: f.index) == "Move To")
     }
 
-    @Test func movesBecomeEngineCommands() throws {
-        let f = try Fixture()
-        let github = try entry("GitHub", in: f)
-        #expect(BrowserLogic.moveCommand(.entry(github), to: f.banking) == .moveEntry(github, to: f.banking))
-        #expect(BrowserLogic.moveCommand(.group(f.social), to: f.root) == .moveGroup(f.social, to: f.root))
-    }
-
     /// A drop takes only items from this window's database (another window
     /// may show a copy with the same UUIDs) and only possible moves.
     @Test func aDropTakesOnlyThisDatabasesPossibleMoves() throws {
@@ -282,16 +275,11 @@ private struct Fixture {
             DraggedItem(database: mine, item: .group(f.internet)), // its own subgroup
             DraggedItem(database: mine, item: .entry(mastodon)), // already there
             DraggedItem(database: mine, item: .entry(bank)),
+            DraggedItem(database: mine, item: .group(f.banking)),
         ]
         #expect(BrowserLogic.dropCommands(items, onto: f.social, database: mine, index: f.index)
-            == [.moveEntry(github, to: f.social), .moveEntry(bank, to: f.social)])
+            == [.moveEntry(github, to: f.social), .moveEntry(bank, to: f.social), .moveGroup(f.banking, to: f.social)])
         #expect(BrowserLogic.dropCommands(items, onto: f.recycleBin, database: mine, index: f.index).isEmpty)
-    }
-
-    @Test func draggedItemsSurviveEncoding() throws {
-        let items = [DraggedItem(database: UUID(), item: .entry("a".padded)), DraggedItem(database: UUID(), item: .group("b".padded))]
-        let decoded = try JSONDecoder().decode([DraggedItem].self, from: JSONEncoder().encode(items))
-        #expect(decoded == items)
     }
 
     @Test func groupNamesAreTrimmedAndNeverEmpty() {

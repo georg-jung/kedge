@@ -45,13 +45,12 @@ public class GroupCommandTests
     {
         using Session s = Open();
         string email = GroupId(s, "eMail");
-        DateTime modifiedBefore = Group(s, email).LastModificationTime;
+        DateTime modifiedBefore = Group(s, email).LastModificationTime = DateTime.UtcNow.AddMinutes(-5);
 
         CommandResultDto same = s.Apply(new RenameGroupCommand { Uuid = email, Name = "eMail" });
         await Assert.That(same.Changed).IsFalse();
         await Assert.That(s.Snapshot().Database.Modified).IsFalse();
 
-        Thread.Sleep(1100);
         CommandResultDto r = s.Apply(new RenameGroupCommand { Uuid = email, Name = "Mail Accounts" });
         await Assert.That(r.Changed).IsTrue();
         await Assert.That(s.Snapshot().Groups.Single(g => g.Uuid == email).Name).IsEqualTo("Mail Accounts");
@@ -66,13 +65,13 @@ public class GroupCommandTests
         string mail = EntryId(s, "Mail");
         string internet = GroupId(s, "Internet");
         string email = GroupId(s, "eMail");
+        EntryObject(s, mail).LocationChanged = DateTime.UtcNow.AddMinutes(-5);
         PwEntry before = EntryObject(s, mail).CloneDeep();
 
         CommandResultDto same = s.Apply(new MoveEntryCommand { Uuid = mail, Group = email });
         await Assert.That(same.Changed).IsFalse();
         await Assert.That(s.Snapshot().Database.Modified).IsFalse();
 
-        Thread.Sleep(1100);
         CommandResultDto r = s.Apply(new MoveEntryCommand { Uuid = mail, Group = internet });
         await Assert.That(r.Changed).IsTrue();
         SnapshotDto snap = s.Snapshot();
@@ -116,7 +115,7 @@ public class GroupCommandTests
         string nested = GroupId(s, "Nested");
         string email = GroupId(s, "eMail");
         string nestedEntry = EntryId(s, "Nested Entry");
-        DateTime locationBefore = Group(s, internet).LocationChanged;
+        DateTime locationBefore = Group(s, internet).LocationChanged = DateTime.UtcNow.AddMinutes(-5);
         DateTime modifiedBefore = Group(s, internet).LastModificationTime;
         // What moves along keeps all its times: only the moved group changes location.
         PwGroup nestedBefore = Group(s, nested).CloneDeep();
@@ -125,7 +124,6 @@ public class GroupCommandTests
         CommandResultDto same = s.Apply(new MoveGroupCommand { Uuid = internet, Parent = s.Snapshot().RootGroup });
         await Assert.That(same.Changed).IsFalse();
 
-        Thread.Sleep(1100);
         CommandResultDto r = s.Apply(new MoveGroupCommand { Uuid = internet, Parent = email });
         await Assert.That(r.Changed).IsTrue();
         SnapshotDto snap = s.Snapshot();

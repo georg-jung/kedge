@@ -59,7 +59,7 @@ struct SnapshotIndex {
         guard recycleBinEnabled else { return true }
         switch target {
         case .entry(let id): return entries[id].map(isRecycled) ?? false
-        case .group(let id): return recycled.contains(id) || (recycleBin.map { descendants(of: id).contains($0) } ?? false)
+        case .group(let id): return recycled.contains(id) || (recycleBin.map { isInSubtree($0, of: id) } ?? false)
         }
     }
 

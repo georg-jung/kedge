@@ -52,7 +52,7 @@ struct BrowserView: View {
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(index: index, selection: $sidebarSelection, database: document.dragID, actions: actions)
+            SidebarView(index: index, selection: $sidebarSelection, actions: actions)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         } content: {
             VStack(spacing: 0) {
@@ -109,9 +109,7 @@ struct BrowserView: View {
                     if let created { entrySelection = created }
                 }
             case .groupName(let prompt):
-                GroupNameSheet(prompt: prompt, currentName: index.groups[prompt.renamed ?? ""]?.name ?? "") { name in
-                    commit(prompt, name: name)
-                }
+                GroupNameSheet(prompt: prompt) { name in commit(prompt, name: name) }
             }
         }
         // Rows are derived only when their inputs change, not on every
@@ -132,11 +130,12 @@ struct BrowserView: View {
 
     private var actions: BrowserActions {
         BrowserActions(
+            database: document.dragID,
             delete: delete,
             move: { item, group in Task { await document.apply(BrowserLogic.moveCommand(item, to: group)) } },
             drop: drop,
             newGroup: { parent in present(.groupName(.new(parent: parent))) },
-            rename: { id in present(.groupName(.rename(id))) })
+            rename: { id in present(.groupName(.rename(id, name: index.groups[id]?.name ?? ""))) })
     }
 
     /// A menu command can arrive while a sheet is up; it must not replace it
@@ -164,10 +163,14 @@ struct BrowserView: View {
         Task {
             switch prompt {
             case .new(let parent):
-                if let created = await document.apply(.addGroup(parent: parent, name: name))?.created {
+                // Select the new group, unless the user picked another one
+                // while it was being saved.
+                let selection = sidebarSelection
+                if let created = await document.apply(.addGroup(parent: parent, name: name))?.created,
+                   sidebarSelection == selection {
                     sidebarSelection = .group(created)
                 }
-            case .rename(let id):
+            case .rename(let id, _):
                 await document.apply(.renameGroup(id, name: name))
             }
         }
@@ -221,7 +224,9 @@ struct BrowserView: View {
 }
 
 /// What the sidebar and the entry table can ask the browser to do.
-struct BrowserActions {
+private struct BrowserActions {
+    /// Identifies this window's database in drags.
+    var database: UUID
     var delete: (BrowserItem) -> Void
     var move: (BrowserItem, ItemID) -> Void
     /// Returns whether the drop was taken.
@@ -231,7 +236,7 @@ struct BrowserActions {
     var rename: (ItemID) -> Void
 }
 
-enum BrowserSheet: Identifiable {
+private enum BrowserSheet: Identifiable {
     case editor(EditorRequest)
     case groupName(GroupPrompt)
 
@@ -239,16 +244,14 @@ enum BrowserSheet: Identifiable {
         switch self {
         case .editor(let request): "editor-\(request.id)"
         case .groupName(.new(let parent)): "new-group-\(parent)"
-        case .groupName(.rename(let id)): "rename-\(id)"
+        case .groupName(.rename(let id, _)): "rename-\(id)"
         }
     }
 }
 
-enum GroupPrompt: Hashable {
+private enum GroupPrompt: Hashable {
     case new(parent: ItemID)
-    case rename(ItemID)
-
-    var renamed: ItemID? { if case .rename(let id) = self { id } else { nil } }
+    case rename(ItemID, name: String)
 }
 
 /// Asks for a group's name, new or renamed.
@@ -260,15 +263,18 @@ private struct GroupNameSheet: View {
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(prompt: GroupPrompt, currentName: String, commit: @escaping (String) -> Void) {
+    init(prompt: GroupPrompt, commit: @escaping (String) -> Void) {
         self.prompt = prompt
         self.commit = commit
-        _name = State(initialValue: prompt.renamed == nil ? "" : currentName)
+        let current = if case .rename(_, let name) = prompt { name } else { "" }
+        _name = State(initialValue: current)
     }
+
+    private var isNew: Bool { if case .new = prompt { true } else { false } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(prompt.renamed == nil ? "New Group" : "Rename Group").font(.headline)
+            Text(isNew ? "New Group" : "Rename Group").font(.headline)
             // Return goes to the default button, not to onSubmit too.
             TextField("Name", text: $name)
                 .focused($focused)
@@ -278,7 +284,7 @@ private struct GroupNameSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("group.cancel")
-                Button(prompt.renamed == nil ? "Create" : "Rename", action: submit)
+                Button(isNew ? "Create" : "Rename", action: submit)
                     .keyboardShortcut(.defaultAction)
                     .disabled(BrowserLogic.groupName(name) == nil)
                     .accessibilityIdentifier("group.commit")
@@ -299,7 +305,7 @@ private struct GroupNameSheet: View {
 
 /// "Move To" (or "Restore To" from the recycle bin) with every group the
 /// item can go to, indented as in the sidebar.
-struct MoveMenu: View {
+private struct MoveMenu: View {
     let item: BrowserItem
     let index: SnapshotIndex
     let move: (BrowserItem, ItemID) -> Void
@@ -317,27 +323,34 @@ struct MoveMenu: View {
     }
 }
 
-/// Highlights a sidebar row while something is dragged over it, and hands
-/// the drop to the browser.
-private struct GroupDropTarget: ViewModifier {
+/// Drag and drop for a sidebar row, over the whole row, not just its text:
+/// the row drags `dragged` if set, and if it takes drops it is highlighted
+/// while something is dragged over it and hands the drop to the browser.
+private struct SidebarDragAndDrop: ViewModifier {
     let group: ItemID
+    var dragged: DraggedItem?
+    var takesDrops = true
     let drop: ([DraggedItem], ItemID) -> Bool
     @State private var isTargeted = false
 
-    func body(content: Content) -> some View {
-        content
-            // The whole row, not just its text.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .dropDestination(for: DraggedItem.self) { items, _ in drop(items, group) } isTargeted: { isTargeted = $0 }
-            .background(isTargeted ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 4))
+    @ViewBuilder func body(content: Content) -> some View {
+        let row = content.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+        if let dragged { droppable(row.draggable(dragged)) } else { droppable(row) }
+    }
+
+    @ViewBuilder private func droppable(_ row: some View) -> some View {
+        if takesDrops {
+            row.dropDestination(for: DraggedItem.self) { items, _ in drop(items, group) } isTargeted: { isTargeted = $0 }
+                .background(isTargeted ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 4))
+        } else {
+            row
+        }
     }
 }
 
-struct SidebarView: View {
+private struct SidebarView: View {
     let index: SnapshotIndex
     @Binding var selection: SidebarItem?
-    let database: UUID
     let actions: BrowserActions
     /// Expansion is UI state. It starts from KeePass's stored IsExpanded but
     /// toggling doesn't modify the database.
@@ -353,18 +366,17 @@ struct SidebarView: View {
                     // Entries directly in the root group (the database itself).
                     Label(index.groups[root]?.name.nonEmpty ?? String(localized: "Top Level"), systemImage: "tray")
                         .tag(SidebarItem.group(root))
-                        .modifier(GroupDropTarget(group: root, drop: actions.drop))
+                        .modifier(SidebarDragAndDrop(group: root, drop: actions.drop))
                 }
             }
             Section {
                 ForEach(index.topLevelGroups) { node in
-                    GroupRow(node: node, index: index, database: database, expanded: $expanded, actions: actions)
+                    GroupRow(node: node, index: index, expanded: $expanded, actions: actions)
                 }
             } header: {
                 // Dropping here moves to the top level.
                 Text(index.groups[index.rootGroup ?? ""]?.name ?? String(localized: "Groups"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(GroupDropTarget(group: index.rootGroup ?? "", drop: actions.drop))
+                    .modifier(SidebarDragAndDrop(group: index.rootGroup ?? "", drop: actions.drop))
                     .contextMenu {
                         if let root = index.rootGroup {
                             Button("New Group…") { actions.newGroup(root) }
@@ -395,7 +407,6 @@ struct SidebarView: View {
 private struct GroupRow: View {
     let node: GroupNode
     let index: SnapshotIndex
-    let database: UUID
     @Binding var expanded: Set<ItemID>
     let actions: BrowserActions
 
@@ -407,7 +418,7 @@ private struct GroupRow: View {
             )) {
                 ForEach(children) { child in
                     // AnyView breaks the recursive opaque type.
-                    AnyView(GroupRow(node: child, index: index, database: database, expanded: $expanded, actions: actions))
+                    AnyView(GroupRow(node: child, index: index, expanded: $expanded, actions: actions))
                 }
             } label: {
                 label
@@ -428,8 +439,12 @@ private struct GroupRow: View {
             }
         }
         .tag(SidebarItem.group(node.id))
-        .draggable(DraggedItem(database: database, item: .group(node.id)))
-        .modifier(GroupDropTarget(group: node.id, drop: actions.drop))
+        // The recycle bin stays put, and nothing is dropped into it.
+        .modifier(SidebarDragAndDrop(
+            group: node.id,
+            dragged: node.id == index.recycleBin ? nil : DraggedItem(database: actions.database, item: .group(node.id)),
+            takesDrops: !index.isInRecycleBin(node.id),
+            drop: actions.drop))
         .contextMenu {
             Button("New Group…") { actions.newGroup(node.id) }
                 .disabled(index.isInRecycleBin(node.id))
@@ -444,7 +459,7 @@ private struct GroupRow: View {
     }
 }
 
-struct EntryTable: View {
+private struct EntryTable: View {
     let sections: [EntrySection]
     let index: SnapshotIndex
     @Binding var selection: ItemID?
@@ -471,17 +486,13 @@ struct EntryTable: View {
             .accessibilityIdentifier("entries")
     }
 
-    @ViewBuilder private var table: some View {
-        if sections.count == 1, sections[0].title == nil {
-            Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
-                columns
-            } rows: {
+    private var table: some View {
+        Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
+            columns
+        } rows: {
+            if sections.count == 1, sections[0].title == nil {
                 ForEach(sections[0].rows) { row($0) }
-            }
-        } else {
-            Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
-                columns
-            } rows: {
+            } else {
                 ForEach(sections) { section in
                     Section(section.title ?? "") {
                         ForEach(section.rows) { row($0) }
@@ -493,7 +504,7 @@ struct EntryTable: View {
 
     /// Rows drag into sidebar groups.
     private func row(_ row: EntryRow) -> some TableRowContent<EntryRow> {
-        TableRow(row).draggable(DraggedItem(database: document.dragID, item: .entry(row.id)))
+        TableRow(row).draggable(DraggedItem(database: actions.database, item: .entry(row.id)))
     }
 
     @TableColumnBuilder<EntryRow, KeyPathComparator<EntryRow>>
@@ -516,7 +527,7 @@ struct EntryTable: View {
 }
 
 /// Copy, move and delete actions for an entry's context menu.
-struct EntryActions: View {
+private struct EntryActions: View {
     let document: DatabaseDocument
     let entry: EntryRecord
     let index: SnapshotIndex
