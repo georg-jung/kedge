@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// What the browser shows: browsing, search sections, where new entries go,
-// which deletes are permanent. Pure logic over a snapshot, no engine needed.
+// What the browser shows: browsing, search sections, where new entries and
+// groups go, which deletes are permanent, where items can be moved and what
+// a drop does. Pure logic over a snapshot, no engine needed.
 import Foundation
 import KedgeCore
 import Testing
@@ -168,13 +169,14 @@ private struct Fixture {
         #expect(BrowserLogic.searchSummary(query: "github", sections: all, groupName: nil) == "1 result for “github”")
     }
 
+    /// Also where New Group puts the group.
     @Test func newEntriesNeverGoIntoTheRecycleBin() throws {
         let f = try Fixture()
-        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.banking)) == f.banking)
-        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .allEntries) == f.root)
-        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.recycleBin)) == f.root)
-        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group(f.trashed)) == f.root)
-        #expect(BrowserLogic.targetGroupForNewEntry(index: f.index, selection: .group("gone".padded)) == f.root)
+        #expect(BrowserLogic.targetGroupForNewItem(index: f.index, selection: .group(f.banking)) == f.banking)
+        #expect(BrowserLogic.targetGroupForNewItem(index: f.index, selection: .allEntries) == f.root)
+        #expect(BrowserLogic.targetGroupForNewItem(index: f.index, selection: .group(f.recycleBin)) == f.root)
+        #expect(BrowserLogic.targetGroupForNewItem(index: f.index, selection: .group(f.trashed)) == f.root)
+        #expect(BrowserLogic.targetGroupForNewItem(index: f.index, selection: .group("gone".padded)) == f.root)
     }
 
     @Test func deletesArePermanentInsideTheRecycleBinOnly() throws {
@@ -193,5 +195,86 @@ private struct Fixture {
         let bank = f.index.allRows.first { $0.title == "Bank" }!.id
         #expect(f.index.deletesPermanently(.entry(bank)))
         #expect(f.index.deletesPermanently(.group(f.banking)))
+    }
+
+    private func entry(_ title: String, in f: Fixture) throws -> ItemID {
+        try #require(f.index.entries.values.first { $0.title == title }).uuid
+    }
+
+    private func destinations(_ item: BrowserItem, in f: Fixture) -> [String] {
+        BrowserLogic.moveDestinations(for: item, index: f.index).map { String(repeating: "-", count: $0.depth) + $0.name }
+    }
+
+    @Test func ancestorsGoUpToTheRoot() throws {
+        let f = try Fixture()
+        #expect(f.index.ancestors(of: f.social) == [f.internet, f.root])
+        #expect(f.index.ancestors(of: f.root) == [])
+    }
+
+    /// Everywhere but where it is and the recycle bin, in tree order.
+    @Test func anEntryMovesToAnyOtherGroup() throws {
+        let f = try Fixture()
+        #expect(destinations(.entry(try entry("GitHub", in: f)), in: f) == ["Database", "--Social", "-Banking"])
+        #expect(destinations(.entry(try entry("Root Mail", in: f)), in: f) == ["-Internet", "--Social", "-Banking"])
+    }
+
+    /// Not into itself, below itself, or where it is; the root and the
+    /// recycle bin don't move.
+    @Test func aGroupMovesOutsideItsOwnSubtree() throws {
+        let f = try Fixture()
+        #expect(destinations(.group(f.internet), in: f) == ["-Banking"])
+        #expect(destinations(.group(f.social), in: f) == ["Database", "-Banking"])
+        #expect(destinations(.group(f.root), in: f) == [])
+        #expect(destinations(.group(f.recycleBin), in: f) == [])
+        #expect(!BrowserLogic.canMove(.group(f.internet), to: f.social, index: f.index))
+        #expect(!BrowserLogic.canMove(.group(f.internet), to: f.internet, index: f.index))
+    }
+
+    /// Moving out of the recycle bin restores; nothing moves into it, that's
+    /// what Delete is for.
+    @Test func recycledItemsCanBeRestoredButNothingMovesIntoTheBin() throws {
+        let f = try Fixture()
+        let all = ["Database", "-Internet", "--Social", "-Banking"]
+        #expect(destinations(.entry(try entry("Old Mail", in: f)), in: f) == all)
+        #expect(destinations(.entry(try entry("Older Mail", in: f)), in: f) == all)
+        #expect(destinations(.group(f.trashed), in: f) == all)
+        #expect(!BrowserLogic.canMove(.entry(try entry("GitHub", in: f)), to: f.recycleBin, index: f.index))
+        #expect(!BrowserLogic.canMove(.entry(try entry("GitHub", in: f)), to: f.trashed, index: f.index))
+        #expect(!BrowserLogic.canMove(.group(f.banking), to: f.trashed, index: f.index))
+    }
+
+    @Test func theMoveMenuSaysRestoreForRecycledItems() throws {
+        let f = try Fixture()
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("GitHub", in: f)), index: f.index) == "Move To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.banking), index: f.index) == "Move To")
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("Old Mail", in: f)), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("Older Mail", in: f)), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.trashed), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.recycleBin), index: f.index) == "Move To")
+    }
+
+    /// A drop takes only items from this window's database (another window
+    /// may show a copy with the same UUIDs) and only possible moves.
+    @Test func aDropTakesOnlyThisDatabasesPossibleMoves() throws {
+        let f = try Fixture()
+        let mine = UUID(), other = UUID()
+        let github = try entry("GitHub", in: f), bank = try entry("Bank", in: f), mastodon = try entry("Mastodon", in: f)
+        let items = [
+            DraggedItem(database: mine, item: .entry(github)),
+            DraggedItem(database: other, item: .entry(bank)),
+            DraggedItem(database: mine, item: .group(f.internet)), // its own subgroup
+            DraggedItem(database: mine, item: .entry(mastodon)), // already there
+            DraggedItem(database: mine, item: .entry(bank)),
+            DraggedItem(database: mine, item: .group(f.banking)),
+        ]
+        #expect(BrowserLogic.dropCommands(items, onto: f.social, database: mine, index: f.index)
+            == [.moveEntry(github, to: f.social), .moveEntry(bank, to: f.social), .moveGroup(f.banking, to: f.social)])
+        #expect(BrowserLogic.dropCommands(items, onto: f.recycleBin, database: mine, index: f.index).isEmpty)
+    }
+
+    @Test func groupNamesAreTrimmedAndNeverEmpty() {
+        #expect(BrowserLogic.groupName("  Work \n") == "Work")
+        #expect(BrowserLogic.groupName(" \t ") == nil)
+        #expect(BrowserLogic.groupName("") == nil)
     }
 }

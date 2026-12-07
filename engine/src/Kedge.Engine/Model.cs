@@ -109,6 +109,10 @@ public sealed class CustomIconDto
 [JsonDerivedType(typeof(UpdateEntryCommand), "updateEntry")]
 [JsonDerivedType(typeof(DeleteEntryCommand), "deleteEntry")]
 [JsonDerivedType(typeof(DeleteGroupCommand), "deleteGroup")]
+[JsonDerivedType(typeof(MoveEntryCommand), "moveEntry")]
+[JsonDerivedType(typeof(AddGroupCommand), "addGroup")]
+[JsonDerivedType(typeof(RenameGroupCommand), "renameGroup")]
+[JsonDerivedType(typeof(MoveGroupCommand), "moveGroup")]
 public abstract class CommandDto { }
 
 /// <summary>Changes to an entry's data. Null members are left unchanged.</summary>
@@ -150,9 +154,35 @@ public sealed class DeleteGroupCommand : CommandDto
     public required string Uuid { get; set; }
 }
 
+public sealed class MoveEntryCommand : CommandDto
+{
+    public required string Uuid { get; set; }
+    /// <summary>The group to move the entry into.</summary>
+    public required string Group { get; set; }
+}
+
+public sealed class AddGroupCommand : CommandDto
+{
+    public required string Parent { get; set; }
+    public required string Name { get; set; }
+}
+
+public sealed class RenameGroupCommand : CommandDto
+{
+    public required string Uuid { get; set; }
+    public required string Name { get; set; }
+}
+
+public sealed class MoveGroupCommand : CommandDto
+{
+    public required string Uuid { get; set; }
+    /// <summary>The new parent group.</summary>
+    public required string Parent { get; set; }
+}
+
 public sealed class CommandResultDto
 {
-    /// <summary>UUID of the created entry (addEntry), otherwise null.</summary>
+    /// <summary>UUID of the created entry or group (addEntry, addGroup), otherwise null.</summary>
     public string? Created { get; set; }
     /// <summary>False when the command was a no-op (e.g. an edit that changes nothing).</summary>
     public bool Changed { get; set; }
