@@ -136,6 +136,23 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot().entries.first { $0.uuid == entry }?.title == "Old")
     }
 
+    /// Attachments in and out, through a save, and from the history.
+    @Test func attachments() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let bytes = Data([0, 1, 2, 255])
+        let entry = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(
+            attachments: ["a.bin": bytes, "b.txt": Data("text".utf8)]))).created)
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(removeAttachments: ["b.txt"])))
+
+        let reopened = try await DatabaseSession.open(try await db.save(), key: key)
+        let e = try #require(try await reopened.snapshot().entries.first { $0.uuid == entry })
+        #expect(e.attachments.map(\.name) == ["a.bin"])
+        #expect(e.attachments.first?.size == 4)
+        #expect(try await reopened.attachment("a.bin", of: entry).withUnsafeBytes { Data($0) } == bytes)
+        #expect(try await reopened.attachment("b.txt", of: entry, version: 0).utf8String() == "text")
+    }
+
     /// Every group command and a move, across the ABI and through a save.
     @Test func groupsAndMoves() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)

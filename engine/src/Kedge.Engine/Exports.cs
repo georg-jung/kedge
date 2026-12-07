@@ -69,6 +69,10 @@ public static unsafe class Exports
     public static int GetField(IntPtr db, byte* entryUuid, int version, byte* field, KedgeBuffer* outValue, KedgeBuffer* outError)
         => Guard(outError, () => { NonNull(outValue); ReturnSecret(outValue, Get(db).GetField(Str(entryUuid), Str(field), version)); });
 
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_get_attachment")]
+    public static int GetAttachment(IntPtr db, byte* entryUuid, int version, byte* name, KedgeBuffer* outData, KedgeBuffer* outError)
+        => Guard(outError, () => { NonNull(outData); ReturnSecret(outData, Get(db).GetAttachment(Str(entryUuid), Str(name), version)); });
+
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_history")]
     public static int History(IntPtr db, byte* entryUuid, KedgeBuffer* outJson, KedgeBuffer* outError)
         => Guard(outError, () => { NonNull(outJson); Return(outJson, Get(db).HistoryJson(Str(entryUuid))); });

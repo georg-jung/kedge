@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
 import KedgeCore
+import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct EntryDetailView: View {
     let document: DatabaseDocument
@@ -13,6 +15,12 @@ struct EntryDetailView: View {
     var onShowHistory: () -> Void = {}
 
     @State private var revealed = RevealedValues()
+    @State private var addingAttachments = false
+    /// A temporary copy of the attachment being previewed.
+    @State private var preview: URL?
+
+    /// The entry itself, not a history version, and not in the recycle bin.
+    private var editable: Bool { version == nil && !index.isRecycled(entry) }
 
     var body: some View {
         Form {
@@ -67,10 +75,26 @@ struct EntryDetailView: View {
                 }
             }
 
-            if !entry.attachments.isEmpty {
+            if !entry.attachments.isEmpty || editable {
                 Section("Attachments") {
-                    ForEach(entry.attachments) { a in
-                        LabeledContent(a.name, value: Int64(a.size).formatted(.byteCount(style: .file)))
+                    ForEach(entry.attachments) { attachment in
+                        AttachmentRow(attachment: attachment) {
+                            await showPreview(attachment)
+                        } save: {
+                            await save(attachment)
+                        }
+                        .contextMenu {
+                            Button("Quick Look") { Task { await showPreview(attachment) } }
+                            Button("Save As…") { Task { await save(attachment) } }
+                            if editable {
+                                Divider()
+                                Button("Remove") { remove(attachment) }
+                            }
+                        }
+                    }
+                    if editable {
+                        Button("Add Attachments…") { addingAttachments = true }
+                            .accessibilityIdentifier("detail.addAttachments")
                     }
                 }
             }
@@ -101,10 +125,46 @@ struct EntryDetailView: View {
                 }
             }
         }
+        .fileImporter(isPresented: $addingAttachments, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            add(result)
+        }
+        .quickLookPreview($preview)
+        // The copy is only for the preview.
+        .onChange(of: preview) { old, _ in if let old { AttachmentFiles.removeTemporaryCopy(old) } }
         // Hiding also drops the strings and cancels reveals still in progress.
         .onChange(of: entry.uuid) { revealed.hideAll() }
         .onChange(of: document.snapshotVersion) { revealed.hideAll() }
-        .onDisappear { revealed.hideAll() }
+        .onDisappear {
+            revealed.hideAll()
+            preview = nil
+        }
+    }
+
+    private func showPreview(_ attachment: AttachmentRecord) async {
+        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+        do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
+        catch { document.error = error.localizedDescription }
+    }
+
+    private func save(_ attachment: AttachmentRecord) async {
+        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+        do { _ = try AttachmentFiles.save(bytes, suggestedName: attachment.name) }
+        catch { document.error = error.localizedDescription }
+    }
+
+    private func add(_ result: Result<[URL], Error>) {
+        do {
+            let files = try AttachmentFiles.read(try result.get())
+            guard !files.isEmpty else { return }
+            let changes = BrowserLogic.addAttachments(files, existing: entry.attachments.map(\.name))
+            Task { await document.apply(.updateEntry(entry.uuid, changes: changes)) }
+        } catch {
+            document.error = error.localizedDescription
+        }
+    }
+
+    private func remove(_ attachment: AttachmentRecord) {
+        Task { await document.apply(.updateEntry(entry.uuid, changes: EntryChanges(removeAttachments: [attachment.name]))) }
     }
 
     private func shown(_ field: FieldRecord) -> String? {
@@ -130,6 +190,27 @@ struct EntryDetailView: View {
             }
         } else {
             Pasteboard.copy(field.value ?? "", secret: false)
+        }
+    }
+}
+
+private struct AttachmentRow: View {
+    let attachment: AttachmentRecord
+    let preview: () async -> Void
+    let save: () async -> Void
+
+    var body: some View {
+        LabeledContent(attachment.name) {
+            HStack {
+                Text(attachment.size.formatted(.byteCount(style: .file)))
+                    .foregroundStyle(.secondary)
+                Button { Task { await preview() } } label: { Image(systemName: "eye") }
+                    .buttonStyle(.borderless)
+                    .help("Quick Look")
+                Button { Task { await save() } } label: { Image(systemName: "square.and.arrow.down") }
+                    .buttonStyle(.borderless)
+                    .help("Save As…")
+            }
         }
     }
 }

@@ -143,11 +143,17 @@ public struct EntryChanges: Codable, Sendable, Equatable {
     /// Custom fields to remove. Standard fields can only be emptied.
     public var removeFields: [String]?
     public var tags: [String]?
+    /// Attachments to add; one with an existing name replaces it.
+    public var attachments: [String: Data]?
+    public var removeAttachments: [String]?
 
-    public init(fields: [String: FieldValue]? = nil, removeFields: [String]? = nil, tags: [String]? = nil) {
+    public init(fields: [String: FieldValue]? = nil, removeFields: [String]? = nil, tags: [String]? = nil,
+                attachments: [String: Data]? = nil, removeAttachments: [String]? = nil) {
         self.fields = fields
         self.removeFields = removeFields
         self.tags = tags
+        self.attachments = attachments
+        self.removeAttachments = removeAttachments
     }
 
     public var isEmpty: Bool { self == EntryChanges() }

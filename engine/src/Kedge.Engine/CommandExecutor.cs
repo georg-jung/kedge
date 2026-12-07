@@ -116,6 +116,20 @@ internal static class CommandExecutor
                 pe.Strings.Remove(key);
             }
         }
+        if (ch.Attachments != null)
+        {
+            foreach (KeyValuePair<string, byte[]> kv in ch.Attachments)
+            {
+                if (string.IsNullOrEmpty(kv.Key))
+                    throw new EngineException(EngineStatus.Command, "Attachment names must not be empty.");
+                // As KeePass's attachment import: not protected in memory.
+                pe.Binaries.Set(kv.Key, new ProtectedBinary(false, kv.Value));
+            }
+        }
+        if (ch.RemoveAttachments != null)
+        {
+            foreach (string name in ch.RemoveAttachments) pe.Binaries.Remove(name);
+        }
         if (ch.Tags != null)
         {
             var tags = new List<string>(ch.Tags);

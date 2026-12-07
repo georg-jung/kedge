@@ -111,6 +111,12 @@ public actor DatabaseSession {
         return try callReturningSecret { out, err in kedge_db_get_field(handle, entry, version, name, out, err) }
     }
 
+    /// Contents of an attachment of the entry or of one of its history versions.
+    public func attachment(_ name: String, of entry: ItemID, version: Int? = nil) throws -> SecureBytes {
+        let version = Int32(clamping: version ?? -1)
+        return try callReturningSecret { out, err in kedge_db_get_attachment(handle, entry, version, name, out, err) }
+    }
+
     /// The entry's history versions, oldest first, without protected values.
     public func history(of entry: ItemID) throws -> [EntryRecord] {
         let json = try callReturningData { out, err in kedge_db_history(handle, entry, out, err) }

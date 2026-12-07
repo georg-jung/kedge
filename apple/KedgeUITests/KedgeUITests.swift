@@ -225,6 +225,33 @@ final class KedgeUITests: XCTestCase {
         }
     }
 
+    func testAttachmentsCanBeAddedAndRemoved() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        // Next to the database: removed with it.
+        let file = db.url.deletingLastPathComponent().appending(path: "recovery-codes.txt")
+        try Data("codes".utf8).write(to: file)
+
+        app.row("GitHub").click()
+        let add = app.element("detail.addAttachments")
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        app.choose(file)
+        await eventually("attachment saved") {
+            try await db.read().entries(titled: "GitHub").first?.attachments.map(\.name) == ["recovery-codes.txt"]
+        }
+
+        let attachment = app.text("recovery-codes.txt")
+        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
+        attachment.rightClick()
+        app.menuItems.matching(NSPredicate(format: "title == 'Remove'")).firstMatch.click()
+        await eventually("attachment removed, and kept in the history") {
+            let entry = try await db.read().entries(titled: "GitHub").first
+            return entry?.attachments.isEmpty == true && entry?.historyCount == 2
+        }
+    }
+
     func testAChangeMadeElsewhereIsMergedOnSave() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)

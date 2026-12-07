@@ -99,6 +99,12 @@ int32_t kedge_db_get_field(kedge_db db, const char *entry_uuid, int32_t version,
                            const char *field, kedge_buffer *out_value,
                            kedge_buffer *out_error);
 
+/* Contents of an attachment of an entry or of a history version (version as
+ * for kedge_db_get_field). The buffer is zeroed on free, like a field's. */
+int32_t kedge_db_get_attachment(kedge_db db, const char *entry_uuid, int32_t version,
+                                const char *name, kedge_buffer *out_data,
+                                kedge_buffer *out_error);
+
 /* An entry's history versions, oldest first, as a JSON array of entries in
  * the snapshot's schema (protected values left out, like in the snapshot). */
 int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
@@ -119,8 +125,10 @@ int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
  * command changes nothing: the engine
  * validates everything before its first mutation. Deletion follows KeePass's
  * recycle bin rules. Field values in "changes" are plain strings:
- * {"fields":{"Password":{"value":"...","protected":bool?}}}. Tags are
- * normalized like KeePass (trimmed, de-duplicated, sorted).
+ * {"fields":{"Password":{"value":"...","protected":bool?}}}. Attachments are
+ * base64: {"attachments":{"name":"<base64>"},"removeAttachments":["name"]};
+ * one with an existing name replaces it. Tags are normalized like KeePass
+ * (trimmed, de-duplicated, sorted).
  * Schemas: KedgeCore DatabaseCommand/CommandResult.
  */
 int32_t kedge_db_apply(kedge_db db, const uint8_t *command_json, int64_t length,

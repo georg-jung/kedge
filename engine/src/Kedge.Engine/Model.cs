@@ -124,6 +124,9 @@ public sealed class EntryChangesDto
     /// <summary>Custom fields to remove. Standard fields cannot be removed, only emptied.</summary>
     public List<string>? RemoveFields { get; set; }
     public List<string>? Tags { get; set; }
+    /// <summary>Attachments to add, or to replace if the name exists. Base64 in JSON.</summary>
+    public Dictionary<string, byte[]>? Attachments { get; set; }
+    public List<string>? RemoveAttachments { get; set; }
 }
 
 public sealed class FieldValueDto

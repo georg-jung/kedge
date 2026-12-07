@@ -115,22 +115,31 @@ extension XCUIApplication {
         let open = element("launcher.open")
         XCTAssertTrue(open.waitForExistence(timeout: 10), "launcher window", file: file, line: line)
         open.click()
+        choose(url, file: file, line: line)
+        let unlock = element("unlock.password")
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10), "unlock view", file: file, line: line)
+    }
 
-        let panel = dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 10), "open panel", file: file, line: line)
+    /// Picks a file in the Open panel that is coming up, a window of its
+    /// own or a sheet (SwiftUI's file importer): ⌘⇧G, enter the path, confirm.
+    func choose(_ url: URL, file: StaticString = #filePath, line: UInt = #line) {
+        let dialog = dialogs.firstMatch, sheet = sheets.firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while !dialog.exists, !sheet.exists, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        let panel = dialog.exists ? dialog : sheet
+        XCTAssertTrue(panel.exists, "open panel", file: file, line: line)
         typeKey("g", modifierFlags: [.command, .shift])
         // Go to Folder opens as a sheet; a paste before it is up is lost.
         // Not asserted: how the panel exposes it differs between macOS versions.
-        _ = sheets.firstMatch.waitForExistence(timeout: 2)
+        _ = panel.sheets.firstMatch.waitForExistence(timeout: 2)
         paste(url.path)
         typeKey(.return, modifierFlags: [])
 
         // Go to selects the file; Return again is the panel's Open. Only if
-        // the panel is still up, so a stray Return can't reach the unlock view.
+        // the panel is still up, so a stray Return can't reach the window.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         if panel.exists { typeKey(.return, modifierFlags: []) }
-        let unlock = element("unlock.password")
-        XCTAssertTrue(unlock.waitForExistence(timeout: 10), "unlock view", file: file, line: line)
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "open panel closes", file: file, line: line)
     }
 
     func unlock(password: String = TestDatabase.password, file: StaticString = #filePath, line: UInt = #line) {

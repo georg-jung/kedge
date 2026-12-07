@@ -223,6 +223,17 @@ final class DatabaseDocument {
         }
     }
 
+    /// An attachment of the entry, or of one of its history versions.
+    func attachment(_ name: String, of entry: ItemID, version: Int? = nil) async -> SecureBytes? {
+        guard let session else { return nil }
+        let gen = generation
+        do { return try await session.attachment(name, of: entry, version: version) }
+        catch {
+            if gen == generation { self.error = error.localizedDescription }
+            return nil
+        }
+    }
+
     /// The entry's history versions, oldest first.
     func history(of entry: ItemID) async -> [EntryRecord] {
         guard let session else { return [] }

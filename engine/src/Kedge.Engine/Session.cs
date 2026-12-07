@@ -140,6 +140,21 @@ public sealed class Session : IDisposable
         }
     }
 
+    /// <summary>
+    /// Contents of an attachment of an entry or of one of its history versions.
+    /// The caller owns (and should zero) the array.
+    /// </summary>
+    public byte[] GetAttachment(string entryUuid, string name, int version = -1)
+    {
+        lock (_sync)
+        {
+            PwEntry pe = FindVersion(FindEntry(Database, entryUuid), version);
+            ProtectedBinary? pb = pe.Binaries.Get(name);
+            if (pb == null) throw new EngineException(EngineStatus.NotFound, $"Attachment '{name}' not found.");
+            return pb.ReadData();
+        }
+    }
+
     /// <summary>An entry's history versions, oldest first, without protected values.</summary>
     public List<EntryDto> History(string entryUuid)
     {

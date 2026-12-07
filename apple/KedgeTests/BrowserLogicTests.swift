@@ -272,6 +272,15 @@ private struct Fixture {
         #expect(BrowserLogic.dropCommands(items, onto: f.recycleBin, database: mine, index: f.index).isEmpty)
     }
 
+    @Test func addedAttachmentsNeverReplaceOnes() {
+        let changes = BrowserLogic.addAttachments(
+            [("scan.pdf", Data([1])), ("scan.pdf", Data([2])), ("notes", Data([3])), ("key.txt", Data([4])), ("", Data([5]))],
+            existing: ["scan.pdf", "notes"])
+        #expect(changes == EntryChanges(attachments: [
+            "scan 2.pdf": Data([1]), "scan 3.pdf": Data([2]), "notes 2": Data([3]), "key.txt": Data([4]), "Attachment": Data([5]),
+        ]))
+    }
+
     @Test func groupNamesAreTrimmedAndNeverEmpty() {
         #expect(BrowserLogic.groupName("  Work \n") == "Work")
         #expect(BrowserLogic.groupName(" \t ") == nil)
