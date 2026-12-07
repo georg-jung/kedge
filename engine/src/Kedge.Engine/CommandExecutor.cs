@@ -158,6 +158,7 @@ internal static class CommandExecutor
     {
         PwGroup pgParent = Session.FindGroup(pd, c.Parent);
         var pg = new PwGroup(true, true, c.Name, PwIcon.Folder);
+        CheckDepth(pgParent, pg);
         pgParent.AddGroup(pg, true, true);
         return new CommandResultDto { Created = pg.Uuid.ToHexString(), Changed = true };
     }
@@ -189,6 +190,7 @@ internal static class CommandExecutor
         if (pgTarget == pg || pgTarget.IsContainedIn(pg))
             throw new EngineException(EngineStatus.Command, "A group cannot be moved into itself or one of its subgroups.");
         if (pgParent == pgTarget) return new CommandResultDto { Changed = false };
+        CheckDepth(pgTarget, pg);
 
         pgParent.Groups.Remove(pg);
         pgTarget.AddGroup(pg, true, true);
@@ -205,6 +207,8 @@ internal static class CommandExecutor
         bool permanent = !pd.RecycleBinEnabled
                          || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
                                                       || pgRecycleBin.IsContainedIn(pg)));
+        // A new recycle bin is at the top level, where the group fits.
+        if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
 
         pgParent.Groups.Remove(pg);
         if (permanent)
@@ -227,6 +231,16 @@ internal static class CommandExecutor
     }
 
     // ------------------------------------------------------------ helpers
+
+    /// <summary>
+    /// KeePassLib's nesting limit, checked before the first mutation: its
+    /// AddGroup checks only after we have detached the group from its parent.
+    /// </summary>
+    private static void CheckDepth(PwGroup pgTarget, PwGroup pg)
+    {
+        if (!pgTarget.CanAddGroup(pg))
+            throw new EngineException(EngineStatus.Command, "Groups can't be nested that deeply.");
+    }
 
     private static PwGroup EnsureRecycleBin(PwDatabase pd, PwGroup? pgRecycleBin)
     {

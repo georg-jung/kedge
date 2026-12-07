@@ -118,6 +118,9 @@ public class GroupCommandTests
         string nestedEntry = EntryId(s, "Nested Entry");
         DateTime locationBefore = Group(s, internet).LocationChanged;
         DateTime modifiedBefore = Group(s, internet).LastModificationTime;
+        // What moves along keeps all its times: only the moved group changes location.
+        PwGroup nestedBefore = Group(s, nested).CloneDeep();
+        PwEntry nestedEntryBefore = EntryObject(s, nestedEntry).CloneDeep();
 
         CommandResultDto same = s.Apply(new MoveGroupCommand { Uuid = internet, Parent = s.Snapshot().RootGroup });
         await Assert.That(same.Changed).IsFalse();
@@ -132,6 +135,10 @@ public class GroupCommandTests
         await Assert.That(snap.Groups.Single(g => g.Uuid == snap.RootGroup).Groups.Contains(internet)).IsFalse();
         await Assert.That(Group(s, internet).LocationChanged > locationBefore).IsTrue();
         await Assert.That(Group(s, internet).LastModificationTime).IsEqualTo(modifiedBefore);
+        await Assert.That(Group(s, nested).LocationChanged).IsEqualTo(nestedBefore.LocationChanged);
+        await Assert.That(Group(s, nested).LastModificationTime).IsEqualTo(nestedBefore.LastModificationTime);
+        await Assert.That(EntryObject(s, nestedEntry).LocationChanged).IsEqualTo(nestedEntryBefore.LocationChanged);
+        await Assert.That(EntryObject(s, nestedEntry).LastModificationTime).IsEqualTo(nestedEntryBefore.LastModificationTime);
     }
 
     [Test]
@@ -159,6 +166,54 @@ public class GroupCommandTests
 
         await Assert.That(Xml(s.Database)).IsEqualTo(before);
         await Assert.That(s.Snapshot().Database.Modified).IsFalse();
+    }
+
+    /// <summary>
+    /// A chain of groups under the root, built with plain KeePassLib; the last
+    /// one is at <paramref name="depth"/> (KeePassLib allows 126).
+    /// </summary>
+    private static string Chain(Session s, int depth)
+    {
+        PwGroup pg = s.Database.RootGroup;
+        for (int i = 1; i <= depth; i++)
+        {
+            var child = new PwGroup(true, true, "Level " + i, PwIcon.Folder);
+            pg.AddGroup(child, true);
+            pg = child;
+        }
+        return pg.Uuid.ToHexString();
+    }
+
+    /// <summary>
+    /// KeePassLib refuses groups nested deeper than 126 levels. Moves, adds and
+    /// deletes that would go deeper fail as commands and leave the database as
+    /// it was; the group being moved must not get lost on the way.
+    /// </summary>
+    [Test]
+    public async Task TooDeepNestingFailsAndChangesNothing()
+    {
+        using Session s = Open();
+        string level126 = Chain(s, 126);
+        string level125 = s.Snapshot().Groups.Single(g => g.Uuid == level126).Parent!;
+        string internet = GroupId(s, "Internet"); // has a subgroup: height 1
+        s.Apply(new DeleteEntryCommand { Uuid = EntryId(s, "Mail") }); // creates the recycle bin
+        string bin = s.Snapshot().Database.RecycleBinGroup!;
+        s.Apply(new MoveGroupCommand { Uuid = bin, Parent = level125 }); // the bin at depth 126
+        string before = Xml(s.Database);
+        int groupsBefore = s.Snapshot().Groups.Count;
+
+        foreach (CommandDto c in new CommandDto[]
+                 {
+                     new MoveGroupCommand { Uuid = internet, Parent = level125 },
+                     new AddGroupCommand { Parent = level126, Name = "Too deep" },
+                     new DeleteGroupCommand { Uuid = internet }, // into the bin, at depth 127
+                 })
+        {
+            var ex = Assert.Throws<EngineException>(() => s.Apply(c));
+            await Assert.That(ex.Status).IsEqualTo(EngineStatus.Command);
+            await Assert.That(Xml(s.Database)).IsEqualTo(before);
+            await Assert.That(s.Snapshot().Groups.Count).IsEqualTo(groupsBefore);
+        }
     }
 
     [Test]
