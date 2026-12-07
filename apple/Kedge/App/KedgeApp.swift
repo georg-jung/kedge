@@ -85,6 +85,10 @@ struct KedgeCommands: Commands {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    // Quick Look copies of attachments, left by a quit or crash during a preview.
+    func applicationDidFinishLaunching(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
+    func applicationWillTerminate(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
+
     /// Don't quit while a database has changes that couldn't be saved.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let documents = Array(DatabaseDocument.openDocuments.values)

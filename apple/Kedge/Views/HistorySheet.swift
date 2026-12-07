@@ -10,11 +10,9 @@ struct HistorySheet: View {
     let entry: EntryRecord
     let index: SnapshotIndex
 
-    /// Oldest first, as the engine indexes them.
+    /// Oldest first, as the engine indexes them. Read again after every
+    /// change: a save that merged another version can change the list.
     @State private var versions: [EntryRecord] = []
-    /// The snapshot the versions were read from: a save that merged
-    /// another version may have changed the list since.
-    @State private var loadedFrom = -1
     @State private var selection: Int?
     @Environment(\.dismiss) private var dismiss
 
@@ -45,7 +43,7 @@ struct HistorySheet: View {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Restore", action: restore)
-                    .disabled(selection == nil || loadedFrom != document.snapshotVersion || index.isRecycled(entry))
+                    .disabled(selection == nil || index.isRecycled(entry))
                     .help("Make this version the current one; the current one is kept in the history.")
                     .accessibilityIdentifier("history.restore")
             }
@@ -53,12 +51,16 @@ struct HistorySheet: View {
         }
         .frame(minWidth: 600, minHeight: 420)
         .task(id: document.snapshotVersion) {
-            let from = document.snapshotVersion
             let read = await document.history(of: entry.uuid)
             guard !Task.isCancelled else { return }
             versions = read
-            loadedFrom = from
             selection = versions.indices.last
+        }
+        // The window's alert is under this sheet.
+        .alert("Kedge", isPresented: Binding(get: { document.error != nil }, set: { if !$0 { document.error = nil } })) {
+            Button("OK") { document.error = nil }
+        } message: {
+            Text(document.error ?? "")
         }
     }
 

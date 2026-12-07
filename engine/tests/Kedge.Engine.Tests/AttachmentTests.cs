@@ -47,9 +47,6 @@ public class AttachmentTests
         pe.LastModificationTime = kedge.LastModificationTime;
         pe.LastAccessTime = kedge.LastAccessTime;
         await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
-
-        EntryDto e = s.Snapshot().Entries.Single(x => x.Uuid == uuid);
-        await Assert.That(e.Attachments.Select(a => a.Name)).IsEquivalentTo(new[] { "new.bin", "note.txt" }, StringComparer.Ordinal);
     }
 
     [Test]

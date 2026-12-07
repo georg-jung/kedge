@@ -3,7 +3,6 @@ import AppKit
 import KedgeCore
 import QuickLook
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct EntryDetailView: View {
     let document: DatabaseDocument
@@ -15,7 +14,6 @@ struct EntryDetailView: View {
     var onShowHistory: () -> Void = {}
 
     @State private var revealed = RevealedValues()
-    @State private var addingAttachments = false
     /// A temporary copy of the attachment being previewed.
     @State private var preview: URL?
 
@@ -84,16 +82,11 @@ struct EntryDetailView: View {
                             await save(attachment)
                         }
                         .contextMenu {
-                            Button("Quick Look") { Task { await showPreview(attachment) } }
-                            Button("Save As…") { Task { await save(attachment) } }
-                            if editable {
-                                Divider()
-                                Button("Remove") { remove(attachment) }
-                            }
+                            if editable { Button("Remove") { remove(attachment) } }
                         }
                     }
                     if editable {
-                        Button("Add Attachments…") { addingAttachments = true }
+                        Button("Add Attachments…", action: add)
                             .accessibilityIdentifier("detail.addAttachments")
                     }
                 }
@@ -125,17 +118,16 @@ struct EntryDetailView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $addingAttachments, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            add(result)
-        }
         .quickLookPreview($preview)
-        // The copy is only for the preview.
+        // The copy is only for the preview. onChange doesn't run for a view
+        // that is going away (lock, closing the window), so remove it there too.
         .onChange(of: preview) { old, _ in if let old { AttachmentFiles.removeTemporaryCopy(old) } }
         // Hiding also drops the strings and cancels reveals still in progress.
         .onChange(of: entry.uuid) { revealed.hideAll() }
         .onChange(of: document.snapshotVersion) { revealed.hideAll() }
         .onDisappear {
             revealed.hideAll()
+            if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
             preview = nil
         }
     }
@@ -147,14 +139,17 @@ struct EntryDetailView: View {
     }
 
     private func save(_ attachment: AttachmentRecord) async {
-        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
-        do { _ = try AttachmentFiles.save(bytes, suggestedName: attachment.name) }
+        guard let url = FilePanels.chooseAttachmentLocation(suggestedName: attachment.name),
+              let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+        do { try AttachmentFiles.write(bytes, to: url) }
         catch { document.error = error.localizedDescription }
     }
 
-    private func add(_ result: Result<[URL], Error>) {
+    /// A modal panel, like the app's other panels: no menu command can
+    /// put a sheet on the window meanwhile.
+    private func add() {
         do {
-            let files = try AttachmentFiles.read(try result.get())
+            let files = try FilePanels.chooseAttachments()
             guard !files.isEmpty else { return }
             let changes = BrowserLogic.addAttachments(files, existing: entry.attachments.map(\.name))
             Task { await document.apply(.updateEntry(entry.uuid, changes: changes)) }

@@ -214,34 +214,27 @@ final class DatabaseDocument {
 
     /// A field of the entry, or of one of its history versions.
     func secret(_ field: String, of entry: ItemID, version: Int? = nil) async -> SecureBytes? {
-        guard let session else { return nil }
-        let gen = generation
-        do { return try await session.field(field, of: entry, version: version) }
-        catch {
-            if gen == generation { self.error = error.localizedDescription }
-            return nil
-        }
+        await read { try await $0.field(field, of: entry, version: version) }
     }
 
     /// An attachment of the entry, or of one of its history versions.
     func attachment(_ name: String, of entry: ItemID, version: Int? = nil) async -> SecureBytes? {
-        guard let session else { return nil }
-        let gen = generation
-        do { return try await session.attachment(name, of: entry, version: version) }
-        catch {
-            if gen == generation { self.error = error.localizedDescription }
-            return nil
-        }
+        await read { try await $0.attachment(name, of: entry, version: version) }
     }
 
     /// The entry's history versions, oldest first.
     func history(of entry: ItemID) async -> [EntryRecord] {
-        guard let session else { return [] }
+        await read { try await $0.history(of: entry) } ?? []
+    }
+
+    /// A failure goes to the alert, unless the document was locked meanwhile.
+    private func read<T: Sendable>(_ body: (DatabaseSession) async throws -> T) async -> T? {
+        guard let session else { return nil }
         let gen = generation
-        do { return try await session.history(of: entry) }
+        do { return try await body(session) }
         catch {
             if gen == generation { self.error = error.localizedDescription }
-            return []
+            return nil
         }
     }
 

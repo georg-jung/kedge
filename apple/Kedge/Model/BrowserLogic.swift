@@ -260,7 +260,7 @@ enum BrowserLogic {
         var taken = Set(existing)
         var added: [String: Data] = [:]
         for file in files {
-            let name = uniqueName(file.name.nonEmpty ?? String(localized: "Attachment"), taken: taken)
+            let name = uniqueName(file.name, taken: taken)
             taken.insert(name)
             added[name] = file.data
         }
