@@ -137,47 +137,65 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
         let sidebar = app.element("sidebar")
+        func sidebarText(_ text: String) -> XCUIElement {
+            sidebar.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", text, text)).firstMatch
+        }
 
-        // New Group with All Entries selected: at the top level.
+        // New Group with All Entries selected: at the top level. Return
+        // creates it, once.
         app.typeKey("n", modifierFlags: [.command, .shift])
         let name = app.element("group.name")
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.replaceText("Work")
-        app.element("group.commit").click()
+        app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(name.waitForNonExistence(timeout: 5), "sheet closes")
         await eventually("group saved at the top level") {
             let snapshot = try await db.read()
             return snapshot.groups.contains { $0.name == "Work" && $0.parent == snapshot.rootGroup }
         }
 
-        // Move the entry there from its context menu ("Move To" lists groups indented).
-        sidebar.staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch.click()
+        // Drag the entry onto the group.
+        sidebarText("All Entries").click()
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 5))
-        app.row("GitHub").rightClick()
-        let moveTo = app.menuItems.matching(NSPredicate(format: "title == 'Move To'")).firstMatch
-        XCTAssertTrue(moveTo.waitForExistence(timeout: 5))
-        moveTo.hover()
-        let work = app.menuItems.matching(NSPredicate(format: "title ENDSWITH 'Work'")).firstMatch
+        let work = sidebarText("Work")
         XCTAssertTrue(work.waitForExistence(timeout: 5))
-        work.click()
-        await eventually("entry moved into the group") {
+        app.row("GitHub").click(forDuration: 0.5, thenDragTo: work)
+        await eventually("entry dragged into the group") {
             let snapshot = try await db.read()
             let group = snapshot.groups.first { $0.name == "Work" }?.uuid
             return group != nil && snapshot.entries(titled: "GitHub").first?.group == group
         }
 
-        // Rename it from the sidebar.
-        let workRow = sidebar.staticTexts.matching(NSPredicate(format: "label == 'Work' OR value == 'Work'")).firstMatch
-        XCTAssertTrue(workRow.waitForExistence(timeout: 5))
-        workRow.rightClick()
+        // Rename the group from the sidebar.
+        work.rightClick()
         app.menuItems.matching(NSPredicate(format: "title == 'Rename…'")).firstMatch.click()
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.replaceText("Job")
         app.element("group.commit").click()
         await eventually("rename saved") {
-            let snapshot = try await db.read()
-            return snapshot.groups.contains { $0.name == "Job" } && !snapshot.groups.contains { $0.name == "Work" }
+            try await db.read().groups.contains { $0.name == "Job" }
         }
+
+        // Move the entry back to the top level from its context menu
+        // ("Move To" lists groups indented; the top level is the database).
+        sidebarText("All Entries").click()
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 5))
+        app.row("GitHub").rightClick()
+        let moveTo = app.menuItems.matching(NSPredicate(format: "title == 'Move To'")).firstMatch
+        XCTAssertTrue(moveTo.waitForExistence(timeout: 5))
+        moveTo.hover()
+        // Within the submenu: the Window menu lists a window titled "UITest" too.
+        let top = moveTo.descendants(matching: .menuItem).matching(NSPredicate(format: "title == 'UITest'")).firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 5))
+        top.click()
+        await eventually("entry moved back to the top level") {
+            let snapshot = try await db.read()
+            return snapshot.entries(titled: "GitHub").first?.group == snapshot.rootGroup
+        }
+
+        // One group in the end: Return didn't create a second one.
+        let groups = try await db.read().groups.map(\.name)
+        XCTAssertEqual(groups.filter { $0 == "Job" || $0 == "Work" }, ["Job"])
     }
 
     func testAChangeMadeElsewhereIsMergedOnSave() async throws {

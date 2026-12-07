@@ -46,20 +46,14 @@ struct BrowserView: View {
     @State private var entrySelection: ItemID?
     @State private var searchText = ""
     @State private var sortOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
-    @State private var editor: EditorRequest?
+    /// The entry editor or the group name prompt; one at a time.
+    @State private var sheet: BrowserSheet?
     @State private var confirmDeletion: BrowserItem?
-    @State private var groupPrompt: GroupPrompt?
 
     var body: some View {
         NavigationSplitView {
             SidebarView(index: index, selection: $sidebarSelection, database: document.dragID, actions: actions)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
-                // Not on the same view as the entry editor sheet (see below).
-                .sheet(item: $groupPrompt) { prompt in
-                    GroupNameSheet(prompt: prompt, currentName: index.groups[prompt.renamed ?? ""]?.name ?? "") { name in
-                        commit(prompt, name: name)
-                    }
-                }
         } content: {
             VStack(spacing: 0) {
                 if isSearching {
@@ -71,7 +65,7 @@ struct BrowserView: View {
                 }
                 EntryTable(sections: sections, index: index, selection: $entrySelection,
                            sortOrder: $sortOrder, document: document, actions: actions) { id in
-                    if let entry = index.entries[id], !index.isRecycled(entry) { editor = .edit(entry) }
+                    if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
                 }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
@@ -89,7 +83,7 @@ struct BrowserView: View {
         } detail: {
             if let id = entrySelection, let entry = index.entries[id] {
                 EntryDetailView(document: document, entry: entry, index: index) {
-                    editor = .edit(entry)
+                    present(.editor(.edit(entry)))
                 }
             } else {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
@@ -108,9 +102,16 @@ struct BrowserView: View {
                 }
             }
         }
-        .sheet(item: $editor) { request in
-            EntryEditorView(document: document, request: request) { created in
-                if let created { entrySelection = created }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .editor(let request):
+                EntryEditorView(document: document, request: request) { created in
+                    if let created { entrySelection = created }
+                }
+            case .groupName(let prompt):
+                GroupNameSheet(prompt: prompt, currentName: index.groups[prompt.renamed ?? ""]?.name ?? "") { name in
+                    commit(prompt, name: name)
+                }
             }
         }
         // Rows are derived only when their inputs change, not on every
@@ -134,8 +135,15 @@ struct BrowserView: View {
             delete: delete,
             move: { item, group in Task { await document.apply(BrowserLogic.moveCommand(item, to: group)) } },
             drop: drop,
-            newGroup: { parent in groupPrompt = .new(parent: parent) },
-            rename: { id in groupPrompt = .rename(id) })
+            newGroup: { parent in present(.groupName(.new(parent: parent))) },
+            rename: { id in present(.groupName(.rename(id))) })
+    }
+
+    /// A menu command can arrive while a sheet is up; it must not replace it
+    /// (and lose what's typed there).
+    private func present(_ request: BrowserSheet) {
+        guard sheet == nil else { return }
+        sheet = request
     }
 
     private func drop(_ items: [DraggedItem], onto group: ItemID) -> Bool {
@@ -149,7 +157,7 @@ struct BrowserView: View {
 
     private func newGroup() {
         guard let parent = targetGroupForNewItem else { return }
-        groupPrompt = .new(parent: parent)
+        present(.groupName(.new(parent: parent)))
     }
 
     private func commit(_ prompt: GroupPrompt, name: String) {
@@ -186,7 +194,7 @@ struct BrowserView: View {
 
     private func newEntry() {
         guard let group = targetGroupForNewItem else { return }
-        editor = .new(group: group)
+        present(.editor(.new(group: group)))
     }
 
     private var isSearching: Bool { BrowserLogic.isSearching(searchText) }
@@ -223,11 +231,23 @@ struct BrowserActions {
     var rename: (ItemID) -> Void
 }
 
-enum GroupPrompt: Identifiable, Hashable {
+enum BrowserSheet: Identifiable {
+    case editor(EditorRequest)
+    case groupName(GroupPrompt)
+
+    var id: String {
+        switch self {
+        case .editor(let request): "editor-\(request.id)"
+        case .groupName(.new(let parent)): "new-group-\(parent)"
+        case .groupName(.rename(let id)): "rename-\(id)"
+        }
+    }
+}
+
+enum GroupPrompt: Hashable {
     case new(parent: ItemID)
     case rename(ItemID)
 
-    var id: Self { self }
     var renamed: ItemID? { if case .rename(let id) = self { id } else { nil } }
 }
 
@@ -236,6 +256,7 @@ private struct GroupNameSheet: View {
     let prompt: GroupPrompt
     let commit: (String) -> Void
     @State private var name: String
+    @State private var submitted = false
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -248,9 +269,9 @@ private struct GroupNameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(prompt.renamed == nil ? "New Group" : "Rename Group").font(.headline)
+            // Return goes to the default button, not to onSubmit too.
             TextField("Name", text: $name)
                 .focused($focused)
-                .onSubmit(submit)
                 .accessibilityIdentifier("group.name")
             HStack {
                 Spacer()
@@ -269,7 +290,8 @@ private struct GroupNameSheet: View {
     }
 
     private func submit() {
-        guard let name = BrowserLogic.groupName(name) else { return }
+        guard !submitted, let name = BrowserLogic.groupName(name) else { return }
+        submitted = true
         commit(name)
         dismiss()
     }
@@ -284,7 +306,7 @@ struct MoveMenu: View {
 
     var body: some View {
         let destinations = BrowserLogic.moveDestinations(for: item, index: index)
-        Menu(isRecycled ? "Restore To" : "Move To") {
+        Menu(BrowserLogic.moveMenuTitle(for: item, index: index)) {
             ForEach(destinations) { destination in
                 Button(String(repeating: "    ", count: destination.depth) + destination.name) {
                     move(item, destination.id)
@@ -292,13 +314,6 @@ struct MoveMenu: View {
             }
         }
         .disabled(destinations.isEmpty)
-    }
-
-    private var isRecycled: Bool {
-        switch item {
-        case .entry(let id): index.entries[id].map(index.isRecycled) ?? false
-        case .group(let id): index.isInRecycleBin(id)
-        }
     }
 }
 
@@ -311,6 +326,9 @@ private struct GroupDropTarget: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // The whole row, not just its text.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
             .dropDestination(for: DraggedItem.self) { items, _ in drop(items, group) } isTargeted: { isTargeted = $0 }
             .background(isTargeted ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 4))
     }

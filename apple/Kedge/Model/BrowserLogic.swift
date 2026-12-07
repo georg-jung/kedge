@@ -260,7 +260,8 @@ enum BrowserLogic {
     /// Whether `item` can be moved into `group`: not where it is already,
     /// not into the recycle bin (that's what Delete is for), and a group
     /// not into itself or below itself. Out of the recycle bin is fine: it
-    /// restores the item, as in KeePass.
+    /// restores the item, as in KeePass. The recycle bin itself and the root
+    /// stay where they are.
     static func canMove(_ item: BrowserItem, to group: ItemID, index: SnapshotIndex) -> Bool {
         guard index.groups[group] != nil, !index.isInRecycleBin(group) else { return false }
         switch item {
@@ -268,7 +269,7 @@ enum BrowserLogic {
             guard let entry = index.entries[id] else { return false }
             return entry.group != group
         case .group(let id):
-            guard let moved = index.groups[id], let parent = moved.parent else { return false } // not the root
+            guard id != index.recycleBin, let moved = index.groups[id], let parent = moved.parent else { return false }
             return parent != group && !index.isInSubtree(group, of: id)
         }
     }
@@ -289,6 +290,15 @@ enum BrowserLogic {
         }
         visit(root, depth: 0)
         return result
+    }
+
+    /// "Restore To" for what is in the recycle bin, otherwise "Move To".
+    static func moveMenuTitle(for item: BrowserItem, index: SnapshotIndex) -> String {
+        let recycled = switch item {
+        case .entry(let id): index.entries[id].map(index.isRecycled) ?? false
+        case .group(let id): id != index.recycleBin && index.isInRecycleBin(id)
+        }
+        return recycled ? String(localized: "Restore To") : String(localized: "Move To")
     }
 
     static func moveCommand(_ item: BrowserItem, to group: ItemID) -> DatabaseCommand {

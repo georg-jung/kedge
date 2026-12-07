@@ -244,6 +244,25 @@ private struct Fixture {
         #expect(!BrowserLogic.canMove(.group(f.banking), to: f.trashed, index: f.index))
     }
 
+    /// The recycle bin itself stays put: moving it restores nothing.
+    @Test func theRecycleBinItselfDoesNotMove() throws {
+        let f = try Fixture()
+        #expect(destinations(.group(f.recycleBin), in: f) == [])
+        let mine = UUID()
+        #expect(BrowserLogic.dropCommands([DraggedItem(database: mine, item: .group(f.recycleBin))],
+                                          onto: f.banking, database: mine, index: f.index).isEmpty)
+    }
+
+    @Test func theMoveMenuSaysRestoreForRecycledItems() throws {
+        let f = try Fixture()
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("GitHub", in: f)), index: f.index) == "Move To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.banking), index: f.index) == "Move To")
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("Old Mail", in: f)), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .entry(try entry("Older Mail", in: f)), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.trashed), index: f.index) == "Restore To")
+        #expect(BrowserLogic.moveMenuTitle(for: .group(f.recycleBin), index: f.index) == "Move To")
+    }
+
     @Test func movesBecomeEngineCommands() throws {
         let f = try Fixture()
         let github = try entry("GitHub", in: f)
