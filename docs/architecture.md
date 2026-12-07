@@ -21,6 +21,7 @@ Kedge.app (sandboxed)
 
 - The engine is a plain dylib with a C ABI. It has no runtime of its own to install and needs no JIT, so no `allow-jit` entitlement. It works under the hardened runtime and in the sandbox.
 - The app and the extension each load their own copy of the engine in their own process. They share data only through the **app group container**, which holds database caches and settings, and the **keychain access group**, which holds quick-unlock keys.
+- The extension can't open the user's database file: the app's bookmarks to it don't work in another process. So the app copies every version it reads or writes into the app group container (`AutoFill/database.kdbx`, `apple/Shared/AutoFillCache.swift`), and the extension opens that copy. It is the same encrypted file. M2 spike: one database, the one unlocked or saved last.
 - The AutoFill extension is short-lived and runs under tight memory limits. If the M2 spike shows that a cold start is too slow, we will add a resident helper that serves the extension over XPC **(open, decided by the M2 spike)**.
 
 ## 3. The .NET / Swift boundary
