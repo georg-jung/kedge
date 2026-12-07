@@ -114,6 +114,34 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot() == before)
     }
 
+    /// Every group command and a move, across the ABI and through a save.
+    @Test func groupsAndMoves() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let work = try #require(try await db.apply(.addGroup(parent: root, name: "Work")).created)
+        let mail = try #require(try await db.apply(.addGroup(parent: root, name: "Mail")).created)
+        let entry = try #require(try await db.apply(.addEntry(group: root)).created)
+
+        #expect(try await db.apply(.renameGroup(work, name: "Wörk 🗂")).changed)
+        #expect(try await db.apply(.moveGroup(mail, to: work)).changed)
+        #expect(try await db.apply(.moveEntry(entry, to: mail)).changed)
+        #expect(try await !db.apply(.moveEntry(entry, to: mail)).changed)
+        do {
+            try await db.apply(.moveGroup(work, to: mail))
+            Issue.record("expected an error")
+        } catch let error as EngineError {
+            guard case .command = error else { Issue.record("expected command, got \(error)"); return }
+        }
+
+        let snap = try await DatabaseSession.open(try await db.save(), key: key).snapshot()
+        let groups = Dictionary(uniqueKeysWithValues: snap.groups.map { ($0.uuid, $0) })
+        #expect(groups[work]?.name == "Wörk 🗂")
+        #expect(groups[work]?.parent == root)
+        #expect(groups[mail]?.parent == work)
+        #expect(groups[work]?.groups == [mail])
+        #expect(snap.entries.first { $0.uuid == entry }?.group == mail)
+    }
+
     @Test func mergingADifferentDatabaseIsRejected() async throws {
         let mine = try await DatabaseSession.create(key: key, options: fastKdf)
         let other = try await DatabaseSession.create(key: key, options: fastKdf)

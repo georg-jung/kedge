@@ -156,15 +156,21 @@ public struct EntryChanges: Codable, Sendable, Equatable {
 /// One mutation for `DatabaseSession.apply(_:)`. The engine applies KeePass
 /// semantics: history backup and touch on edit; delete moves to the recycle
 /// bin, or deletes permanently (recorded for sync) if the recycle bin is
-/// disabled or the item is already in it.
+/// disabled or the item is already in it; a move keeps the item's times
+/// except the location change, and moving out of the recycle bin restores.
 public enum DatabaseCommand: Encodable, Sendable, Equatable {
     case addEntry(group: ItemID, changes: EntryChanges = EntryChanges())
     case updateEntry(ItemID, changes: EntryChanges)
     case deleteEntry(ItemID)
     case deleteGroup(ItemID)
+    case moveEntry(ItemID, to: ItemID)
+    case addGroup(parent: ItemID, name: String)
+    case renameGroup(ItemID, name: String)
+    /// Fails for the root group and for a target inside the group.
+    case moveGroup(ItemID, to: ItemID)
 
     private enum Key: String, CodingKey {
-        case op, uuid, group, changes
+        case op, uuid, group, changes, parent, name
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -184,12 +190,28 @@ public enum DatabaseCommand: Encodable, Sendable, Equatable {
         case let .deleteGroup(uuid):
             try c.encode("deleteGroup", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
+        case let .moveEntry(uuid, group):
+            try c.encode("moveEntry", forKey: .op)
+            try c.encode(uuid, forKey: .uuid)
+            try c.encode(group, forKey: .group)
+        case let .addGroup(parent, name):
+            try c.encode("addGroup", forKey: .op)
+            try c.encode(parent, forKey: .parent)
+            try c.encode(name, forKey: .name)
+        case let .renameGroup(uuid, name):
+            try c.encode("renameGroup", forKey: .op)
+            try c.encode(uuid, forKey: .uuid)
+            try c.encode(name, forKey: .name)
+        case let .moveGroup(uuid, parent):
+            try c.encode("moveGroup", forKey: .op)
+            try c.encode(uuid, forKey: .uuid)
+            try c.encode(parent, forKey: .parent)
         }
     }
 }
 
 public struct CommandResult: Codable, Sendable, Equatable {
-    /// UUID of the created entry (addEntry), otherwise nil.
+    /// UUID of the created entry or group (addEntry, addGroup), otherwise nil.
     public var created: ItemID?
     /// False when the command was a no-op (e.g. an edit that changes nothing).
     public var changed: Bool
