@@ -6,8 +6,11 @@ import KedgeCore
 /// and copied for Quick Look.
 enum AttachmentFiles {
     /// All Quick Look copies, so that what a quit or crash left is found.
+    /// Named for Kedge: without the sandbox (development, UI tests) the
+    /// temporary directory is shared with other apps.
     private static var copies: URL {
-        FileManager.default.temporaryDirectory.appending(path: "Quick Look", directoryHint: .isDirectory)
+        FileManager.default.temporaryDirectory
+            .appending(path: (Bundle.main.bundleIdentifier ?? "Kedge") + ".QuickLook", directoryHint: .isDirectory)
     }
 
     /// A copy in a folder of its own, for Quick Look. Remove it with

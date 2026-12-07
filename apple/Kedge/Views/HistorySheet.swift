@@ -54,7 +54,8 @@ struct HistorySheet: View {
         .frame(minWidth: 600, minHeight: 420)
         .task(id: document.snapshotVersion) {
             let read = await document.history(of: entryID)
-            guard !Task.isCancelled else { return }
+            // Keep the selection unless the list changed (a merge).
+            guard !Task.isCancelled, read != versions else { return }
             versions = read
             selection = versions.indices.last
         }
@@ -70,6 +71,8 @@ struct HistorySheet: View {
     private func restore() {
         guard let selection, !restoring else { return }
         restoring = true
+        // An error from the restore goes to the window's alert: this sheet is closing.
+        document.errorsShownInSheet = false
         dismiss()
         Task { await document.apply(.restoreEntry(entryID, version: selection)) }
     }

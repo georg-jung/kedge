@@ -130,7 +130,10 @@ struct EntryDetailView: View {
         // that is going away (lock, closing the window), so remove it there too.
         .onChange(of: preview) { old, _ in if let old { AttachmentFiles.removeTemporaryCopy(old) } }
         // Hiding also drops the strings and cancels reveals still in progress.
-        .onChange(of: entry.uuid) { revealed.hideAll() }
+        .onChange(of: entry.uuid) {
+            revealed.hideAll()
+            preview = nil
+        }
         .onChange(of: document.snapshotVersion) { revealed.hideAll() }
         .onDisappear {
             revealed.hideAll()
@@ -140,7 +143,10 @@ struct EntryDetailView: View {
     }
 
     private func showPreview(_ attachment: AttachmentRecord) async {
-        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+        // No copy on disk for a detail that changed or closed meanwhile.
+        let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
+        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
+              revealed.isCurrent(request) else { return }
         do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
         catch { document.error = error.localizedDescription }
     }
