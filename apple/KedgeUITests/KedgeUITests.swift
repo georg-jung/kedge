@@ -132,6 +132,54 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(remaining.entries.map(\.title), ["GitHub"])
     }
 
+    func testGroupsCanBeCreatedRenamedAndEntriesMovedIntoThem() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        let sidebar = app.element("sidebar")
+
+        // New Group with All Entries selected: at the top level.
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let name = app.element("group.name")
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.replaceText("Work")
+        app.element("group.commit").click()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5), "sheet closes")
+        await eventually("group saved at the top level") {
+            let snapshot = try await db.read()
+            return snapshot.groups.contains { $0.name == "Work" && $0.parent == snapshot.rootGroup }
+        }
+
+        // Move the entry there from its context menu ("Move To" lists groups indented).
+        sidebar.staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch.click()
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 5))
+        app.row("GitHub").rightClick()
+        let moveTo = app.menuItems.matching(NSPredicate(format: "title == 'Move To'")).firstMatch
+        XCTAssertTrue(moveTo.waitForExistence(timeout: 5))
+        moveTo.hover()
+        let work = app.menuItems.matching(NSPredicate(format: "title ENDSWITH 'Work'")).firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        work.click()
+        await eventually("entry moved into the group") {
+            let snapshot = try await db.read()
+            let group = snapshot.groups.first { $0.name == "Work" }?.uuid
+            return group != nil && snapshot.entries(titled: "GitHub").first?.group == group
+        }
+
+        // Rename it from the sidebar.
+        let workRow = sidebar.staticTexts.matching(NSPredicate(format: "label == 'Work' OR value == 'Work'")).firstMatch
+        XCTAssertTrue(workRow.waitForExistence(timeout: 5))
+        workRow.rightClick()
+        app.menuItems.matching(NSPredicate(format: "title == 'Rename…'")).firstMatch.click()
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.replaceText("Job")
+        app.element("group.commit").click()
+        await eventually("rename saved") {
+            let snapshot = try await db.read()
+            return snapshot.groups.contains { $0.name == "Job" } && !snapshot.groups.contains { $0.name == "Work" }
+        }
+    }
+
     func testAChangeMadeElsewhereIsMergedOnSave() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)

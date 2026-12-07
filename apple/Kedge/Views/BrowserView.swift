@@ -47,12 +47,19 @@ struct BrowserView: View {
     @State private var searchText = ""
     @State private var sortOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
     @State private var editor: EditorRequest?
-    @State private var confirmDeletion: DeletionTarget?
+    @State private var confirmDeletion: BrowserItem?
+    @State private var groupPrompt: GroupPrompt?
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(index: index, selection: $sidebarSelection, onDelete: delete)
+            SidebarView(index: index, selection: $sidebarSelection, database: document.dragID, actions: actions)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+                // Not on the same view as the entry editor sheet (see below).
+                .sheet(item: $groupPrompt) { prompt in
+                    GroupNameSheet(prompt: prompt, currentName: index.groups[prompt.renamed ?? ""]?.name ?? "") { name in
+                        commit(prompt, name: name)
+                    }
+                }
         } content: {
             VStack(spacing: 0) {
                 if isSearching {
@@ -63,7 +70,7 @@ struct BrowserView: View {
                     Divider()
                 }
                 EntryTable(sections: sections, index: index, selection: $entrySelection,
-                           sortOrder: $sortOrder, document: document, onDelete: delete) { id in
+                           sortOrder: $sortOrder, document: document, actions: actions) { id in
                     if let entry = index.entries[id], !index.isRecycled(entry) { editor = .edit(entry) }
                 }
             }
@@ -91,6 +98,9 @@ struct BrowserView: View {
         .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
         .toolbar {
             ToolbarItemGroup {
+                Button { newGroup() } label: { Label("New Group", systemImage: "folder.badge.plus") }
+                    .help("New Group (⇧⌘N)")
+                    .accessibilityIdentifier("toolbar.newGroup")
                 Button { newEntry() } label: { Label("New Entry", systemImage: "plus") }
                     .help("New Entry (⌘N)")
                 if document.isSaving {
@@ -116,15 +126,52 @@ struct BrowserView: View {
             sections = makeSections()
         }
         .onChange(of: document.newEntryRequests) { newEntry() }
+        .onChange(of: document.newGroupRequests) { newGroup() }
+    }
+
+    private var actions: BrowserActions {
+        BrowserActions(
+            delete: delete,
+            move: { item, group in Task { await document.apply(BrowserLogic.moveCommand(item, to: group)) } },
+            drop: drop,
+            newGroup: { parent in groupPrompt = .new(parent: parent) },
+            rename: { id in groupPrompt = .rename(id) })
+    }
+
+    private func drop(_ items: [DraggedItem], onto group: ItemID) -> Bool {
+        let commands = BrowserLogic.dropCommands(items, onto: group, database: document.dragID, index: index)
+        guard !commands.isEmpty else { return false }
+        Task {
+            for command in commands { await document.apply(command) }
+        }
+        return true
+    }
+
+    private func newGroup() {
+        guard let parent = targetGroupForNewItem else { return }
+        groupPrompt = .new(parent: parent)
+    }
+
+    private func commit(_ prompt: GroupPrompt, name: String) {
+        Task {
+            switch prompt {
+            case .new(let parent):
+                if let created = await document.apply(.addGroup(parent: parent, name: name))?.created {
+                    sidebarSelection = .group(created)
+                }
+            case .rename(let id):
+                await document.apply(.renameGroup(id, name: name))
+            }
+        }
     }
 
     /// Moving to the recycle bin needs no confirmation (like the Trash);
     /// permanent deletion does.
-    private func delete(_ target: DeletionTarget) {
+    private func delete(_ target: BrowserItem) {
         if index.deletesPermanently(target) { confirmDeletion = target } else { perform(target) }
     }
 
-    private func perform(_ target: DeletionTarget) {
+    private func perform(_ target: BrowserItem) {
         Task {
             switch target {
             case .entry(let id): await document.apply(.deleteEntry(id))
@@ -133,12 +180,12 @@ struct BrowserView: View {
         }
     }
 
-    private var targetGroupForNewEntry: ItemID? {
-        BrowserLogic.targetGroupForNewEntry(index: index, selection: sidebarSelection)
+    private var targetGroupForNewItem: ItemID? {
+        BrowserLogic.targetGroupForNewItem(index: index, selection: sidebarSelection)
     }
 
     private func newEntry() {
-        guard let group = targetGroupForNewEntry else { return }
+        guard let group = targetGroupForNewItem else { return }
         editor = .new(group: group)
     }
 
@@ -165,10 +212,115 @@ struct BrowserView: View {
     }
 }
 
+/// What the sidebar and the entry table can ask the browser to do.
+struct BrowserActions {
+    var delete: (BrowserItem) -> Void
+    var move: (BrowserItem, ItemID) -> Void
+    /// Returns whether the drop was taken.
+    var drop: ([DraggedItem], ItemID) -> Bool
+    /// Asks for the name of a new group in this parent.
+    var newGroup: (ItemID) -> Void
+    var rename: (ItemID) -> Void
+}
+
+enum GroupPrompt: Identifiable, Hashable {
+    case new(parent: ItemID)
+    case rename(ItemID)
+
+    var id: Self { self }
+    var renamed: ItemID? { if case .rename(let id) = self { id } else { nil } }
+}
+
+/// Asks for a group's name, new or renamed.
+private struct GroupNameSheet: View {
+    let prompt: GroupPrompt
+    let commit: (String) -> Void
+    @State private var name: String
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(prompt: GroupPrompt, currentName: String, commit: @escaping (String) -> Void) {
+        self.prompt = prompt
+        self.commit = commit
+        _name = State(initialValue: prompt.renamed == nil ? "" : currentName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(prompt.renamed == nil ? "New Group" : "Rename Group").font(.headline)
+            TextField("Name", text: $name)
+                .focused($focused)
+                .onSubmit(submit)
+                .accessibilityIdentifier("group.name")
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("group.cancel")
+                Button(prompt.renamed == nil ? "Create" : "Rename", action: submit)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(BrowserLogic.groupName(name) == nil)
+                    .accessibilityIdentifier("group.commit")
+            }
+        }
+        .padding()
+        .frame(width: 320)
+        .onAppear { focused = true }
+    }
+
+    private func submit() {
+        guard let name = BrowserLogic.groupName(name) else { return }
+        commit(name)
+        dismiss()
+    }
+}
+
+/// "Move To" (or "Restore To" from the recycle bin) with every group the
+/// item can go to, indented as in the sidebar.
+struct MoveMenu: View {
+    let item: BrowserItem
+    let index: SnapshotIndex
+    let move: (BrowserItem, ItemID) -> Void
+
+    var body: some View {
+        let destinations = BrowserLogic.moveDestinations(for: item, index: index)
+        Menu(isRecycled ? "Restore To" : "Move To") {
+            ForEach(destinations) { destination in
+                Button(String(repeating: "    ", count: destination.depth) + destination.name) {
+                    move(item, destination.id)
+                }
+            }
+        }
+        .disabled(destinations.isEmpty)
+    }
+
+    private var isRecycled: Bool {
+        switch item {
+        case .entry(let id): index.entries[id].map(index.isRecycled) ?? false
+        case .group(let id): index.isInRecycleBin(id)
+        }
+    }
+}
+
+/// Highlights a sidebar row while something is dragged over it, and hands
+/// the drop to the browser.
+private struct GroupDropTarget: ViewModifier {
+    let group: ItemID
+    let drop: ([DraggedItem], ItemID) -> Bool
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .dropDestination(for: DraggedItem.self) { items, _ in drop(items, group) } isTargeted: { isTargeted = $0 }
+            .background(isTargeted ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 4))
+    }
+}
+
 struct SidebarView: View {
     let index: SnapshotIndex
     @Binding var selection: SidebarItem?
-    let onDelete: (DeletionTarget) -> Void
+    let database: UUID
+    let actions: BrowserActions
     /// Expansion is UI state. It starts from KeePass's stored IsExpanded but
     /// toggling doesn't modify the database.
     @State private var expanded: Set<ItemID> = []
@@ -183,17 +335,34 @@ struct SidebarView: View {
                     // Entries directly in the root group (the database itself).
                     Label(index.groups[root]?.name.nonEmpty ?? String(localized: "Top Level"), systemImage: "tray")
                         .tag(SidebarItem.group(root))
+                        .modifier(GroupDropTarget(group: root, drop: actions.drop))
                 }
             }
-            Section(index.groups[index.rootGroup ?? ""]?.name ?? String(localized: "Groups")) {
+            Section {
                 ForEach(index.topLevelGroups) { node in
-                    GroupRow(node: node, index: index, expanded: $expanded, onDelete: onDelete)
+                    GroupRow(node: node, index: index, database: database, expanded: $expanded, actions: actions)
                 }
+            } header: {
+                // Dropping here moves to the top level.
+                Text(index.groups[index.rootGroup ?? ""]?.name ?? String(localized: "Groups"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(GroupDropTarget(group: index.rootGroup ?? "", drop: actions.drop))
+                    .contextMenu {
+                        if let root = index.rootGroup {
+                            Button("New Group…") { actions.newGroup(root) }
+                        }
+                    }
             }
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier("sidebar")
         .onChange(of: index.groups.count, initial: true) { applyStoredExpansion() }
+        // A selected group is always visible: after New Group, or a move.
+        .onChange(of: selectedAncestors, initial: true) { expanded.formUnion(selectedAncestors) }
+    }
+
+    private var selectedAncestors: [ItemID] {
+        BrowserLogic.selectedGroup(selection).map(index.ancestors(of:)) ?? []
     }
 
     /// Adopt KeePass's IsExpanded for groups we haven't seen yet.
@@ -208,8 +377,9 @@ struct SidebarView: View {
 private struct GroupRow: View {
     let node: GroupNode
     let index: SnapshotIndex
+    let database: UUID
     @Binding var expanded: Set<ItemID>
-    let onDelete: (DeletionTarget) -> Void
+    let actions: BrowserActions
 
     var body: some View {
         if let children = node.children {
@@ -219,7 +389,7 @@ private struct GroupRow: View {
             )) {
                 ForEach(children) { child in
                     // AnyView breaks the recursive opaque type.
-                    AnyView(GroupRow(node: child, index: index, expanded: $expanded, onDelete: onDelete))
+                    AnyView(GroupRow(node: child, index: index, database: database, expanded: $expanded, actions: actions))
                 }
             } label: {
                 label
@@ -240,10 +410,17 @@ private struct GroupRow: View {
             }
         }
         .tag(SidebarItem.group(node.id))
+        .draggable(DraggedItem(database: database, item: .group(node.id)))
+        .modifier(GroupDropTarget(group: node.id, drop: actions.drop))
         .contextMenu {
+            Button("New Group…") { actions.newGroup(node.id) }
+                .disabled(index.isInRecycleBin(node.id))
+            Button("Rename…") { actions.rename(node.id) }
+            MoveMenu(item: .group(node.id), index: index, move: actions.move)
+            Divider()
             Button(index.deletesPermanently(.group(node.id)) ? "Delete Permanently…" : "Move to Recycle Bin",
                    role: .destructive) {
-                onDelete(.group(node.id))
+                actions.delete(.group(node.id))
             }
         }
     }
@@ -255,14 +432,14 @@ struct EntryTable: View {
     @Binding var selection: ItemID?
     @Binding var sortOrder: [KeyPathComparator<EntryRow>]
     let document: DatabaseDocument
-    let onDelete: (DeletionTarget) -> Void
+    let actions: BrowserActions
     let onOpen: (ItemID) -> Void
 
     var body: some View {
         table
             .contextMenu(forSelectionType: ItemID.self) { ids in
                 if let id = ids.first, let entry = index.entries[id] {
-                    EntryActions(document: document, entry: entry, index: index, onDelete: onDelete)
+                    EntryActions(document: document, entry: entry, index: index, actions: actions)
                 }
             } primaryAction: { ids in
                 if let id = ids.first { onOpen(id) }
@@ -271,25 +448,34 @@ struct EntryTable: View {
                 if sections.allSatisfy(\.rows.isEmpty) { ContentUnavailableView("No Entries", systemImage: "key") }
             }
             .onDeleteCommand {
-                if let id = selection { onDelete(.entry(id)) }
+                if let id = selection { actions.delete(.entry(id)) }
             }
             .accessibilityIdentifier("entries")
     }
 
     @ViewBuilder private var table: some View {
         if sections.count == 1, sections[0].title == nil {
-            Table(sections[0].rows, selection: $selection, sortOrder: $sortOrder) { columns }
+            Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
+                columns
+            } rows: {
+                ForEach(sections[0].rows) { row($0) }
+            }
         } else {
             Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
                 columns
             } rows: {
                 ForEach(sections) { section in
                     Section(section.title ?? "") {
-                        ForEach(section.rows) { TableRow($0) }
+                        ForEach(section.rows) { row($0) }
                     }
                 }
             }
         }
+    }
+
+    /// Rows drag into sidebar groups.
+    private func row(_ row: EntryRow) -> some TableRowContent<EntryRow> {
+        TableRow(row).draggable(DraggedItem(database: document.dragID, item: .entry(row.id)))
     }
 
     @TableColumnBuilder<EntryRow, KeyPathComparator<EntryRow>>
@@ -311,12 +497,12 @@ struct EntryTable: View {
     }
 }
 
-/// Copy and delete actions for an entry's context menu.
+/// Copy, move and delete actions for an entry's context menu.
 struct EntryActions: View {
     let document: DatabaseDocument
     let entry: EntryRecord
     let index: SnapshotIndex
-    let onDelete: (DeletionTarget) -> Void
+    let actions: BrowserActions
 
     var body: some View {
         Button("Copy User Name") { Pasteboard.copy(entry.userName, secret: false) }
@@ -332,9 +518,10 @@ struct EntryActions: View {
             Button("Open URL") { NSWorkspace.shared.open(url) }
         }
         Divider()
+        MoveMenu(item: .entry(entry.uuid), index: index, move: actions.move)
         Button(index.deletesPermanently(.entry(entry.uuid)) ? "Delete Permanently…" : "Move to Recycle Bin",
                role: .destructive) {
-            onDelete(.entry(entry.uuid))
+            actions.delete(.entry(entry.uuid))
         }
     }
 }

@@ -54,6 +54,9 @@ struct KedgeCommands: Commands {
             Button("New Entry") { database?.newEntryRequests += 1 }
                 .keyboardShortcut("n")
                 .disabled(database?.canAddEntry != true)
+            Button("New Group") { database?.newGroupRequests += 1 }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(database?.canAddEntry != true)
 
             Button("New Database…") {
                 AppState.shared.showNewDatabase = true

@@ -2,11 +2,13 @@
 //
 // The browser's logic, separate from its SwiftUI views so it can be unit
 // tested (KedgeTests/BrowserLogicTests.swift): what the sidebar and the entry
-// table show, how search works, where new entries go, and which deletes are
-// permanent.
+// table show, how search works, where new entries and groups go, which
+// deletes are permanent, and where an item can be moved.
 import AppKit
+import CoreTransferable
 import Foundation
 import KedgeCore
+import UniformTypeIdentifiers
 
 /// Everything the browser shows, derived once per snapshot so that views
 /// only do lookups.
@@ -53,7 +55,7 @@ struct SnapshotIndex {
 
     /// Mirrors the engine's (KeePass's) rule: delete permanently if the
     /// recycle bin is off, or the item is in it (or contains it).
-    func deletesPermanently(_ target: DeletionTarget) -> Bool {
+    func deletesPermanently(_ target: BrowserItem) -> Bool {
         guard recycleBinEnabled else { return true }
         switch target {
         case .entry(let id): return entries[id].map(isRecycled) ?? false
@@ -66,7 +68,23 @@ struct SnapshotIndex {
         descendants(of: id).flatMap { rowsByGroup[$0] ?? [] }
     }
 
-    func name(of target: DeletionTarget) -> String {
+    /// The group's parents, nearest first, up to and including the root.
+    func ancestors(of id: ItemID) -> [ItemID] {
+        var result: [ItemID] = []
+        var current = groups[id]?.parent
+        while let parent = current, !result.contains(parent) {
+            result.append(parent)
+            current = groups[parent]?.parent
+        }
+        return result
+    }
+
+    /// Whether `group` is `id` or below it.
+    func isInSubtree(_ group: ItemID, of id: ItemID) -> Bool {
+        group == id || ancestors(of: group).contains(id)
+    }
+
+    func name(of target: BrowserItem) -> String {
         switch target {
         case .entry(let id): entries[id]?.title.nonEmpty ?? String(localized: "Untitled")
         case .group(let id): groups[id]?.name ?? ""
@@ -131,10 +149,36 @@ struct EntrySection: Identifiable {
     let rows: [EntryRow]
 }
 
-enum DeletionTarget: Hashable, Identifiable {
+/// An entry or a group: what is deleted, moved or dragged.
+enum BrowserItem: Hashable, Identifiable, Codable, Sendable {
     case entry(ItemID)
     case group(ItemID)
     var id: Self { self }
+}
+
+/// A group in the "Move To" menu, indented by its depth in the tree.
+struct MoveDestination: Identifiable, Equatable {
+    let id: ItemID
+    let name: String
+    let depth: Int
+}
+
+/// What a drag carries: the item, and the window's database it comes from.
+/// UUIDs are only unique within a database, and two windows can show copies
+/// of the same one, so a drop into another window is ignored.
+struct DraggedItem: Codable, Transferable, Equatable, Sendable {
+    let database: UUID
+    let item: BrowserItem
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .kedgeItem)
+    }
+}
+
+extension UTType {
+    /// Declared in the app's Info.plist (project.yml), with the bundle ID as
+    /// its prefix.
+    static let kedgeItem = UTType(exportedAs: (Bundle.main.bundleIdentifier ?? "app.kedge.Kedge") + ".item")
 }
 
 enum SidebarItem: Hashable {
@@ -200,11 +244,65 @@ enum BrowserLogic {
         return total == 1 ? String(localized: "1 result for “\(query)”") : String(localized: "\(total) results for “\(query)”")
     }
 
-    /// Where New Entry puts the entry: the selected group, but never the
-    /// recycle bin or a group inside it, and never a group that's gone;
-    /// otherwise the root.
-    static func targetGroupForNewEntry(index: SnapshotIndex, selection: SidebarItem?) -> ItemID? {
+    /// Where New Entry and New Group put the new item: the selected group,
+    /// but never the recycle bin or a group inside it, and never a group
+    /// that's gone; otherwise the root.
+    static func targetGroupForNewItem(index: SnapshotIndex, selection: SidebarItem?) -> ItemID? {
         if let id = selectedGroup(selection), index.groups[id] != nil, !index.isInRecycleBin(id) { return id }
         return index.rootGroup
+    }
+
+    /// A group name as entered, or nil if there is nothing to use.
+    static func groupName(_ input: String) -> String? {
+        input.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
+    /// Whether `item` can be moved into `group`: not where it is already,
+    /// not into the recycle bin (that's what Delete is for), and a group
+    /// not into itself or below itself. Out of the recycle bin is fine: it
+    /// restores the item, as in KeePass.
+    static func canMove(_ item: BrowserItem, to group: ItemID, index: SnapshotIndex) -> Bool {
+        guard index.groups[group] != nil, !index.isInRecycleBin(group) else { return false }
+        switch item {
+        case .entry(let id):
+            guard let entry = index.entries[id] else { return false }
+            return entry.group != group
+        case .group(let id):
+            guard let moved = index.groups[id], let parent = moved.parent else { return false } // not the root
+            return parent != group && !index.isInSubtree(group, of: id)
+        }
+    }
+
+    /// The groups `item` can be moved into, in tree order, the root first.
+    static func moveDestinations(for item: BrowserItem, index: SnapshotIndex) -> [MoveDestination] {
+        guard let root = index.rootGroup else { return [] }
+        var result: [MoveDestination] = []
+        func visit(_ id: ItemID, depth: Int) {
+            guard let group = index.groups[id], !index.isInRecycleBin(id) else { return }
+            if canMove(item, to: id, index: index) {
+                let name = id == root ? (group.name.nonEmpty ?? String(localized: "Top Level")) : group.name
+                result.append(MoveDestination(id: id, name: name, depth: depth))
+            }
+            // A group's own subtree holds no destinations for it.
+            if case .group(let moved) = item, moved == id { return }
+            for child in group.groups { visit(child, depth: depth + 1) }
+        }
+        visit(root, depth: 0)
+        return result
+    }
+
+    static func moveCommand(_ item: BrowserItem, to group: ItemID) -> DatabaseCommand {
+        switch item {
+        case .entry(let id): .moveEntry(id, to: group)
+        case .group(let id): .moveGroup(id, to: group)
+        }
+    }
+
+    /// The moves for a drop onto `group`: only items from this window's
+    /// database, and only moves `canMove` allows.
+    static func dropCommands(_ items: [DraggedItem], onto group: ItemID, database: UUID,
+                             index: SnapshotIndex) -> [DatabaseCommand] {
+        items.filter { $0.database == database && canMove($0.item, to: group, index: index) }
+            .map { moveCommand($0.item, to: group) }
     }
 }
