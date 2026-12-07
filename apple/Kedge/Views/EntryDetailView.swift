@@ -147,8 +147,13 @@ struct EntryDetailView: View {
         let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
         guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
               revealed.isCurrent(request) else { return }
+        // Two reads can finish before onChange sees the first copy.
+        if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
         do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
-        catch { document.error = error.localizedDescription }
+        catch {
+            preview = nil
+            document.error = error.localizedDescription
+        }
     }
 
     private func save(_ attachment: AttachmentRecord) async {

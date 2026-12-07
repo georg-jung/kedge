@@ -53,6 +53,8 @@ struct HistorySheet: View {
         }
         .frame(minWidth: 600, minHeight: 420)
         .task(id: document.snapshotVersion) {
+            // A merge removed the entry: nothing left to show.
+            guard document.snapshot?.entries.contains(where: { $0.uuid == entryID }) == true else { return dismiss() }
             let read = await document.history(of: entryID)
             // Keep the selection unless the list changed (a merge).
             guard !Task.isCancelled, read != versions else { return }
@@ -61,7 +63,7 @@ struct HistorySheet: View {
         }
         .onAppear { document.errorsShownInSheet = true }
         .onDisappear { document.errorsShownInSheet = false }
-        .alert("Kedge", isPresented: Binding(get: { document.error != nil }, set: { if !$0 { document.error = nil } })) {
+        .alert("Kedge", isPresented: Binding(get: { document.error != nil && document.errorsShownInSheet }, set: { if !$0 { document.error = nil } })) {
             Button("OK") { document.error = nil }
         } message: {
             Text(document.error ?? "")

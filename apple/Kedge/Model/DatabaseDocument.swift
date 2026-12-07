@@ -317,16 +317,6 @@ final class DatabaseDocument {
 
     /// One save attempt, with merge-and-retry on conflict.
     private func saveOnce(_ session: DatabaseSession, generation gen: Int) async -> Bool {
-        var merged = false
-        let succeeded = await attemptSave(session, generation: gen, merged: &merged)
-        // Show merged changes whether or not the write then went through.
-        if merged, let snapshot = try? await session.snapshot(), gen == generation {
-            self.snapshot = snapshot
-        }
-        return succeeded
-    }
-
-    private func attemptSave(_ session: DatabaseSession, generation gen: Int, merged: inout Bool) async -> Bool {
         guard var ifMatch = baseVersion else {
             saveStatus = .failed(String(localized: "The database has no stored version to save over."))
             return false
@@ -369,8 +359,12 @@ final class DatabaseDocument {
                     guard gen == generation else { return false }
                     changeCount += 1
                     ifMatch = current.version
-                    merged = true
                     lastMergeNote = String(localized: "Merged changes from another app.")
+                    // Show the merged state now, not after the next write
+                    // (seconds of KDF): whether or not that write goes
+                    // through, and so that views reading the engine by
+                    // position (the history) read again right away.
+                    if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
                 }
             }
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey:
