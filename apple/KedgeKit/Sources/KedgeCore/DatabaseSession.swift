@@ -107,14 +107,17 @@ public actor DatabaseSession {
     /// its history versions (an index into `history(of:)`). Use it for
     /// revealing, copying and filling.
     public func field(_ name: String, of entry: ItemID, version: Int? = nil) throws -> SecureBytes {
-        let version = Int32(clamping: version ?? -1)
-        return try callReturningSecret { out, err in kedge_db_get_field(handle, entry, version, name, out, err) }
+        try callReturningSecret { out, err in kedge_db_get_field(handle, entry, Self.cVersion(version), name, out, err) }
     }
 
     /// Contents of an attachment of the entry or of one of its history versions.
     public func attachment(_ name: String, of entry: ItemID, version: Int? = nil) throws -> SecureBytes {
-        let version = Int32(clamping: version ?? -1)
-        return try callReturningSecret { out, err in kedge_db_get_attachment(handle, entry, version, name, out, err) }
+        try callReturningSecret { out, err in kedge_db_get_attachment(handle, entry, Self.cVersion(version), name, out, err) }
+    }
+
+    /// -1 is the ABI's "the entry itself"; a negative version is not found.
+    private static func cVersion(_ version: Int?) -> Int32 {
+        version.map { $0 < 0 ? -2 : Int32(clamping: $0) } ?? -1
     }
 
     /// The entry's history versions, oldest first, without protected values.

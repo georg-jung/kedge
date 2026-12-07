@@ -35,17 +35,14 @@ public class AttachmentTests
         await Assert.That(s.Apply(Edit(uuid)).Changed).IsTrue();
 
         PwDatabase keepass = Load(file, Key());
-        PwEntry pe = keepass.RootGroup.FindEntry(new PwUuid(KeePassLib.Utility.MemUtil.HexStringToByteArray(uuid)), true);
+        PwEntry pe = FindEntry(keepass, uuid);
         pe.CreateBackup(null);
         pe.Binaries.Set("new.bin", new ProtectedBinary(false, NewBytes));
         pe.Binaries.Set("note.txt", new ProtectedBinary(false, NoteBytes));
         pe.Binaries.Remove("secret.bin");
         pe.Touch(true, false);
         pe.MaintainBackups(keepass);
-        // Touch reads the clock; take Kedge's times so the rest can be compared.
-        PwEntry kedge = s.Database.RootGroup.FindEntry(pe.Uuid, true);
-        pe.LastModificationTime = kedge.LastModificationTime;
-        pe.LastAccessTime = kedge.LastAccessTime;
+        TakeTouchTimes(pe, s);
         await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
     }
 

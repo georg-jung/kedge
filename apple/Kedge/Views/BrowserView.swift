@@ -84,7 +84,7 @@ struct BrowserView: View {
             if let id = entrySelection, let entry = index.entries[id] {
                 EntryDetailView(document: document, entry: entry, index: index,
                                 onEdit: { present(.editor(.edit(entry))) },
-                                onShowHistory: { present(.history(entry)) })
+                                onShowHistory: { present(.history(entry.uuid)) })
             } else {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
             }
@@ -109,8 +109,8 @@ struct BrowserView: View {
                 }
             case .groupName(let prompt):
                 GroupNameSheet(prompt: prompt) { name in commit(prompt, name: name) }
-            case .history(let entry):
-                HistorySheet(document: document, entry: entry, index: index)
+            case .history(let id):
+                HistorySheet(document: document, entryID: id, index: index)
             }
         }
         // Rows are derived only when their inputs change, not on every
@@ -240,14 +240,14 @@ private struct BrowserActions {
 private enum BrowserSheet: Identifiable {
     case editor(EditorRequest)
     case groupName(GroupPrompt)
-    case history(EntryRecord)
+    case history(ItemID)
 
     var id: String {
         switch self {
         case .editor(let request): "editor-\(request.id)"
         case .groupName(.new(let parent)): "new-group-\(parent)"
         case .groupName(.rename(let id, _)): "rename-\(id)"
-        case .history(let entry): "history-\(entry.uuid)"
+        case .history(let id): "history-\(id)"
         }
     }
 }

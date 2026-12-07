@@ -7,13 +7,14 @@ import SwiftUI
 /// as in KeePass.
 struct HistorySheet: View {
     let document: DatabaseDocument
-    let entry: EntryRecord
+    let entryID: ItemID
     let index: SnapshotIndex
 
     /// Oldest first, as the engine indexes them. Read again after every
     /// change: a save that merged another version can change the list.
     @State private var versions: [EntryRecord] = []
     @State private var selection: Int?
+    @State private var restoring = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,7 +44,8 @@ struct HistorySheet: View {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Restore", action: restore)
-                    .disabled(selection == nil || index.isRecycled(entry))
+                    // Also when a merge moved it to the recycle bin or removed it meanwhile.
+                    .disabled(selection == nil || index.entries[entryID].map(index.isRecycled) ?? true)
                     .help("Make this version the current one; the current one is kept in the history.")
                     .accessibilityIdentifier("history.restore")
             }
@@ -51,12 +53,13 @@ struct HistorySheet: View {
         }
         .frame(minWidth: 600, minHeight: 420)
         .task(id: document.snapshotVersion) {
-            let read = await document.history(of: entry.uuid)
+            let read = await document.history(of: entryID)
             guard !Task.isCancelled else { return }
             versions = read
             selection = versions.indices.last
         }
-        // The window's alert is under this sheet.
+        .onAppear { document.errorsShownInSheet = true }
+        .onDisappear { document.errorsShownInSheet = false }
         .alert("Kedge", isPresented: Binding(get: { document.error != nil }, set: { if !$0 { document.error = nil } })) {
             Button("OK") { document.error = nil }
         } message: {
@@ -65,8 +68,9 @@ struct HistorySheet: View {
     }
 
     private func restore() {
-        guard let selection else { return }
+        guard let selection, !restoring else { return }
+        restoring = true
         dismiss()
-        Task { await document.apply(.restoreEntry(entry.uuid, version: selection)) }
+        Task { await document.apply(.restoreEntry(entryID, version: selection)) }
     }
 }

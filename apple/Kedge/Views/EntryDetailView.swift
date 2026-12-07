@@ -76,10 +76,17 @@ struct EntryDetailView: View {
             if !entry.attachments.isEmpty || editable {
                 Section("Attachments") {
                     ForEach(entry.attachments) { attachment in
-                        AttachmentRow(attachment: attachment) {
-                            await showPreview(attachment)
-                        } save: {
-                            await save(attachment)
+                        LabeledContent(attachment.name) {
+                            HStack {
+                                Text(attachment.size.formatted(.byteCount(style: .file)))
+                                    .foregroundStyle(.secondary)
+                                Button { Task { await showPreview(attachment) } } label: { Image(systemName: "eye") }
+                                    .buttonStyle(.borderless)
+                                    .help("Quick Look")
+                                Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
+                                    .buttonStyle(.borderless)
+                                    .help("Save As…")
+                            }
                         }
                         .contextMenu {
                             if editable { Button("Remove") { remove(attachment) } }
@@ -98,7 +105,7 @@ struct EntryDetailView: View {
                 }
                 LabeledContent("Modified", value: entry.times.modified.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Created", value: entry.times.created.formatted(date: .abbreviated, time: .shortened))
-                if entry.historyCount > 0 {
+                if version == nil, entry.historyCount > 0 {
                     LabeledContent("History") {
                         Button(String(localized: "\(entry.historyCount) versions…"), action: onShowHistory)
                             .buttonStyle(.link)
@@ -185,27 +192,6 @@ struct EntryDetailView: View {
             }
         } else {
             Pasteboard.copy(field.value ?? "", secret: false)
-        }
-    }
-}
-
-private struct AttachmentRow: View {
-    let attachment: AttachmentRecord
-    let preview: () async -> Void
-    let save: () async -> Void
-
-    var body: some View {
-        LabeledContent(attachment.name) {
-            HStack {
-                Text(attachment.size.formatted(.byteCount(style: .file)))
-                    .foregroundStyle(.secondary)
-                Button { Task { await preview() } } label: { Image(systemName: "eye") }
-                    .buttonStyle(.borderless)
-                    .help("Quick Look")
-                Button { Task { await save() } } label: { Image(systemName: "square.and.arrow.down") }
-                    .buttonStyle(.borderless)
-                    .help("Save As…")
-            }
         }
     }
 }

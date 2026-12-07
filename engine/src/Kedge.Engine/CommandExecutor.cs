@@ -82,7 +82,7 @@ internal static class CommandExecutor
     {
         PwEntry pe = Session.FindEntry(pd, c.Uuid);
         if (c.Version < 0 || c.Version >= pe.History.UCount)
-            throw new EngineException(EngineStatus.Command, $"Version {c.Version} not found.");
+            throw new EngineException(EngineStatus.NotFound, $"Version {c.Version} not found.");
 
         // As KeePass's Restore in the entry dialog: the current state goes
         // into the history, the version's data comes back, and the entry is

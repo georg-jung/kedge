@@ -56,13 +56,10 @@ public class HistoryTests
         await Assert.That(Field(s, uuid, "Password", 1)).IsEqualTo("newer-password");
 
         PwDatabase keepass = Load(file, Key());
-        PwEntry pe = keepass.RootGroup.FindEntry(new PwUuid(KeePassLib.Utility.MemUtil.HexStringToByteArray(uuid)), true);
+        PwEntry pe = FindEntry(keepass, uuid);
         pe.RestoreFromBackup(0, keepass);
         pe.Touch(true, false);
-        // Touch reads the clock; take Kedge's times so the rest can be compared.
-        PwEntry kedge = s.Database.RootGroup.FindEntry(pe.Uuid, true);
-        pe.LastModificationTime = kedge.LastModificationTime;
-        pe.LastAccessTime = kedge.LastAccessTime;
+        TakeTouchTimes(pe, s);
         await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
     }
 
@@ -75,7 +72,7 @@ public class HistoryTests
         foreach (int version in new[] { 1, -1 })
         {
             var ex = Assert.Throws<EngineException>(() => s.Apply(new RestoreEntryCommand { Uuid = uuid, Version = version }));
-            await Assert.That(ex.Status).IsEqualTo(EngineStatus.Command);
+            await Assert.That(ex.Status).IsEqualTo(EngineStatus.NotFound);
         }
         await Assert.That(Xml(s.Database)).IsEqualTo(before);
         await Assert.That(s.Snapshot().Database.Modified).IsFalse();

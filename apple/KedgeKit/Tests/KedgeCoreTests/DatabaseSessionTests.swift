@@ -129,6 +129,8 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(history.map(\.title) == ["Old"])
         #expect(history[0].field(StandardField.password)?.value == nil)
         #expect(try await db.field(StandardField.password, of: entry, version: 0).utf8String() == "one")
+        // -1 is the ABI's "the entry itself"; here it is a version that doesn't exist.
+        await #expect(throws: EngineError.self) { _ = try await db.field(StandardField.password, of: entry, version: -1) }
 
         try await db.apply(.restoreEntry(entry, version: 0))
         #expect(try await db.history(of: entry).map(\.title) == ["Old", "New"])

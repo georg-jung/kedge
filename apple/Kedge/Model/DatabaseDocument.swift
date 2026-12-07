@@ -53,6 +53,9 @@ final class DatabaseDocument {
     let dragID = UUID()
     /// The last error from an edit or reveal, for an alert; cleared by the UI.
     var error: String?
+    /// Set while a sheet that shows `error` itself is up (the history): the
+    /// window's alert would be under it. One alert at a time.
+    var errorsShownInSheet = false
     /// Status line after a save that had to merge.
     private(set) var lastMergeNote: String?
 
@@ -227,12 +230,15 @@ final class DatabaseDocument {
         await read { try await $0.history(of: entry) } ?? []
     }
 
-    /// A failure goes to the alert, unless the document was locked meanwhile.
+    /// Nothing, not even a failure, if the document was locked meanwhile:
+    /// a secret read before the lock must not be shown or copied after it.
     private func read<T: Sendable>(_ body: (DatabaseSession) async throws -> T) async -> T? {
         guard let session else { return nil }
         let gen = generation
-        do { return try await body(session) }
-        catch {
+        do {
+            let value = try await body(session)
+            return gen == generation ? value : nil
+        } catch {
             if gen == generation { self.error = error.localizedDescription }
             return nil
         }
