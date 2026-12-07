@@ -28,6 +28,10 @@ internal static class CommandExecutor
             UpdateEntryCommand c => UpdateEntry(pd, c),
             DeleteEntryCommand c => DeleteEntry(pd, c),
             DeleteGroupCommand c => DeleteGroup(pd, c),
+            MoveEntryCommand c => MoveEntry(pd, c),
+            AddGroupCommand c => AddGroup(pd, c),
+            RenameGroupCommand c => RenameGroup(pd, c),
+            MoveGroupCommand c => MoveGroup(pd, c),
             _ => throw new EngineException(EngineStatus.Command, "Unknown command."),
         };
         if (result.Changed) pd.Modified = true;
@@ -129,7 +133,69 @@ internal static class CommandExecutor
         return new CommandResultDto { Changed = true };
     }
 
+    /// <summary>
+    /// As KeePass's drag and drop: the entry keeps its times except
+    /// LocationChanged, which synchronization uses to carry the move. Moving
+    /// out of the recycle bin restores the entry.
+    /// </summary>
+    private static CommandResultDto MoveEntry(PwDatabase pd, MoveEntryCommand c)
+    {
+        PwEntry pe = Session.FindEntry(pd, c.Uuid);
+        PwGroup pgTarget = Session.FindGroup(pd, c.Group);
+        PwGroup pgParent = pe.ParentGroup
+            ?? throw new EngineException(EngineStatus.Command, "Entry has no parent group.");
+        if (pgParent == pgTarget) return new CommandResultDto { Changed = false };
+
+        pgParent.Entries.Remove(pe);
+        pgTarget.AddEntry(pe, true, true);
+        return new CommandResultDto { Changed = true };
+    }
+
     // ------------------------------------------------------------ groups
+
+    /// <summary>As KeePass's "Add Group": a folder icon, a new UUID, now as every time.</summary>
+    private static CommandResultDto AddGroup(PwDatabase pd, AddGroupCommand c)
+    {
+        PwGroup pgParent = Session.FindGroup(pd, c.Parent);
+        var pg = new PwGroup(true, true, c.Name, PwIcon.Folder);
+        CheckDepth(pgParent, pg);
+        pgParent.AddGroup(pg, true, true);
+        return new CommandResultDto { Created = pg.Uuid.ToHexString(), Changed = true };
+    }
+
+    /// <summary>
+    /// As KeePass's group dialog: groups keep no history, so a rename only
+    /// touches the group. Renaming to the same name changes nothing.
+    /// </summary>
+    private static CommandResultDto RenameGroup(PwDatabase pd, RenameGroupCommand c)
+    {
+        PwGroup pg = Session.FindGroup(pd, c.Uuid);
+        if (pg.Name == c.Name) return new CommandResultDto { Changed = false };
+        pg.Name = c.Name;
+        pg.Touch(true, false);
+        return new CommandResultDto { Changed = true };
+    }
+
+    /// <summary>
+    /// As KeePass's drag and drop: the group moves with everything in it and
+    /// only its LocationChanged is updated. A group can't move into itself or
+    /// below itself, and the root group can't move.
+    /// </summary>
+    private static CommandResultDto MoveGroup(PwDatabase pd, MoveGroupCommand c)
+    {
+        PwGroup pg = Session.FindGroup(pd, c.Uuid);
+        PwGroup pgTarget = Session.FindGroup(pd, c.Parent);
+        PwGroup pgParent = pg.ParentGroup
+            ?? throw new EngineException(EngineStatus.Command, "The root group cannot be moved.");
+        if (pgTarget == pg || pgTarget.IsContainedIn(pg))
+            throw new EngineException(EngineStatus.Command, "A group cannot be moved into itself or one of its subgroups.");
+        if (pgParent == pgTarget) return new CommandResultDto { Changed = false };
+        CheckDepth(pgTarget, pg);
+
+        pgParent.Groups.Remove(pg);
+        pgTarget.AddGroup(pg, true, true);
+        return new CommandResultDto { Changed = true };
+    }
 
     private static CommandResultDto DeleteGroup(PwDatabase pd, DeleteGroupCommand c)
     {
@@ -141,6 +207,8 @@ internal static class CommandExecutor
         bool permanent = !pd.RecycleBinEnabled
                          || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
                                                       || pgRecycleBin.IsContainedIn(pg)));
+        // A new recycle bin is at the top level, where the group fits.
+        if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
 
         pgParent.Groups.Remove(pg);
         if (permanent)
@@ -163,6 +231,16 @@ internal static class CommandExecutor
     }
 
     // ------------------------------------------------------------ helpers
+
+    /// <summary>
+    /// KeePassLib's nesting limit, checked before the first mutation: its
+    /// AddGroup checks only after we have detached the group from its parent.
+    /// </summary>
+    private static void CheckDepth(PwGroup pgTarget, PwGroup pg)
+    {
+        if (!pgTarget.CanAddGroup(pg))
+            throw new EngineException(EngineStatus.Command, "Groups can't be nested that deeply.");
+    }
 
     private static PwGroup EnsureRecycleBin(PwDatabase pd, PwGroup? pgRecycleBin)
     {

@@ -61,6 +61,11 @@ targets:
         NSHumanReadableCopyright: "GPL-2.0-or-later. Includes KeePassLib © Dominik Reichl."
         KedgeTeamID: "$(DEVELOPMENT_TEAM)"
         KedgeAppGroupSuffix: "$(KEDGE_BUNDLE_ID_PREFIX)"
+        # What a drag in the browser carries (BrowserLogic.DraggedItem).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER).item"
+            UTTypeDescription: Kedge item
+            UTTypeConformsTo: [public.data]
     entitlements:
       path: Config/Kedge.entitlements
       properties:

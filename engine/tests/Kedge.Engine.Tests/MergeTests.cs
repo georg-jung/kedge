@@ -71,6 +71,54 @@ public class MergeTests
         await Assert.That(s.Database.Modified).IsTrue();
     }
 
+    /// <summary>
+    /// Kedge moves, renames and adds groups and moves an entry; "Windows" then
+    /// edits the moved entry. The merge must equal KeePassLib's Synchronize,
+    /// and Kedge's moves survive: LocationChanged decides where an item lives,
+    /// independent of who edited its content last.
+    /// </summary>
+    [Test]
+    public async Task MovesAndGroupChangesMergeLikeKeePassLib()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        PwDatabase baseDb = Load(baseBytes, Key());
+        string example = Uuid(baseDb, "Example");
+        string email = baseDb.RootGroup.Groups.First(g => g.Name == "eMail").Uuid.ToHexString();
+        string nested = baseDb.RootGroup.GetGroups(true).First(g => g.Name == "Nested").Uuid.ToHexString();
+        string root = baseDb.RootGroup.Uuid.ToHexString();
+        Thread.Sleep(1100);
+
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        kedge.Apply(new MoveEntryCommand { Uuid = example, Group = email });
+        kedge.Apply(new MoveGroupCommand { Uuid = nested, Parent = root });
+        kedge.Apply(new RenameGroupCommand { Uuid = email, Name = "Mail Accounts" });
+        string added = kedge.Apply(new AddGroupCommand { Parent = nested, Name = "Added in Kedge" }).Created!;
+        byte[] kedgeBytes = kedge.Save();
+
+        Thread.Sleep(1100);
+
+        PwDatabase windows = Load(baseBytes, Key());
+        PwEntry pe = windows.RootGroup.GetEntries(true).First(e => e.Uuid.ToHexString() == example);
+        pe.CreateBackup(windows);
+        pe.Strings.Set(PwDefs.UrlField, new ProtectedString(false, "https://windows.example.com"));
+        pe.Touch(true, false);
+        byte[] windowsBytes = Save(windows);
+
+        kedge.Merge(windowsBytes);
+
+        PwDatabase oracle = Load(kedgeBytes, Key());
+        oracle.MergeIn(Load(windowsBytes, Key()), PwMergeMethod.Synchronize);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(Xml(oracle));
+
+        SnapshotDto s = kedge.Snapshot();
+        EntryDto ex = s.Entries.Single(e => e.Uuid == example);
+        await Assert.That(ex.Group).IsEqualTo(email);
+        await Assert.That(ex.Fields.Single(f => f.Key == "URL").Value).IsEqualTo("https://windows.example.com");
+        await Assert.That(s.Groups.Single(g => g.Uuid == nested).Parent).IsEqualTo(root);
+        await Assert.That(s.Groups.Single(g => g.Uuid == email).Name).IsEqualTo("Mail Accounts");
+        await Assert.That(s.Groups.Single(g => g.Uuid == added).Parent).IsEqualTo(nested);
+    }
+
     [Test]
     public async Task MergeWithDifferentKeyFailsAndChangesNothing()
     {

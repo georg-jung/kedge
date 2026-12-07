@@ -47,6 +47,10 @@ final class DatabaseDocument {
     private(set) var saveStatus: SaveStatus = .idle
     /// Bumped by the New Entry command; the browser opens the editor.
     var newEntryRequests = 0
+    /// Bumped by the New Group command; the browser asks for a name.
+    var newGroupRequests = 0
+    /// Identifies this window's database in drags (BrowserLogic.DraggedItem).
+    let dragID = UUID()
     /// The last error from an edit or reveal, for an alert; cleared by the UI.
     var error: String?
     /// Status line after a save that had to merge.

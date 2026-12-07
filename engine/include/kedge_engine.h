@@ -100,10 +100,13 @@ int32_t kedge_db_get_field(kedge_db db, const char *entry_uuid, const char *fiel
 /*
  * Applies ONE mutation. Request: a single command object with an "op"
  * discriminator: {"op":"addEntry","group":uuid,"changes":{...}},
- * {"op":"updateEntry","uuid":...,"changes":{...}}, {"op":"deleteEntry","uuid":...}
- * or {"op":"deleteGroup","uuid":...}. Response: {"created":"<uuid>" (addEntry
- * only), "changed":bool}; changed is false for a no-op (an edit that changes
- * nothing), which then also doesn't mark the database modified. A failed
+ * {"op":"updateEntry","uuid":...,"changes":{...}}, {"op":"deleteEntry","uuid":...},
+ * {"op":"moveEntry","uuid":...,"group":...}, {"op":"addGroup","parent":...,"name":...},
+ * {"op":"renameGroup","uuid":...,"name":...}, {"op":"moveGroup","uuid":...,"parent":...}
+ * or {"op":"deleteGroup","uuid":...}. Response: {"created":"<uuid>" (addEntry and
+ * addGroup only), "changed":bool}; changed is false for a no-op (an edit that
+ * changes nothing, a move to where the item is), which then also doesn't mark
+ * the database modified. A failed
  * command changes nothing: the engine
  * validates everything before its first mutation. Deletion follows KeePass's
  * recycle bin rules. Field values in "changes" are plain strings:
