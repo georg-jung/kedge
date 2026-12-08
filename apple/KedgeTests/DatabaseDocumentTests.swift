@@ -392,22 +392,16 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
     }
 
     /// Lock All (and sleep, screen lock): locks what loses nothing at once,
-    /// before any save; locks the rest once saved; leaves only changes that
-    /// can't be saved unlocked.
+    /// before any save; one being saved once its save is done; leaves changes
+    /// that couldn't be saved unlocked.
     @Test func lockAllLocksAtOnceAndTheRestOnceSaved() async throws {
         let clean = try await unlocked(MemorySource(try await newDatabase()))
 
-        let retrySource = MemorySource(try await newDatabase())
-        let retried = try await unlocked(retrySource)
-        retrySource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
-        await add("One", to: retried)
-        #expect(retried.mustNotClose)
-
-        let goneSource = MemorySource(try await newDatabase())
-        let gone = try await unlocked(goneSource)
-        let goneFile = goneSource.data
-        goneSource.data = nil
-        await add("Gone", to: gone)
+        let failedSource = MemorySource(try await newDatabase())
+        let failed = try await unlocked(failedSource)
+        failedSource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("One", to: failed)
+        #expect(failed.needsAttention)
 
         let heldSource = MemorySource(try await newDatabase())
         let held = try await unlocked(heldSource)
@@ -417,24 +411,36 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
 
         let locked = DatabaseDocument(source: MemorySource(try await newDatabase()), name: "Locked")
 
-        DatabaseDocument.lockAll([clean, retried, gone, held, locked])
+        DatabaseDocument.lockAll([clean, failed, held, locked])
         #expect(clean.phase == .locked && !clean.hasSession) // not waiting for held's write
-        #expect(held.phase == .unlocked)
+        #expect(held.phase == .unlocked && failed.phase == .unlocked)
         await heldSource.gate.open()
         _ = await edit.value
-        await retried.save() // waits for the save lockAll started
-        await gone.save()
-
-        #expect(retried.phase == .locked && held.phase == .locked && locked.phase == .locked)
-        #expect(try await storedTitles(retrySource.data) == ["One"])
+        #expect(held.phase == .locked && locked.phase == .locked)
         #expect(try await storedTitles(heldSource.data) == ["Held"])
-        #expect(gone.phase == .unlocked && gone.hasUnsavedChanges)
 
-        // The lock request ended with the failed save: a successful retry
-        // much later doesn't lock out of the blue.
-        goneSource.data = goneFile
-        await gone.retrySave()
-        #expect(!gone.hasUnsavedChanges && gone.phase == .unlocked)
+        // Not locked later either: a successful retry much later doesn't
+        // lock out of the blue.
+        await failed.retrySave()
+        #expect(!failed.hasUnsavedChanges && failed.phase == .unlocked)
+        #expect(try await storedTitles(failedSource.data) == ["One"])
+    }
+
+    /// A save that fails after Lock All drops the lock: the database stays
+    /// unlocked with its changes, also after a later successful retry.
+    @Test func lockAllAfterAFailedSaveStaysUnlocked() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        await source.gate.close()
+        source.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        let edit = Task { await add("One", to: document) }
+        await source.gate.waitForHeldWrite()
+        DatabaseDocument.lockAll([document])
+        await source.gate.open()
+        _ = await edit.value
+        #expect(document.phase == .unlocked && document.needsAttention)
+        await document.retrySave()
+        #expect(document.phase == .unlocked && !document.hasUnsavedChanges)
     }
 
     /// An unlock still running is stopped: it must not finish after the lock.

@@ -116,17 +116,14 @@ final class DatabaseDocument {
     /// Lock (⌘L) and automatic locking (sleep, screen lock). Each document
     /// locks as soon as that loses nothing: what's saved right away (an
     /// unlock still running too; the Mac may be asleep before any save
-    /// finishes), the rest once its save is done, and one with an open entry
-    /// editor when the editor closes. A document whose changes can't be saved
-    /// stays unlocked rather than lose them.
+    /// finishes), one being saved when its save is done, and one with an open
+    /// entry editor when the editor closes. A document whose changes couldn't
+    /// be saved stays unlocked rather than lose them.
     static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) {
         Pasteboard.clearSecret()
-        for document in documents where document.phase != .locked {
+        for document in documents where document.phase != .locked && !document.needsAttention {
             document.lockRequested = true
             document.lockIfRequested()
-            if document.phase == .unlocked, document.hasUnsavedChanges {
-                Task { await document.save() } // locks when done
-            }
         }
     }
 
@@ -235,6 +232,7 @@ final class DatabaseDocument {
         saveTask = nil
         editsInFlight = 0
         lockRequested = false
+        error = nil // shown on the lock screen otherwise, as if unlocking had failed
         lastMergeNote = nil
         changeCount = 0
         savedCount = 0
@@ -288,6 +286,8 @@ final class DatabaseDocument {
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
         guard let session else { return nil }
         let gen = generation
+        // A lock waiting for this edit: it may change nothing, fail, or be saved.
+        defer { lockIfRequested() }
         // In flight until the change is counted; from then on
         // hasUnsavedChanges covers it. Not until our own save returns:
         // another waiter on that save (the quit guard) would see a saved
@@ -300,14 +300,13 @@ final class DatabaseDocument {
             if gen == generation {
                 editsInFlight -= 1
                 self.error = error.localizedDescription
-                lockIfRequested()
             }
             return nil
         }
         guard gen == generation else { return nil }
         if result.changed { changeCount += 1 }
         editsInFlight -= 1
-        guard result.changed else { lockIfRequested(); return result }
+        guard result.changed else { return result }
         lastMergeNote = nil
         // Save even if refreshing the view fails: the change is in the engine.
         if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
