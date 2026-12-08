@@ -128,7 +128,8 @@ int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
  * {"fields":{"Password":{"value":"...","protected":bool?}}}. Attachments are
  * base64: {"attachments":{"name":"<base64>"},"removeAttachments":["name"]};
  * one with an existing name replaces it. Tags are normalized like KeePass
- * (trimmed, de-duplicated, sorted).
+ * (trimmed, de-duplicated, sorted). Expiry: {"expires":bool,"expiry":"<ISO 8601 UTC, whole seconds>"};
+ * the time is kept while "expires" is false, as in KeePass.
  * Schemas: KedgeCore DatabaseCommand/CommandResult.
  */
 int32_t kedge_db_apply(kedge_db db, const uint8_t *command_json, int64_t length,

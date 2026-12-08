@@ -509,6 +509,7 @@ private struct EntryTable: View {
         TableColumn("Title", value: \.title, comparator: .localizedStandard) { row in
             Label {
                 Text(row.title.nonEmpty ?? String(localized: "Untitled"))
+                    .strikethrough(row.times.isExpired(at: .now))
             } icon: {
                 if let image = row.image {
                     Image(nsImage: image).resizable().frame(width: 16, height: 16)

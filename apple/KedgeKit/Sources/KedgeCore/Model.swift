@@ -146,14 +146,20 @@ public struct EntryChanges: Codable, Sendable, Equatable {
     /// Attachments to add; one with an existing name replaces it.
     public var attachments: [String: Data]?
     public var removeAttachments: [String]?
+    public var expires: Bool?
+    /// Whole seconds, as KDBX stores it. Kept while `expires` is off, as in KeePass.
+    public var expiry: Date?
 
     public init(fields: [String: FieldValue]? = nil, removeFields: [String]? = nil, tags: [String]? = nil,
-                attachments: [String: Data]? = nil, removeAttachments: [String]? = nil) {
+                attachments: [String: Data]? = nil, removeAttachments: [String]? = nil,
+                expires: Bool? = nil, expiry: Date? = nil) {
         self.fields = fields
         self.removeFields = removeFields
         self.tags = tags
         self.attachments = attachments
         self.removeAttachments = removeAttachments
+        self.expires = expires
+        self.expiry = expiry
     }
 
     public var isEmpty: Bool { self == EntryChanges() }
