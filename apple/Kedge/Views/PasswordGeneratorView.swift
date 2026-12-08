@@ -2,9 +2,8 @@
 import KedgeCore
 import SwiftUI
 
-/// The password generator: in the entry editor (Use, in a bar below the
-/// form, as in sheets) and in its own window (a Copy button next to the
-/// password). The options are kept in the app's settings, not in a database.
+/// The password generator: in the entry editor (Use) and in its own window
+/// (Copy). The options are kept in the app's settings, not in a database.
 struct PasswordGeneratorView: View {
     /// Fills the editor's password; nil in the window, which copies instead.
     var onUse: ((String) -> Void)?
@@ -29,7 +28,7 @@ struct PasswordGeneratorView: View {
         }
         .frame(width: 420)
         .onAppear {
-            // A garbled length is ignored, so the messages above cover the rest.
+            // A garbled length is ignored, so the form's messages cover the rest.
             if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
                PasswordGenerator.lengths.contains(saved.length), saved != generator {
                 generator = saved // generates in onChange
@@ -62,6 +61,7 @@ struct PasswordGeneratorView: View {
                             Image(systemName: "doc.on.doc")
                         }
                         .buttonStyle(.borderless)
+                        .keyboardShortcut(.defaultAction) // Return, as before
                         .disabled(password == nil)
                         .help("Copy")
                         .accessibilityIdentifier("generator.copy")
