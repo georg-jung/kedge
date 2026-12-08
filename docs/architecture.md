@@ -160,7 +160,7 @@ Guards around it:
 
 - **KedgeKit** is a SwiftPM package with no AppKit dependency, so it builds and tests on Linux too.
   - `KedgeEngineC`: the C module (header and module map).
-  - `KedgeCore`: `Engine`/`DatabaseSession` (an actor around a handle), the `Codable` snapshot model, `DatabaseCommand`, `SecureBytes`, and errors.
+  - `KedgeCore`: `Engine`/`DatabaseSession` (an actor around a handle), the `Codable` snapshot model, `DatabaseCommand`, `SecureBytes`, errors, and the `PasswordGenerator`.
 - **Kedge.app** is SwiftUI (`NavigationSplitView`: groups, entries, detail) with AppKit where it's needed: `NSOpenPanel`, pasteboard, and `NSFilePresenter` (M3). Each open database gets its own window, and native window tabs replace KeePass's tab strip. A recent-databases list is kept with **security-scoped bookmarks**, because the sandbox requires it.
 - **Autosave vs. explicit save.** macOS convention is autosave, while KeePass users expect ⌘S. The plan is for ⌘S to always work, and for autosave after each committed edit to be the default. That fits macOS, and our merge-on-write keeps it safe.
 - **Sandbox and app group from day one.** The app group is `$(TeamID).app.kedge` (open: final identifiers).

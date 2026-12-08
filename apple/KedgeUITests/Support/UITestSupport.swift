@@ -104,8 +104,10 @@ extension XCUIApplication {
     static func kedge() -> XCUIApplication {
         let app = XCUIApplication()
         // Don't restore windows from earlier runs; keep the recents list
-        // of the developer's own Kedge untouched.
-        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-KedgeUITesting", "YES"]
+        // of the developer's own Kedge untouched, and ignore their generator
+        // settings.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-KedgeUITesting", "YES",
+                                "-passwordGenerator", ""]
         return app
     }
 

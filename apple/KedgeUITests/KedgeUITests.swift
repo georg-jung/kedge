@@ -90,11 +90,24 @@ final class KedgeUITests: XCTestCase {
             try await db.read().entries(titled: "Bank").first?.userName == "me"
         }
 
-        // Edit: the new entry is selected after adding.
+        // Edit, with a generated password: the new entry is selected after adding.
         app.typeKey("e", modifierFlags: .command)
+        let generate = app.element("editor.generate")
+        XCTAssertTrue(generate.waitForExistence(timeout: 10))
+        let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
+        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        generate.click()
+        let use = app.buttons.matching(identifier: "generator.use").firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        // By coordinate: the popover hangs off the editor's form in the accessibility
+        // tree, and a plain click() first tries to scroll that form, which fails.
+        use.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Use fills the password and closes the generator")
         app.fillEditor(userName: "someone")
-        await eventually("edit saved") {
-            try await db.read().entries(titled: "Bank").first?.userName == "someone"
+        await eventually("edit saved, with the generated password (20 characters by default)") {
+            let entry = try await db.read().entries(titled: "Bank").first
+            return entry?.userName == "someone" && entry?.field(StandardField.password)?.length == 20
         }
 
         // Delete: first into the recycle bin...
