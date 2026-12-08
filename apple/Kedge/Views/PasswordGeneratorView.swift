@@ -22,9 +22,9 @@ struct PasswordGeneratorView: View {
                         .font(password == nil ? .body : .body.monospaced())
                         .foregroundStyle(password == nil ? .secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("generator.password")
                     Button { regenerate() } label: { Image(systemName: "arrow.clockwise") }
                         .buttonStyle(.borderless)
+                        .disabled(password == nil)
                         .help("Generate Another")
                 }
                 if password != nil {
@@ -57,23 +57,25 @@ struct PasswordGeneratorView: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Spacer()
-                if let onUse {
-                    Button("Use Password") { if let password { onUse(password) } }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(password == nil)
-                        .accessibilityIdentifier("generator.use")
-                } else {
-                    Button("Copy") { if let password { Pasteboard.copy(password, secret: true) } }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(password == nil)
+                Button(onUse == nil ? "Copy" : "Use Password") {
+                    guard let password else { return }
+                    if let onUse { onUse(password) } else { Pasteboard.copy(password, secret: true) }
                 }
+                .keyboardShortcut(.defaultAction)
+                .disabled(password == nil)
+                .accessibilityIdentifier(onUse == nil ? "generator.copy" : "generator.use")
             }
             .padding()
         }
         .frame(width: 420)
         .onAppear {
-            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored) { generator = saved }
-            regenerate()
+            // A garbled length is ignored, so the messages above cover the rest.
+            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
+               PasswordGenerator.lengths.contains(saved.length), saved != generator {
+                generator = saved // generates in onChange
+            } else {
+                regenerate()
+            }
         }
         .onChange(of: generator) {
             stored = (try? JSONEncoder().encode(generator)) ?? Data()

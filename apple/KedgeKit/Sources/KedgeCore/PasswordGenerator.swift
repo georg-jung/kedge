@@ -3,7 +3,7 @@ import Foundation
 
 /// Random passwords from the system's cryptographic random number generator,
 /// chosen uniformly from the selected characters. Everything is ASCII, so
-/// there's nothing for Unicode normalization or URL encoding to trip over.
+/// there's nothing for Unicode normalization to trip over.
 public struct PasswordGenerator: Codable, Sendable, Equatable {
     /// On the same keys (Shift+1, Shift+4) on US, UK and German layouts.
     /// Unlike + % & = #, they mean nothing in a URL or form, so they survive
@@ -45,20 +45,28 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
             .map { easyToType ? $0.filter { !Self.hardToType.contains($0) } : $0 }
     }
 
-    /// Bits of a password drawn uniformly from all selected characters; a
-    /// little less with `oneOfEach`, which rules some of them out.
-    public var entropyBits: Double {
-        let pool = characterSets.reduce(0) { $0 + $1.count }
-        return pool == 0 ? 0 : Double(length) * log2(Double(pool))
-    }
-
-    /// nil if the length is out of range (e.g. from garbled settings), no kind
-    /// is selected, or a selected kind has no characters left.
-    public func generate() -> String? {
+    /// The character sets, or nil if they can't make a password: the length
+    /// is out of range (e.g. from garbled settings), no kind is selected, or a
+    /// selected kind has no characters left.
+    private var usableSets: [[Character]]? {
         let sets = characterSets
-        let pool = sets.flatMap { $0 }
         guard Self.lengths.contains(length), !sets.isEmpty, !sets.contains(where: \.isEmpty),
               !oneOfEach || length >= sets.count else { return nil }
+        return sets
+    }
+
+    /// Bits of a password drawn uniformly from all selected characters (a
+    /// little less with `oneOfEach`, which rules some of them out); 0 if
+    /// there's no password.
+    public var entropyBits: Double {
+        guard let sets = usableSets else { return 0 }
+        return Double(length) * log2(Double(sets.reduce(0) { $0 + $1.count }))
+    }
+
+    /// nil if the settings can't make a password, see `usableSets`.
+    public func generate() -> String? {
+        guard let sets = usableSets else { return nil }
+        let pool = sets.flatMap { $0 }
         var random = SystemRandomNumberGenerator()
         // Draw again until every kind is there: all passwords that qualify
         // stay equally likely.

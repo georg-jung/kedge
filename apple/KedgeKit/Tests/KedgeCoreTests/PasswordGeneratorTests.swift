@@ -48,6 +48,7 @@ import KedgeCore
         #expect(generator.entropyBits == 0)
         generator.digits = true // special characters selected, but none usable
         #expect(generator.generate() == nil)
+        #expect(generator.entropyBits == 0)
         generator.specialCharacters = "|" // excluded as hard to type
         #expect(generator.generate() == nil)
         generator.special = false
@@ -55,6 +56,7 @@ import KedgeCore
         #expect(generator.generate() == nil)
         generator.length = 100_000_000 // e.g. garbled settings: refused, not drawn
         #expect(generator.generate() == nil)
+        #expect(generator.entropyBits == 0)
     }
 
     @Test func passwordsDiffer() {
