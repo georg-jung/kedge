@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Lock when the Mac sleeps, the screen locks or another user takes over.
         // Delivered on the main queue: what can be locked is locked before
         // the handler returns, so before the Mac sleeps.
-        let lockAll: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { _ = DatabaseDocument.lockAll() } }
+        let lockAll: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { DatabaseDocument.lockAll() } }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             workspace.addObserver(forName: name, object: nil, queue: .main, using: lockAll)

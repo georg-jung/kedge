@@ -79,7 +79,8 @@ struct UnlockView: View {
         let kf = keyFileURL
         Task {
             await document.unlock(password: pw, keyFileURL: kf)
-            if document.phase == .unlocked { password = "" }
+            // Also when a lock stopped the unlock; kept only to correct a typo.
+            if document.error == nil { password = "" }
         }
     }
 }

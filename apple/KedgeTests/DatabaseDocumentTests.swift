@@ -392,9 +392,9 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
     }
 
     /// Lock All (and sleep, screen lock): locks what loses nothing at once,
-    /// before any save; saves the rest, then locks it; leaves only changes
-    /// that can't be saved unlocked.
-    @Test func lockAllLocksAtOnceAndSavesTheRestFirst() async throws {
+    /// before any save; locks the rest once saved; leaves only changes that
+    /// can't be saved unlocked.
+    @Test func lockAllLocksAtOnceAndTheRestOnceSaved() async throws {
         let clean = try await unlocked(MemorySource(try await newDatabase()))
 
         let retrySource = MemorySource(try await newDatabase())
@@ -405,6 +405,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
 
         let goneSource = MemorySource(try await newDatabase())
         let gone = try await unlocked(goneSource)
+        let goneFile = goneSource.data
         goneSource.data = nil
         await add("Gone", to: gone)
 
@@ -416,17 +417,24 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
 
         let locked = DatabaseDocument(source: MemorySource(try await newDatabase()), name: "Locked")
 
-        let saving = DatabaseDocument.lockAll([clean, retried, gone, held, locked])
+        DatabaseDocument.lockAll([clean, retried, gone, held, locked])
         #expect(clean.phase == .locked && !clean.hasSession) // not waiting for held's write
         #expect(held.phase == .unlocked)
         await heldSource.gate.open()
-        await saving.value
         _ = await edit.value
+        await retried.save() // waits for the save lockAll started
+        await gone.save()
 
         #expect(retried.phase == .locked && held.phase == .locked && locked.phase == .locked)
         #expect(try await storedTitles(retrySource.data) == ["One"])
         #expect(try await storedTitles(heldSource.data) == ["Held"])
         #expect(gone.phase == .unlocked && gone.hasUnsavedChanges)
+
+        // The lock request ended with the failed save: a successful retry
+        // much later doesn't lock out of the blue.
+        goneSource.data = goneFile
+        await gone.retrySave()
+        #expect(!gone.hasUnsavedChanges && gone.phase == .unlocked)
     }
 
     /// An unlock still running is stopped: it must not finish after the lock.
@@ -437,26 +445,39 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         let unlocking = Task { await document.unlock(password: password, keyFileURL: nil) }
         await source.readGate.waitForHeldWrite()
         #expect(document.phase == .unlocking)
-        await DatabaseDocument.lockAll([document]).value
+        DatabaseDocument.lockAll([document])
         await source.readGate.open()
         await unlocking.value
         #expect(document.phase == .locked && !document.hasSession)
     }
 
     /// What's typed in an open editor isn't thrown away: the lock waits until
-    /// the editor closes.
+    /// the editor closes, also when the editor opens while a save is running.
     @Test func lockAllWaitsForOpenEditors() async throws {
         let document = try await unlocked(MemorySource(try await newDatabase()))
         document.editorOpened()
-        await DatabaseDocument.lockAll([document]).value
+        DatabaseDocument.lockAll([document])
         #expect(document.phase == .unlocked)
-        await document.editorClosed()?.value
+        document.editorClosed()
         #expect(document.phase == .locked)
+
+        let source = MemorySource(try await newDatabase())
+        let saving = try await unlocked(source)
+        await source.gate.close()
+        let edit = Task { await add("One", to: saving) }
+        await source.gate.waitForHeldWrite()
+        DatabaseDocument.lockAll([saving])
+        saving.editorOpened() // while the save is still running
+        await source.gate.open()
+        _ = await edit.value
+        #expect(saving.phase == .unlocked)
+        saving.editorClosed()
+        #expect(saving.phase == .locked)
 
         // Without a lock waiting, closing the editor changes nothing.
         let other = try await unlocked(MemorySource(try await newDatabase()))
         other.editorOpened()
-        #expect(other.editorClosed() == nil)
+        other.editorClosed()
         #expect(other.phase == .unlocked)
     }
 

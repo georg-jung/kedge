@@ -113,47 +113,39 @@ final class DatabaseDocument {
         return documents.filter(\.mustNotClose)
     }
 
-    /// Lock (⌘L) and automatic locking (sleep, screen lock). What loses
-    /// nothing is locked right away, an unlock still running included; the
-    /// Mac may be asleep before any save finishes. Documents with unsaved
-    /// changes are locked once saved, and stay unlocked if that fails rather
-    /// than lose them. One with an open editor is locked when the editor
-    /// closes. The returned task finishes the saves; tests await it.
-    @discardableResult
-    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) -> Task<Void, Never> {
+    /// Lock (⌘L) and automatic locking (sleep, screen lock). Each document
+    /// locks as soon as that loses nothing: what's saved right away (an
+    /// unlock still running too; the Mac may be asleep before any save
+    /// finishes), the rest once its save is done, and one with an open entry
+    /// editor when the editor closes. A document whose changes can't be saved
+    /// stays unlocked rather than lose them.
+    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) {
         Pasteboard.clearSecret()
-        var unsaved: [DatabaseDocument] = []
-        for document in documents {
-            if document.openEditors > 0 {
-                document.lockWhenEditorsClose = true
-            } else if document.canLock || document.phase == .unlocking {
-                document.lock()
-            } else if document.mustNotClose {
-                unsaved.append(document)
-            }
-        }
-        return Task {
-            for document in unsaved {
-                await document.save()
-                if document.canLock { document.lock() }
+        for document in documents where document.phase != .locked {
+            document.lockRequested = true
+            document.lockIfRequested()
+            if document.phase == .unlocked, document.hasUnsavedChanges {
+                Task { await document.save() } // locks when done
             }
         }
     }
 
-    /// Entry editors open on this document: locking would drop what's typed
-    /// there, so a lock waits for them (KeePass does the same with dialogs).
-    private(set) var openEditors = 0
-    private var lockWhenEditorsClose = false
+    /// Lock All is waiting for this document to lose nothing by locking.
+    @ObservationIgnored private var lockRequested = false
+    /// An entry editor is open: locking would drop what's typed there, so a
+    /// lock waits for it (KeePass does the same with dialogs).
+    @ObservationIgnored private var editorOpen = false
 
-    func editorOpened() { openEditors += 1 }
+    func editorOpened() { editorOpen = true }
 
-    /// Runs a lock that waited for the editor; returns its task, for tests.
-    @discardableResult
-    func editorClosed() -> Task<Void, Never>? {
-        openEditors -= 1
-        guard openEditors == 0, lockWhenEditorsClose else { return nil }
-        lockWhenEditorsClose = false
-        return Self.lockAll([self])
+    func editorClosed() {
+        editorOpen = false
+        lockIfRequested()
+    }
+
+    private func lockIfRequested() {
+        guard lockRequested, !editorOpen, canLock || phase == .unlocking else { return }
+        lock()
     }
 
     /// The window subtitle: a save problem first, then unsaved edits, then
@@ -242,7 +234,7 @@ final class DatabaseDocument {
         session = nil
         saveTask = nil
         editsInFlight = 0
-        lockWhenEditorsClose = false
+        lockRequested = false
         lastMergeNote = nil
         changeCount = 0
         savedCount = 0
@@ -308,13 +300,14 @@ final class DatabaseDocument {
             if gen == generation {
                 editsInFlight -= 1
                 self.error = error.localizedDescription
+                lockIfRequested()
             }
             return nil
         }
         guard gen == generation else { return nil }
         if result.changed { changeCount += 1 }
         editsInFlight -= 1
-        guard result.changed else { return result }
+        guard result.changed else { lockIfRequested(); return result }
         lastMergeNote = nil
         // Save even if refreshing the view fails: the change is in the engine.
         if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
@@ -336,6 +329,9 @@ final class DatabaseDocument {
             saveTask = Task { await self.saveLoop(generation: gen) }
         }
         _ = await saveTask?.value
+        // A lock waiting for this save: if it failed, the lock is dropped, so
+        // a retry much later doesn't lock unexpectedly.
+        if needsAttention { lockRequested = false } else { lockIfRequested() }
     }
 
     /// The one running save: writes until nothing is unsaved, or a save
