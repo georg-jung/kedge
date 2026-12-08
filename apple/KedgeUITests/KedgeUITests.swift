@@ -198,8 +198,8 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(groups.filter { $0 == "Job" || $0 == "Work" }, ["Job"])
     }
 
-    /// Attachments in and out, and the history: a removed attachment comes
-    /// back by restoring the version before the removal.
+    /// Attachments in, previewed and out, and the history: a removed
+    /// attachment comes back by restoring the version before the removal.
     func testARemovedAttachmentComesBackFromTheHistory() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)
@@ -218,7 +218,7 @@ final class KedgeUITests: XCTestCase {
         app.choose(file)
         await eventually("attachment saved") { try await attachments() == ["recovery-codes.txt"] }
 
-        // Text is shown by Kedge itself, without a copy on disk.
+        // Text is shown by Kedge itself, not Quick Look.
         app.element("detail.preview").click()
         XCTAssertTrue(app.element("detail.inlinePreview").waitForExistence(timeout: 5), "preview opens in Kedge")
         app.typeKey(.escape, modifierFlags: [])

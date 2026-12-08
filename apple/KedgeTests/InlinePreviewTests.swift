@@ -5,6 +5,7 @@
 import AppKit
 @testable import Kedge
 import KedgeCore
+import PDFKit
 import Testing
 
 private func kind(_ preview: InlinePreview?) -> String {
@@ -41,11 +42,17 @@ struct InlinePreviewTests {
         #expect(kind(preview("a.txt", Data(repeating: 0x61, count: 100_001))) == "quickLook")
     }
 
-    @Test @MainActor func imagesAndPDFsIfTheyLoad() {
+    @Test @MainActor func imagesAndPDFsIfTheyLoad() throws {
         #expect(kind(preview("photo.png", png)) == "image")
         #expect(kind(preview("photo.png", Data("not an image".utf8))) == "quickLook")
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-        #expect(kind(preview("scan.pdf", view.dataWithPDF(inside: view.bounds))) == "pdf")
+        let pdf = view.dataWithPDF(inside: view.bounds)
+        #expect(kind(preview("scan.pdf", pdf)) == "pdf")
+        // Quick Look asks for the password; here it would show nothing.
+        let locked = PDFDocument(data: pdf)?.dataRepresentation(options: [
+            PDFDocumentWriteOption.userPasswordOption: "user", PDFDocumentWriteOption.ownerPasswordOption: "owner",
+        ])
+        #expect(kind(preview("scan.pdf", try #require(locked))) == "quickLook")
         #expect(kind(preview("scan.pdf", Data("not a pdf".utf8))) == "quickLook")
     }
 }

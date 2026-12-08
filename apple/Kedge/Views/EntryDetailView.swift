@@ -89,11 +89,11 @@ struct EntryDetailView: View {
                                     // Closing one popover must not close the next one.
                                     .popover(isPresented: Binding(get: { inline?.name == attachment.name },
                                                                   set: { if !$0, inline?.name == attachment.name { inline = nil } })) {
-                                        Group {
-                                            if let inline { InlinePreviewView(preview: inline.content) }
+                                        if let inline {
+                                            InlinePreviewView(preview: inline.content)
+                                                .frame(width: 560, height: 440)
+                                                .accessibilityIdentifier("detail.inlinePreview")
                                         }
-                                        .frame(width: 560, height: 440)
-                                        .accessibilityIdentifier("detail.inlinePreview")
                                     }
                                 Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
                                     .buttonStyle(.borderless)
