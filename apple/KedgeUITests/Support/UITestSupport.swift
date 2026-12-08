@@ -18,20 +18,28 @@ struct TestDatabase {
     /// keeps unlocking fast; the KDF itself is covered by the engine tests.
     @MainActor
     static func make(entries: [(title: String, userName: String)]) async throws -> TestDatabase {
-        let session = try await DatabaseSession.create(key: CompositeKey(password: password),
-                                                       options: CreateOptions(name: "UITest", kdf: .aes, aesRounds: 1000))
-        let root = try await session.snapshot().rootGroup
-        for entry in entries {
-            try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [
-                StandardField.title: FieldValue(entry.title),
-                StandardField.userName: FieldValue(entry.userName),
-                StandardField.password: FieldValue("pw-\(entry.title)", protected: true),
-            ])))
+        try await make { session, root in
+            for entry in entries {
+                try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+                    StandardField.title: FieldValue(entry.title),
+                    StandardField.userName: FieldValue(entry.userName),
+                    StandardField.password: FieldValue("pw-\(entry.title)", protected: true),
+                ])))
+            }
         }
+    }
+
+    /// A fresh database, filled by `fill` (given the session and the root group).
+    @MainActor
+    static func make(name: String = "UITest",
+                     _ fill: (DatabaseSession, ItemID) async throws -> Void) async throws -> TestDatabase {
+        let session = try await DatabaseSession.create(key: CompositeKey(password: password),
+                                                       options: CreateOptions(name: name, kdf: .aes, aesRounds: 1000))
+        try await fill(session, try await session.snapshot().rootGroup)
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("KedgeUITests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("UITest.kdbx")
+        let url = dir.appendingPathComponent("\(name).kdbx")
         try await session.save().write(to: url)
         return TestDatabase(url: url)
     }

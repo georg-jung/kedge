@@ -34,6 +34,10 @@ Where a new test goes:
 - **Decisions in the app** (what is listed, what is saved, when saving is blocked): move the logic into a plain type next to `BrowserLogic` (`apple/Kedge/Model/BrowserLogic.swift`), `EditorForm` or `DatabaseDocument`, and test it in `apple/KedgeTests`. Keep SwiftUI views thin.
 - **UI tests** are for flows a user would notice breaking. Keep them few; they're slow. New controls they need get an `accessibilityIdentifier` (`area.control`, e.g. `editor.commit`). Start a new test unlocked (`launchUnlocked`, via the Debug-only `UITestHooks`); only the unlock test goes through the Open panel and the password field. Run them with `make ui-test` (or the CI workflow), not ⌘U in Xcode: they need the unsandboxed ad-hoc build.
 
+## Screenshots
+
+To see a UI change without a Mac, take screenshots of the main screens, light and dark: run the `Screenshots` workflow (`.github/workflows/screenshots.yml`) on the branch, or label the pull request `screenshots` to take them on each push. The PNGs are in the run's `screenshots` artifact. Locally: `make screenshots` (into `build/screenshots`). A new screen goes into `ScreenshotTests` (`apple/KedgeUITests`).
+
 ## Building
 
 Requirements are in the [README](README.md). The engine dylib must be built before KedgeKit or the app: `make engine` writes `build/engine/current/`. `make xcode` generates `apple/Kedge.xcodeproj` from `apple/project.yml`; never commit the generated project.

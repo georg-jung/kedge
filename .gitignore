@@ -6,6 +6,7 @@ DerivedData/
 /apple/Kedge.xcodeproj/
 /apple/build/
 /apple/build-ui/
+/apple/build-shots/
 .swiftpm/
 .build/
 
