@@ -33,6 +33,10 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         #expect(Set(changes.fields.map { Array($0.keys) } ?? []) == Set(StandardField.all))
         #expect(changes.fields?["Title"]?.value == "New")
         #expect(changes.tags == nil)
+        #expect(changes.expires == nil && changes.expiry == nil)
+        form.expires = true
+        #expect(form.expiry > Date().addingTimeInterval(300 * 86_400))
+        #expect(form.changes.expires == true && form.changes.expiry == form.expiry)
         form.tags = "a, ,b"
         #expect(form.changes.tags == ["a", "b"])
     }
@@ -97,28 +101,16 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         #expect(form.expiry > Date().addingTimeInterval(300 * 86_400))
         form.expires = true
         #expect(form.changes == EntryChanges(expires: true, expiry: form.expiry))
-        form.expiry = storedExpiry.addingTimeInterval(86_400.75)
+        form.expiry = storedExpiry.addingTimeInterval(86_400)
         #expect(form.changes == EntryChanges(expires: true, expiry: storedExpiry.addingTimeInterval(86_400)))
 
         var expiring = loaded(expires: true)
         #expect(expiring.expiry == storedExpiry)
         #expect(expiring.changes.isEmpty)
-        expiring.expiry = storedExpiry.addingTimeInterval(0.5) // same whole second
-        #expect(expiring.changes.isEmpty)
         expiring.expiry = storedExpiry.addingTimeInterval(60)
+        #expect(expiring.changes == EntryChanges(expiry: storedExpiry.addingTimeInterval(60)))
         expiring.expires = false // switching off doesn't send the time
         #expect(expiring.changes == EntryChanges(expires: false))
-    }
-
-    @Test func newEntrySendsExpiryOnlyIfOn() {
-        var form = EditorForm.new(defaultUserName: "")
-        #expect(form.changes.expires == nil && form.changes.expiry == nil)
-        form.expires = true
-        #expect(form.expiry > Date().addingTimeInterval(300 * 86_400))
-        #expect(form.changes.expiry == form.expiry)
-        form.expiry = Date(timeIntervalSince1970: 2_000_000_000.9)
-        #expect(form.changes.expires == true)
-        #expect(form.changes.expiry == Date(timeIntervalSince1970: 2_000_000_000))
     }
 
     @Test func customFieldNamesMustBeValid() {

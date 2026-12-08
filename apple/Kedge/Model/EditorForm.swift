@@ -73,7 +73,7 @@ struct EditorForm {
         form.tags = tags.joined(separator: ", ")
         form.originalTags = tags
         form.expires = expires
-        form.expiry = expires ? expiry : defaultExpiry()
+        if expires { form.expiry = expiry }
         form.originalExpires = expires
         form.originalExpiry = expiry
         return form
@@ -118,9 +118,8 @@ struct EditorForm {
             changes.tags = newTags
         }
         if expires != originalExpires { changes.expires = expires }
-        // The time only matters while expiry is on; KDBX stores whole seconds.
-        let newExpiry = Self.wholeSeconds(expiry)
-        if expires && newExpiry != originalExpiry { changes.expiry = newExpiry }
+        // The time only matters while expiry is on.
+        if expires && expiry != originalExpiry { changes.expiry = expiry }
         return changes
     }
 
@@ -129,9 +128,5 @@ struct EditorForm {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         return calendar.date(byAdding: .year, value: 1, to: today) ?? today
-    }
-
-    private static func wholeSeconds(_ date: Date) -> Date {
-        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
     }
 }
