@@ -102,6 +102,18 @@ public static unsafe class Exports
         catch { /* never throw across the ABI */ }
     }
 
+    [UnmanagedCallersOnly(EntryPoint = "kedge_generate_password")]
+    public static int GeneratePassword(byte* profileJson, long length, KedgeBuffer* outPassword, KedgeBuffer* outError)
+        => Guard(outError, () =>
+        {
+            NonNull(outPassword);
+            if (profileJson == null || length <= 0) throw Arg("NULL argument.");
+            PasswordProfileDto? profile;
+            try { profile = JsonSerializer.Deserialize(Span(profileJson, length), EngineJson.Default.PasswordProfileDto); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw Arg("Invalid profile JSON: " + ex.Message); }
+            ReturnSecret(outPassword, PasswordGenerator.Generate(profile ?? throw Arg("NULL profile.")));
+        });
+
     [UnmanagedCallersOnly(EntryPoint = "kedge_buffer_free")]
     public static void BufferFree(KedgeBuffer* buffer) => FreeBuffer(buffer);
 

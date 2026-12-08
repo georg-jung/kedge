@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 2
+#define KEDGE_ABI_VERSION 3
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -152,6 +152,16 @@ int32_t kedge_db_merge(kedge_db db, const uint8_t *data, int64_t length,
 
 /* Releases the session and its key material. NULL is a no-op. */
 void kedge_db_close(kedge_db db);
+
+/*
+ * Generates a password with KeePassLib's character-set generator; needs no
+ * database. profile_json: {"length":20,"upper":true,"lower":true,
+ * "digits":true,"special":false,"excludeLookAlike":false}. The password is
+ * returned as UTF-8 and zeroed on free, like a field. KEDGE_E_ARGUMENT for a
+ * length outside 1-1024 or no kind of character chosen.
+ */
+int32_t kedge_generate_password(const uint8_t *profile_json, int64_t length,
+                                kedge_buffer *out_password, kedge_buffer *out_error);
 
 /* Zeroes and frees an engine-owned buffer, then sets it to {NULL, 0}.
  * NULL or an empty buffer is a no-op. */

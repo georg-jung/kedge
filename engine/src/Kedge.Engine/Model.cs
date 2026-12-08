@@ -215,6 +215,19 @@ public sealed class CreateOptionsDto
     public ulong? AesRounds { get; set; }
 }
 
+/// <summary>Options for <see cref="PasswordGenerator"/>.</summary>
+public sealed class PasswordProfileDto
+{
+    public int Length { get; set; }
+    public bool Upper { get; set; }
+    public bool Lower { get; set; }
+    public bool Digits { get; set; }
+    /// <summary>Printable ASCII punctuation, brackets, minus and underscore included.</summary>
+    public bool Special { get; set; }
+    /// <summary>Without O, 0, I, l, 1 and |.</summary>
+    public bool ExcludeLookAlike { get; set; }
+}
+
 public sealed class ErrorDto
 {
     public int Code { get; set; }
@@ -232,6 +245,7 @@ public sealed class ErrorDto
 [JsonSerializable(typeof(CommandDto))]
 [JsonSerializable(typeof(CommandResultDto))]
 [JsonSerializable(typeof(CreateOptionsDto))]
+[JsonSerializable(typeof(PasswordProfileDto))]
 [JsonSerializable(typeof(ErrorDto))]
 public sealed partial class EngineJson : JsonSerializerContext { }
 
@@ -254,5 +268,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 }
