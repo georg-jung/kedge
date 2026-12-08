@@ -84,9 +84,9 @@ struct KedgeCommands: Commands {
                 .keyboardShortcut("s")
                 .disabled(database?.canSave != true)
 
-            Button("Lock") { database?.lock() }
+            // All databases, like KeePass's Lock Workspace.
+            Button("Lock All") { DatabaseDocument.lockAll() }
                 .keyboardShortcut("l")
-                .disabled(database?.canLock != true)
         }
     }
 }
@@ -94,7 +94,19 @@ struct KedgeCommands: Commands {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Quick Look copies of attachments, left by a quit or crash during a preview.
-    func applicationDidFinishLaunching(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AttachmentFiles.removeTemporaryCopies()
+        // Lock when the Mac sleeps, the screen locks or another user takes over.
+        // Delivered on the main queue: what can be locked is locked before
+        // the handler returns, so before the Mac sleeps.
+        let lockAll: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { DatabaseDocument.lockAll() } }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main, using: lockAll)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: lockAll)
+    }
     func applicationWillTerminate(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
 
     /// Don't quit while a database has changes that couldn't be saved.

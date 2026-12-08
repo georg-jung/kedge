@@ -47,6 +47,11 @@ final class KedgeUITests: XCTestCase {
         app.unlock()
         XCTAssertTrue(app.element("entries").waitForExistence(timeout: 15))
         XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 5))
+
+        // Lock All locks it again.
+        app.typeKey("l", modifierFlags: .command)
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("entries").exists)
     }
 
     func testSearchFiltersAndCanBeCleared() async throws {
