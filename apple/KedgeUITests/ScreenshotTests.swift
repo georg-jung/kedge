@@ -55,6 +55,18 @@ final class ScreenshotTests: XCTestCase {
         app.row("GitHub").click()
         take("browser", window)
 
+        if wants("preview") {
+            let preview = app.element("detail.preview")
+            if shown(preview, "attachment preview button") {
+                preview.click()
+                if shown(app.element("detail.inlinePreview"), "attachment preview") {
+                    take("preview", window, app.popovers.firstMatch)
+                    app.typeKey(.escape, modifierFlags: [])
+                    _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
+                }
+            }
+        }
+
         if wants("history") {
             let history = app.element("detail.history")
             if shown(history, "History link") {
@@ -73,7 +85,7 @@ final class ScreenshotTests: XCTestCase {
             app.element("search.clear").click()
         }
 
-        if wants("editor") || wants("generator-popover") {
+        if wants("editor") || wants("editor-revealed") || wants("generator-popover") {
             app.row("GitHub").click()
             app.typeKey("e", modifierFlags: .command)
             let generate = app.element("editor.generate")
@@ -81,6 +93,11 @@ final class ScreenshotTests: XCTestCase {
                 let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
                 while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
                 take("editor", window)
+                if wants("editor-revealed") {
+                    // The revealed password is a text field (monospaced, label not).
+                    app.element("editor.showPassword").click()
+                    if shown(app.textFields["editor.password"], "revealed password") { take("editor-revealed", window) }
+                }
                 if wants("generator-popover") {
                     generate.click()
                     let popover = app.popovers.firstMatch
@@ -94,6 +111,15 @@ final class ScreenshotTests: XCTestCase {
                 let cancel = app.element("editor.cancel")
                 if cancel.waitForExistence(timeout: 2) { cancel.click() }
             }
+        }
+
+        // Saving paused: the file is gone when Kedge saves an edit. Changes
+        // the database, so it comes last but for the generator window.
+        if wants("save-blocked") {
+            try FileManager.default.removeItem(at: db.url)
+            app.typeKey("n", modifierFlags: .command)
+            app.fillEditor(title: "Unsaved")
+            if shown(app.element("banner.message"), "save-blocked banner", timeout: 15) { take("save-blocked", window) }
         }
 
         if wants("generator-window") {

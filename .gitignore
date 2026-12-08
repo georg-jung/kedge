@@ -17,6 +17,10 @@ obj/
 .vs/
 TestResults/
 
+# Python
+__pycache__/
+*.pyc
+
 # Engine build output consumed by Xcode / SwiftPM
 /build/
 

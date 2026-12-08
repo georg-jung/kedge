@@ -17,7 +17,7 @@ on:
         options: [both, light, dark]
         default: both
   pull_request:
-    types: [labeled, synchronize, reopened]
+    types: [opened, labeled, synchronize, reopened]
 
 concurrency:
   group: screenshots-${{ github.ref }}
