@@ -87,12 +87,19 @@ public class CommandTests
         TimesDto times = s.Snapshot().Entries.Single(e => e.Uuid == uuid).Times;
         await Assert.That(times.Expires).IsTrue();
         await Assert.That(times.Expiry).IsEqualTo(expiry);
-        // The same again changes nothing; switching it off keeps the time, as KeePass does.
+        // The same again changes nothing; the time alone is an edit.
         await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = true, Expiry = expiry } }).Changed).IsFalse();
-        s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = false } });
-        times = s.Snapshot().Entries.Single(e => e.Uuid == uuid).Times;
-        await Assert.That(times.Expires).IsFalse();
-        await Assert.That(times.Expiry).IsEqualTo(expiry);
+        DateTime later = expiry.AddDays(1);
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expiry = later } }).Changed).IsTrue();
+        await Assert.That(s.Snapshot().Entries.Single(e => e.Uuid == uuid).Times.Expiry).IsEqualTo(later);
+
+        // Switching it off is an edit too, and keeps the time, as KeePass does.
+        int history = s.Snapshot().Entries.Single(e => e.Uuid == uuid).HistoryCount;
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = false } }).Changed).IsTrue();
+        EntryDto off = s.Snapshot().Entries.Single(e => e.Uuid == uuid);
+        await Assert.That(off.Times.Expires).IsFalse();
+        await Assert.That(off.Times.Expiry).IsEqualTo(later);
+        await Assert.That(off.HistoryCount).IsEqualTo(history + 1);
     }
 
     [Test]

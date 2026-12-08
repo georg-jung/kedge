@@ -125,9 +125,10 @@ struct EditorForm {
     }
 
     /// Where the date picker starts when expiry is switched on: a year from today.
-    static func defaultExpiry(from now: Date = Date()) -> Date {
+    private static func defaultExpiry() -> Date {
         let calendar = Calendar.current
-        return calendar.date(byAdding: .year, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let today = calendar.startOfDay(for: Date())
+        return calendar.date(byAdding: .year, value: 1, to: today) ?? today
     }
 
     private static func wholeSeconds(_ date: Date) -> Date {

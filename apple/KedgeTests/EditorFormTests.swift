@@ -94,10 +94,9 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
     @Test func expiryIsSentOnlyWhenChanged() {
         var form = loaded()
         // Not expiring: the stored time isn't offered, the picker starts a year ahead.
-        #expect(form.expiry == EditorForm.defaultExpiry())
-        #expect(form.expiry > Date())
+        #expect(form.expiry > Date().addingTimeInterval(300 * 86_400))
         form.expires = true
-        #expect(form.changes == EntryChanges(expires: true, expiry: EditorForm.defaultExpiry()))
+        #expect(form.changes == EntryChanges(expires: true, expiry: form.expiry))
         form.expiry = storedExpiry.addingTimeInterval(86_400.75)
         #expect(form.changes == EntryChanges(expires: true, expiry: storedExpiry.addingTimeInterval(86_400)))
 
@@ -115,7 +114,8 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         var form = EditorForm.new(defaultUserName: "")
         #expect(form.changes.expires == nil && form.changes.expiry == nil)
         form.expires = true
-        #expect(form.changes.expiry == EditorForm.defaultExpiry())
+        #expect(form.expiry > Date().addingTimeInterval(300 * 86_400))
+        #expect(form.changes.expiry == form.expiry)
         form.expiry = Date(timeIntervalSince1970: 2_000_000_000.9)
         #expect(form.changes.expires == true)
         #expect(form.changes.expiry == Date(timeIntervalSince1970: 2_000_000_000))
