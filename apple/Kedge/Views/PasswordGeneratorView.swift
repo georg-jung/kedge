@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import KedgeCore
+import SwiftUI
+
+/// The password generator: in the entry editor (Use) and in its own window
+/// (Copy). The options are kept in the app's settings, not in a database.
+struct PasswordGeneratorView: View {
+    /// Fills the editor's password; nil in the window, which copies instead.
+    var onUse: ((String) -> Void)?
+
+    @AppStorage("passwordGenerator") private var stored = Data()
+    @State private var generator = PasswordGenerator()
+    @State private var password: String?
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text(password ?? (generator.characterSets.isEmpty
+                        ? String(localized: "Choose at least one kind of character.")
+                        : String(localized: "Enter at least one usable special character, such as ! $ # %.")))
+                        .font(password == nil ? .body : .body.monospaced())
+                        .foregroundStyle(password == nil ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { regenerate() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless)
+                        .disabled(password == nil)
+                        .help("Generate Another")
+                }
+                if password != nil {
+                    LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
+                }
+            }
+            Section {
+                LabeledContent("Length") {
+                    Stepper(value: $generator.length, in: PasswordGenerator.lengths) {
+                        Text("\(generator.length)").monospacedDigit()
+                    }
+                }
+                Toggle("Upper Case (A–Z)", isOn: $generator.upper)
+                Toggle("Lower Case (a–z)", isOn: $generator.lower)
+                Toggle("Digits (0–9)", isOn: $generator.digits)
+                Toggle("Special Characters", isOn: $generator.special)
+                if generator.special {
+                    HStack {
+                        TextField("Special Characters", text: $generator.specialCharacters).font(.body.monospaced())
+                        Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
+                            .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
+                    }
+                }
+                Toggle("Easy to Read and Type", isOn: $generator.easyToType)
+                    .help("Leaves out O 0 I l 1 | and the letters y and z, which QWERTY and QWERTZ keyboards swap")
+                Toggle("At Least One of Each", isOn: $generator.oneOfEach)
+            }
+        }
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Spacer()
+                Button(onUse == nil ? "Copy" : "Use Password") {
+                    guard let password else { return }
+                    if let onUse { onUse(password) } else { Pasteboard.copy(password, secret: true) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(password == nil)
+                .accessibilityIdentifier(onUse == nil ? "generator.copy" : "generator.use")
+            }
+            .padding()
+        }
+        .frame(width: 420)
+        .onAppear {
+            // A garbled length is ignored, so the messages above cover the rest.
+            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
+               PasswordGenerator.lengths.contains(saved.length), saved != generator {
+                generator = saved // generates in onChange
+            } else {
+                regenerate()
+            }
+        }
+        .onChange(of: generator) {
+            stored = (try? JSONEncoder().encode(generator)) ?? Data()
+            regenerate()
+        }
+    }
+
+    private func regenerate() { password = generator.generate() }
+}

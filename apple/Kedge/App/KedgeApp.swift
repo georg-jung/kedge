@@ -22,12 +22,20 @@ struct KedgeApp: App {
         }
         .defaultSize(width: 1100, height: 700)
         .commands { KedgeCommands() }
+
+        // Listed in the Window menu; needs no open database.
+        Window("Password Generator", id: WindowID.generator) {
+            PasswordGeneratorView()
+        }
+        .windowResizability(.contentSize)
+        .keyboardShortcut("g", modifiers: [.command, .option])
     }
 }
 
 enum WindowID {
     static let launcher = "launcher"
     static let database = "database"
+    static let generator = "generator"
 }
 
 /// App-wide UI state that crosses windows.

@@ -25,6 +25,7 @@ struct EntryEditorView: View {
 
     @State private var form = EditorForm()
     @State private var showPassword = false
+    @State private var showGenerator = false
     @State private var loaded = false
     @State private var committing = false
 
@@ -52,6 +53,16 @@ struct EntryEditorView: View {
                         }
                         .buttonStyle(.borderless)
                         .accessibilityIdentifier("editor.showPassword")
+                        Button { showGenerator = true } label: { Image(systemName: "wand.and.stars") }
+                        .buttonStyle(.borderless)
+                        .help("Generate Password")
+                        .accessibilityIdentifier("editor.generate")
+                        .popover(isPresented: $showGenerator) {
+                            PasswordGeneratorView { password in
+                                form.password = password
+                                showGenerator = false
+                            }
+                        }
                     }
                     TextField("URL", text: $form.url)
                     TextField("Tags", text: $form.tags, prompt: Text("comma-separated"))
