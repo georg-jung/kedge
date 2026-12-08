@@ -11,8 +11,47 @@ struct PasswordGeneratorView: View {
     @AppStorage("passwordGenerator") private var stored = Data()
     @State private var generator = PasswordGenerator()
     @State private var password: String?
+    @FocusState private var editingCharacters: Bool
+    @State private var appeared = Date.distantPast
 
     var body: some View {
+        VStack(spacing: 0) {
+            form
+            if let onUse {
+                HStack {
+                    Spacer()
+                    Button("Use Password") { if let password { onUse(password) } }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(password == nil)
+                        .accessibilityIdentifier("generator.use")
+                }
+                .padding()
+            }
+        }
+        .frame(width: 420)
+        .onAppear {
+            appeared = .now
+            // A garbled length is ignored, so the form's messages cover the rest.
+            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
+               PasswordGenerator.lengths.contains(saved.length), saved != generator {
+                generator = saved // generates in onChange
+            } else {
+                regenerate()
+            }
+        }
+        // macOS focuses the only text field, its text selected, when the window
+        // becomes key, which is later when it's opened from the menu. Focus
+        // that soon after opening is that, not a click: give it up.
+        .onChange(of: editingCharacters) {
+            if editingCharacters, Date.now.timeIntervalSince(appeared) < 1 { editingCharacters = false }
+        }
+        .onChange(of: generator) {
+            stored = (try? JSONEncoder().encode(generator)) ?? Data()
+            regenerate()
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 HStack {
@@ -26,9 +65,17 @@ struct PasswordGeneratorView: View {
                         .buttonStyle(.borderless)
                         .disabled(password == nil)
                         .help("Generate Another")
+                    if onUse == nil {
+                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .keyboardShortcut(.defaultAction) // Return copies
+                        .disabled(password == nil)
+                        .help("Copy (Return)")
+                    }
                 }
                 if password != nil {
-                    LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
+                    LabeledContent { Text("\(Int(generator.entropyBits)) bits") } label: { Info("Strength") }
+                        .help("Each bit doubles the number of guesses needed. Around 100 bits is out of reach of any attack, even offline.")
                 }
             }
             Section {
@@ -40,48 +87,45 @@ struct PasswordGeneratorView: View {
                 Toggle("Upper Case (A–Z)", isOn: $generator.upper)
                 Toggle("Lower Case (a–z)", isOn: $generator.lower)
                 Toggle("Digits (0–9)", isOn: $generator.digits)
-                Toggle("Special Characters", isOn: $generator.special)
+                Toggle(isOn: $generator.special) { Info("Special Characters") }
+                    .help("The default ! and $ are typed the same way (Shift-1, Shift-4) on US, UK and German keyboards, and unlike + % & = # they have no special meaning in web forms. Many sites require at least one.")
                 if generator.special {
                     HStack {
-                        TextField("Special Characters", text: $generator.specialCharacters).font(.body.monospaced())
+                        // Monospace only the value: the label takes the field's font.
+                        TextField(text: $generator.specialCharacters) { Info("Characters").font(.body) }
+                            .font(.body.monospaced())
+                            .focused($editingCharacters)
+                            .help("ASCII punctuation and symbols only; anything else, such as a space, ü or €, is left out.")
                         Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
                             .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
                     }
                 }
-                Toggle("Easy to Read and Type", isOn: $generator.easyToType)
-                    .help("Leaves out O 0 I l 1 | and the letters y and z, which QWERTY and QWERTZ keyboards swap")
-                Toggle("At Least One of Each", isOn: $generator.oneOfEach)
+                Toggle(isOn: $generator.easyToType) { Info("Easy to Read and Type") }
+                    .help("Leaves out look-alikes (O 0, I l 1 |) and y and z, which swap places on German keyboards. For passwords you read off a screen or type on another computer.")
+                Toggle(isOn: $generator.oneOfEach) { Info("At Least One of Each") }
+                    .help("Every chosen kind appears at least once, as many sites require.")
             }
         }
         .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Spacer()
-                Button(onUse == nil ? "Copy" : "Use Password") {
-                    guard let password else { return }
-                    if let onUse { onUse(password) } else { Pasteboard.copy(password, secret: true) }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(password == nil)
-                .accessibilityIdentifier(onUse == nil ? "generator.copy" : "generator.use")
-            }
-            .padding()
-        }
-        .frame(width: 420)
-        .onAppear {
-            // A garbled length is ignored, so the messages above cover the rest.
-            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
-               PasswordGenerator.lengths.contains(saved.length), saved != generator {
-                generator = saved // generates in onChange
-            } else {
-                regenerate()
-            }
-        }
-        .onChange(of: generator) {
-            stored = (try? JSONEncoder().encode(generator)) ?? Data()
-            regenerate()
-        }
+        // As tall as its rows, so the window and the popover fit them
+        // instead of scrolling.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func regenerate() { password = generator.generate() }
+}
+
+/// A row label with an ⓘ, a hint that the row explains itself on hover
+/// (`.help` on the row, which VoiceOver reads as the hint).
+private struct Info: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title)
+            Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+    }
 }
