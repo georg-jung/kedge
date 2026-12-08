@@ -101,7 +101,13 @@ struct EntryDetailView: View {
 
             Section {
                 if entry.times.expires {
-                    LabeledContent("Expires", value: entry.times.expiry.formatted(date: .abbreviated, time: .shortened))
+                    let expired = entry.times.isExpired(at: .now)
+                    LabeledContent {
+                        Text(entry.times.expiry.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(expired ? Color.red : Color.secondary)
+                    } label: {
+                        Text(expired ? "Expired" : "Expires")
+                    }
                 }
                 LabeledContent("Modified", value: entry.times.modified.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Created", value: entry.times.created.formatted(date: .abbreviated, time: .shortened))

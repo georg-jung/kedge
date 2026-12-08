@@ -32,11 +32,15 @@ struct EditorForm {
     /// Comma-separated.
     var tags = ""
     var custom: [CustomField] = []
+    var expires = false
+    var expiry = EditorForm.defaultExpiry()
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
     /// nil for a new entry.
     private var originalTags: [String]?
+    private var originalExpires = false
+    private var originalExpiry: Date?
 
     init() {}
 
@@ -49,7 +53,10 @@ struct EditorForm {
 
     /// An existing entry. `values` holds every field's value, protected ones
     /// included (fetched by the caller).
-    static func edit(fields: [FieldRecord], values: [String: String], tags: [String]) -> EditorForm {
+    /// The date picker shows the stored expiry only if the entry expires; for
+    /// one that doesn't, the stored time is meaningless (often its creation).
+    static func edit(fields: [FieldRecord], values: [String: String], tags: [String],
+                     expires: Bool, expiry: Date) -> EditorForm {
         var form = EditorForm()
         for field in fields {
             form.original[field.key] = values[field.key] ?? field.value ?? ""
@@ -65,6 +72,10 @@ struct EditorForm {
         }
         form.tags = tags.joined(separator: ", ")
         form.originalTags = tags
+        form.expires = expires
+        if expires { form.expiry = expiry }
+        form.originalExpires = expires
+        form.originalExpiry = expiry
         return form
     }
 
@@ -106,6 +117,16 @@ struct EditorForm {
         } else if !newTags.isEmpty {
             changes.tags = newTags
         }
+        if expires != originalExpires { changes.expires = expires }
+        // The time only matters while expiry is on.
+        if expires && expiry != originalExpiry { changes.expiry = expiry }
         return changes
+    }
+
+    /// Where the date picker starts when expiry is switched on: a year from today.
+    private static func defaultExpiry() -> Date {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        return calendar.date(byAdding: .year, value: 1, to: today) ?? today
     }
 }

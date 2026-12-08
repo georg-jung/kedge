@@ -64,6 +64,44 @@ public class CommandTests
         await Assert.That(s.Snapshot().Entries.Single(e => e.Uuid == uuid).HistoryCount).IsEqualTo(2);
     }
 
+    /// <summary>Expiry is an ordinary edit, as in KeePass's entry dialog.</summary>
+    [Test]
+    public async Task ExpiryEditsMatchKeePass()
+    {
+        byte[] file = Save(CreateRich(Key()));
+        using Session s = Session.Open(file, KeyInput());
+        string uuid = Entry(s, "Mail").Uuid;
+        var expiry = new DateTime(2031, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = true, Expiry = expiry } }).Changed).IsTrue();
+
+        PwDatabase keepass = Load(file, Key());
+        PwEntry pe = FindEntry(keepass, uuid);
+        pe.CreateBackup(null);
+        pe.Expires = true;
+        pe.ExpiryTime = expiry;
+        pe.Touch(true, false);
+        pe.MaintainBackups(keepass);
+        TakeTouchTimes(pe, s);
+        await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
+
+        TimesDto times = Entry(s, "Mail").Times;
+        await Assert.That(times.Expires).IsTrue();
+        await Assert.That(times.Expiry).IsEqualTo(expiry);
+        // The same again changes nothing; the time alone is an edit.
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = true, Expiry = expiry } }).Changed).IsFalse();
+        DateTime later = expiry.AddDays(1);
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expiry = later } }).Changed).IsTrue();
+        await Assert.That(Entry(s, "Mail").Times.Expiry).IsEqualTo(later);
+
+        // Switching it off is an edit too, and keeps the time, as KeePass does.
+        int history = Entry(s, "Mail").HistoryCount;
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = false } }).Changed).IsTrue();
+        EntryDto off = Entry(s, "Mail");
+        await Assert.That(off.Times.Expires).IsFalse();
+        await Assert.That(off.Times.Expiry).IsEqualTo(later);
+        await Assert.That(off.HistoryCount).IsEqualTo(history + 1);
+    }
+
     [Test]
     public async Task NewEntryGetsDefaultsAndProtection()
     {

@@ -119,6 +119,7 @@ struct EntryRow: Identifiable {
     let userName: String
     let icon: Int
     let image: NSImage?
+    let times: Times
     /// Non-secret fields and tags, case- and diacritic-folded, for quick search.
     let searchKey: String
 
@@ -128,10 +129,17 @@ struct EntryRow: Identifiable {
         userName = e.userName
         icon = e.icon
         self.image = image
+        times = e.times
         searchKey = (e.fields.compactMap(\.value) + e.tags)
             .joined(separator: "\n")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
+}
+
+extension Times {
+    /// KeePass's rule. Checked when a view draws, not on a timer: an entry
+    /// that expires while shown is marked on the next change.
+    func isExpired(at now: Date) -> Bool { expires && expiry <= now }
 }
 
 struct GroupNode: Identifiable {

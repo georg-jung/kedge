@@ -127,6 +127,9 @@ public sealed class EntryChangesDto
     /// <summary>Attachments to add, or to replace if the name exists. Base64 in JSON.</summary>
     public Dictionary<string, byte[]>? Attachments { get; set; }
     public List<string>? RemoveAttachments { get; set; }
+    public bool? Expires { get; set; }
+    /// <summary>The expiry time; KeePass keeps it while Expires is off.</summary>
+    public DateTime? Expiry { get; set; }
 }
 
 public sealed class FieldValueDto

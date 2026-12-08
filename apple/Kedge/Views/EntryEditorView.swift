@@ -55,6 +55,10 @@ struct EntryEditorView: View {
                     }
                     TextField("URL", text: $form.url)
                     TextField("Tags", text: $form.tags, prompt: Text("comma-separated"))
+                    Toggle("Expires", isOn: $form.expires)
+                    if form.expires {
+                        DatePicker("Expiry", selection: $form.expiry)
+                    }
                 }
                 Section("Notes") {
                     TextEditor(text: $form.notes)
@@ -118,7 +122,8 @@ struct EntryEditorView: View {
             }
             values[field.key] = secret.utf8String()
         }
-        form = .edit(fields: entry.fields, values: values, tags: entry.tags)
+        form = .edit(fields: entry.fields, values: values, tags: entry.tags,
+                     expires: entry.times.expires, expiry: entry.times.expiry)
         loaded = true
     }
 
