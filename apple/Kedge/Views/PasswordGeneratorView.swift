@@ -16,10 +16,9 @@ struct PasswordGeneratorView: View {
         Form {
             Section {
                 HStack {
-                    Text(password ?? String(localized: "Choose more kinds of characters or a longer length."))
+                    Text(password ?? String(localized: "Choose at least one kind of character, and special characters that can be used."))
                         .font(password == nil ? .body : .body.monospaced())
                         .foregroundStyle(password == nil ? .secondary : .primary)
-                        .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("generator.password")
                     Button { regenerate() } label: { Image(systemName: "arrow.clockwise") }
@@ -30,10 +29,8 @@ struct PasswordGeneratorView: View {
             }
             Section {
                 LabeledContent("Length") {
-                    HStack {
-                        Slider(value: Binding(get: { Double(generator.length) }, set: { generator.length = Int($0) }),
-                               in: 4...64, step: 1)
-                        Stepper(value: $generator.length, in: 4...64) { Text("\(generator.length)").monospacedDigit() }
+                    Stepper(value: $generator.length, in: PasswordGenerator.lengths) {
+                        Text("\(generator.length)").monospacedDigit()
                     }
                 }
                 Toggle("Upper Case (A–Z)", isOn: $generator.upper)

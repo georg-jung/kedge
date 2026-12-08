@@ -13,8 +13,8 @@ import KedgeCore
             #expect(password.contains(where: \.isNumber) && password.contains(where: "!$".contains))
             #expect(!password.contains(where: PasswordGenerator.hardToType.contains))
         }
-        // 20 characters from 26 + 26 + 10 + 2 - 10 = 54.
-        #expect(Int(generator.entropyBits) == 115)
+        #expect(generator.characterSets.map(\.count) == [22, 23, 8, 2])
+        #expect(Int(generator.entropyBits) == 115) // 20 characters from 55
     }
 
     @Test func usesOnlyTheChosenCharacters() throws {
@@ -50,10 +50,27 @@ import KedgeCore
         generator.specialCharacters = "ab"
         #expect(generator.generate() == nil)
         #expect(generator.entropyBits == 0)
+        generator.digits = true // special characters selected, but none usable
+        #expect(generator.generate() == nil)
+        generator.specialCharacters = "|" // excluded as hard to type
+        #expect(generator.generate() == nil)
         generator.special = false
-        generator.digits = true
         generator.length = 0
         #expect(generator.generate() == nil)
+    }
+
+    @Test func savedSettingsKeepDefaultsAndRange() throws {
+        func decode(_ json: String) throws -> PasswordGenerator {
+            try JSONDecoder().decode(PasswordGenerator.self, from: Data(json.utf8))
+        }
+        #expect(try decode("{}") == PasswordGenerator())
+        #expect(try decode(#"{"length":100000000,"digits":false}"#).length == 64)
+        #expect(try decode(#"{"length":100000000,"digits":false}"#).digits == false)
+        #expect(try decode(#"{"length":1}"#).length == 4)
+        var generator = PasswordGenerator()
+        generator.length = 33
+        generator.specialCharacters = "#"
+        #expect(try decode(String(decoding: JSONEncoder().encode(generator), as: UTF8.self)) == generator)
     }
 
     @Test func passwordsDiffer() {

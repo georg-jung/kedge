@@ -12,6 +12,8 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
     /// Look-alikes (O0, Il1|) and the letters QWERTY and QWERTZ swap (y, z).
     public static let hardToType: Set<Character> = ["O", "0", "I", "l", "1", "|", "y", "Y", "z", "Z"]
 
+    public static let lengths = 4...64
+
     public var length = 20
     public var upper = true
     public var lower = true
@@ -24,7 +26,24 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
 
     public init() {}
 
-    /// The selected kinds of characters, after exclusions; none empty.
+    /// Saved settings: missing fields keep their defaults, and the length is
+    /// kept in range.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = PasswordGenerator()
+        length = min(max(try c.decodeIfPresent(Int.self, forKey: .length) ?? d.length, Self.lengths.lowerBound),
+                     Self.lengths.upperBound)
+        upper = try c.decodeIfPresent(Bool.self, forKey: .upper) ?? d.upper
+        lower = try c.decodeIfPresent(Bool.self, forKey: .lower) ?? d.lower
+        digits = try c.decodeIfPresent(Bool.self, forKey: .digits) ?? d.digits
+        special = try c.decodeIfPresent(Bool.self, forKey: .special) ?? d.special
+        specialCharacters = try c.decodeIfPresent(String.self, forKey: .specialCharacters) ?? d.specialCharacters
+        easyToType = try c.decodeIfPresent(Bool.self, forKey: .easyToType) ?? d.easyToType
+        oneOfEach = try c.decodeIfPresent(Bool.self, forKey: .oneOfEach) ?? d.oneOfEach
+    }
+
+    /// The selected kinds of characters, after exclusions. A kind can be
+    /// empty, e.g. special characters that are all excluded.
     public var characterSets: [[Character]] {
         var sets: [[Character]] = []
         if upper { sets.append(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")) }
@@ -39,7 +58,6 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
         }
         return sets
             .map { easyToType ? $0.filter { !Self.hardToType.contains($0) } : $0 }
-            .filter { !$0.isEmpty }
     }
 
     /// Bits of a password drawn uniformly from all selected characters; a
@@ -49,17 +67,14 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
         return pool == 0 ? 0 : Double(length) * log2(Double(pool))
     }
 
-    /// nil if no characters are selected or the password is too short to
-    /// hold one of each kind.
+    /// nil if no kind is selected, a selected kind has no characters left,
+    /// or the password is too short to hold one of each kind.
     public func generate() -> String? {
-        var random = SystemRandomNumberGenerator()
-        return generate(using: &random)
-    }
-
-    public func generate<R: RandomNumberGenerator>(using random: inout R) -> String? {
         let sets = characterSets
         let pool = sets.flatMap { $0 }
-        guard length >= 1, !pool.isEmpty, !oneOfEach || length >= sets.count else { return nil }
+        guard length >= 1, !sets.isEmpty, !sets.contains(where: \.isEmpty),
+              !oneOfEach || length >= sets.count else { return nil }
+        var random = SystemRandomNumberGenerator()
         // Draw again until every kind is there: all passwords that qualify
         // stay equally likely.
         while true {
