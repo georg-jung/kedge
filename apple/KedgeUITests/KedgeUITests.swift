@@ -97,7 +97,9 @@ final class KedgeUITests: XCTestCase {
         let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
         generate.click()
-        let use = app.element("generator.use")
+        // A button, not any element: the identifier also shows up on the editor's form,
+        // which hosts the popover.
+        let use = app.buttons.matching(identifier: "generator.use").firstMatch
         XCTAssertTrue(use.waitForExistence(timeout: 5))
         use.click()
         app.fillEditor(userName: "someone")
