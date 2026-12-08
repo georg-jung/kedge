@@ -17,16 +17,15 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
         let root = try await db.snapshot().rootGroup
 
+        let expiry = Date(timeIntervalSince1970: 1_950_000_000)
         let result = try await db.apply(.addEntry(group: root, changes: EntryChanges(fields: [
             StandardField.title: FieldValue("Example"),
             StandardField.userName: FieldValue("alice"),
             StandardField.password: FieldValue("s3cr3t"),
             "PIN": FieldValue("1234", protected: true),
-        ], tags: ["web"])))
+        ], tags: ["web"], expires: true, expiry: expiry)))
         let entry = try #require(result.created)
-        let expiry = Date(timeIntervalSince1970: 1_950_000_000)
-        try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [StandardField.url: FieldValue("https://example.com")],
-                                                                     expires: true, expiry: expiry)))
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [StandardField.url: FieldValue("https://example.com")])))
 
         let data = try await db.save()
         #expect(data.count > 100)

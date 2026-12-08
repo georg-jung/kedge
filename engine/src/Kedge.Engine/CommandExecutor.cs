@@ -131,7 +131,7 @@ internal static class CommandExecutor
             foreach (string name in ch.RemoveAttachments) pe.Binaries.Remove(name);
         }
         if (ch.Expires is bool expires) pe.Expires = expires;
-        if (ch.Expiry is DateTime expiry) pe.ExpiryTime = expiry.ToUniversalTime();
+        if (ch.Expiry is DateTime expiry) pe.ExpiryTime = expiry;
         if (ch.Tags != null)
         {
             var tags = new List<string>(ch.Tags);

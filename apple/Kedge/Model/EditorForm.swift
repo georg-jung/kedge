@@ -33,7 +33,7 @@ struct EditorForm {
     var tags = ""
     var custom: [CustomField] = []
     var expires = false
-    var expiry = EditorForm.wholeSeconds(Date())
+    var expiry = EditorForm.defaultExpiry()
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
@@ -53,8 +53,8 @@ struct EditorForm {
 
     /// An existing entry. `values` holds every field's value, protected ones
     /// included (fetched by the caller).
-    /// KeePass keeps the expiry time while expiry is off; it shows again when
-    /// switched back on.
+    /// The date picker shows the stored expiry only if the entry expires; for
+    /// one that doesn't, the stored time is meaningless (often its creation).
     static func edit(fields: [FieldRecord], values: [String: String], tags: [String],
                      expires: Bool, expiry: Date) -> EditorForm {
         var form = EditorForm()
@@ -73,7 +73,7 @@ struct EditorForm {
         form.tags = tags.joined(separator: ", ")
         form.originalTags = tags
         form.expires = expires
-        form.expiry = expiry
+        form.expiry = expires ? expiry : defaultExpiry()
         form.originalExpires = expires
         form.originalExpiry = expiry
         return form
@@ -122,6 +122,12 @@ struct EditorForm {
         let newExpiry = Self.wholeSeconds(expiry)
         if expires && newExpiry != originalExpiry { changes.expiry = newExpiry }
         return changes
+    }
+
+    /// Where the date picker starts when expiry is switched on: a year from today.
+    static func defaultExpiry(from now: Date = Date()) -> Date {
+        let calendar = Calendar.current
+        return calendar.date(byAdding: .year, value: 1, to: calendar.startOfDay(for: now)) ?? now
     }
 
     private static func wholeSeconds(_ date: Date) -> Date {
