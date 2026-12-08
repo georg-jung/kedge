@@ -44,7 +44,7 @@ struct DatabaseContentView: View {
             case .unlocked:
                 BrowserView(document: document)
                     // Hosted on its own view, not stacked with other presentations.
-                    .alert("Kedge", isPresented: Binding(get: { document.error != nil && document.phase == .unlocked },
+                    .alert("Kedge", isPresented: Binding(get: { document.error != nil && document.phase == .unlocked && !document.errorsShownInSheet },
                                                          set: { if !$0 { document.error = nil } })) {
                         Button("OK") { document.error = nil }
                     } message: {

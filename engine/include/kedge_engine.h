@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 1
+#define KEDGE_ABI_VERSION 2
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -93,25 +93,42 @@ int32_t kedge_db_create(const kedge_key *key, const uint8_t *options_json,
 int32_t kedge_db_snapshot(kedge_db db, kedge_buffer *out_json, kedge_buffer *out_error);
 
 /* Value of one string field of an entry (UTF-8), e.g. "Password". Works for
- * protected and unprotected fields. */
-int32_t kedge_db_get_field(kedge_db db, const char *entry_uuid, const char *field,
-                           kedge_buffer *out_value, kedge_buffer *out_error);
+ * protected and unprotected fields. version is -1 for the entry itself, or an
+ * index into its history as kedge_db_history lists it. */
+int32_t kedge_db_get_field(kedge_db db, const char *entry_uuid, int32_t version,
+                           const char *field, kedge_buffer *out_value,
+                           kedge_buffer *out_error);
+
+/* Contents of an attachment of an entry or of a history version (version as
+ * for kedge_db_get_field). The buffer is zeroed on free, like a field's. */
+int32_t kedge_db_get_attachment(kedge_db db, const char *entry_uuid, int32_t version,
+                                const char *name, kedge_buffer *out_data,
+                                kedge_buffer *out_error);
+
+/* An entry's history versions, oldest first, as a JSON array of entries in
+ * the snapshot's schema (protected values left out, like in the snapshot). */
+int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
+                         kedge_buffer *out_json, kedge_buffer *out_error);
 
 /*
  * Applies ONE mutation. Request: a single command object with an "op"
  * discriminator: {"op":"addEntry","group":uuid,"changes":{...}},
  * {"op":"updateEntry","uuid":...,"changes":{...}}, {"op":"deleteEntry","uuid":...},
  * {"op":"moveEntry","uuid":...,"group":...}, {"op":"addGroup","parent":...,"name":...},
- * {"op":"renameGroup","uuid":...,"name":...}, {"op":"moveGroup","uuid":...,"parent":...}
- * or {"op":"deleteGroup","uuid":...}. Response: {"created":"<uuid>" (addEntry and
+ * {"op":"renameGroup","uuid":...,"name":...}, {"op":"moveGroup","uuid":...,"parent":...},
+ * {"op":"deleteGroup","uuid":...} or {"op":"restoreEntry","uuid":...,"version":n}
+ * (n indexes the history as kedge_db_history lists it; the current state
+ * goes into the history first, as KeePass's Restore does). Response: {"created":"<uuid>" (addEntry and
  * addGroup only), "changed":bool}; changed is false for a no-op (an edit that
  * changes nothing, a move to where the item is), which then also doesn't mark
  * the database modified. A failed
  * command changes nothing: the engine
  * validates everything before its first mutation. Deletion follows KeePass's
  * recycle bin rules. Field values in "changes" are plain strings:
- * {"fields":{"Password":{"value":"...","protected":bool?}}}. Tags are
- * normalized like KeePass (trimmed, de-duplicated, sorted).
+ * {"fields":{"Password":{"value":"...","protected":bool?}}}. Attachments are
+ * base64: {"attachments":{"name":"<base64>"},"removeAttachments":["name"]};
+ * one with an existing name replaces it. Tags are normalized like KeePass
+ * (trimmed, de-duplicated, sorted).
  * Schemas: KedgeCore DatabaseCommand/CommandResult.
  */
 int32_t kedge_db_apply(kedge_db db, const uint8_t *command_json, int64_t length,

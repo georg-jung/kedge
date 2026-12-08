@@ -32,6 +32,7 @@ internal static class CommandExecutor
             AddGroupCommand c => AddGroup(pd, c),
             RenameGroupCommand c => RenameGroup(pd, c),
             MoveGroupCommand c => MoveGroup(pd, c),
+            RestoreEntryCommand c => RestoreEntry(pd, c),
             _ => throw new EngineException(EngineStatus.Command, "Unknown command."),
         };
         if (result.Changed) pd.Modified = true;
@@ -77,6 +78,20 @@ internal static class CommandExecutor
         return new CommandResultDto { Changed = true };
     }
 
+    private static CommandResultDto RestoreEntry(PwDatabase pd, RestoreEntryCommand c)
+    {
+        PwEntry pe = Session.FindEntry(pd, c.Uuid);
+        if (c.Version < 0 || c.Version >= pe.History.UCount)
+            throw new EngineException(EngineStatus.NotFound, $"Version {c.Version} not found.");
+
+        // As KeePass's Restore in the entry dialog: the current state goes
+        // into the history, the version's data comes back, and the entry is
+        // touched.
+        pe.RestoreFromBackup((uint)c.Version, pd);
+        pe.Touch(true, false);
+        return new CommandResultDto { Changed = true };
+    }
+
     private static void ApplyChanges(PwDatabase pd, PwEntry pe, EntryChangesDto ch)
     {
         if (ch.Fields != null)
@@ -100,6 +115,20 @@ internal static class CommandExecutor
                     throw new EngineException(EngineStatus.Command, $"Standard field '{key}' cannot be removed.");
                 pe.Strings.Remove(key);
             }
+        }
+        if (ch.Attachments != null)
+        {
+            foreach (KeyValuePair<string, byte[]> kv in ch.Attachments)
+            {
+                if (string.IsNullOrEmpty(kv.Key))
+                    throw new EngineException(EngineStatus.Command, "Attachment names must not be empty.");
+                // As KeePass's attachment import: not protected in memory.
+                pe.Binaries.Set(kv.Key, new ProtectedBinary(false, kv.Value));
+            }
+        }
+        if (ch.RemoveAttachments != null)
+        {
+            foreach (string name in ch.RemoveAttachments) pe.Binaries.Remove(name);
         }
         if (ch.Tags != null)
         {

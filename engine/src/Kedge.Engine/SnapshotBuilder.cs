@@ -78,7 +78,7 @@ internal static class SnapshotBuilder
         }
     }
 
-    private static EntryDto Entry(PwEntry pe, string groupUuid)
+    internal static EntryDto Entry(PwEntry pe, string groupUuid)
     {
         var fields = new List<FieldDto>(pe.Strings.UCount > 0 ? (int)pe.Strings.UCount : 5);
         foreach (string key in StandardFields)

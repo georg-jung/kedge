@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -123,17 +124,52 @@ public sealed class Session : IDisposable
         return JsonSerializer.SerializeToUtf8Bytes(s, EngineJson.Default.SnapshotDto);
     }
 
-    /// <summary>UTF-8 value of a string field. The caller owns (and should zero) the array.</summary>
-    public byte[] GetField(string entryUuid, string field)
+    /// <summary>
+    /// UTF-8 value of a string field of an entry, or of one of its history
+    /// versions (an index into <see cref="History"/>; -1 is the entry itself).
+    /// The caller owns (and should zero) the array.
+    /// </summary>
+    public byte[] GetField(string entryUuid, string field, int version = -1)
     {
         lock (_sync)
         {
-            PwEntry pe = FindEntry(Database, entryUuid);
+            PwEntry pe = FindVersion(FindEntry(Database, entryUuid), version);
             ProtectedString? ps = pe.Strings.Get(field);
             if (ps == null) throw new EngineException(EngineStatus.NotFound, $"Field '{field}' not found.");
             return ps.ReadUtf8();
         }
     }
+
+    /// <summary>
+    /// Contents of an attachment of an entry or of one of its history versions.
+    /// The caller owns (and should zero) the array.
+    /// </summary>
+    public byte[] GetAttachment(string entryUuid, string name, int version = -1)
+    {
+        lock (_sync)
+        {
+            PwEntry pe = FindVersion(FindEntry(Database, entryUuid), version);
+            ProtectedBinary? pb = pe.Binaries.Get(name);
+            if (pb == null) throw new EngineException(EngineStatus.NotFound, $"Attachment '{name}' not found.");
+            return pb.ReadData();
+        }
+    }
+
+    /// <summary>An entry's history versions, oldest first, without protected values.</summary>
+    public List<EntryDto> History(string entryUuid)
+    {
+        lock (_sync)
+        {
+            PwEntry pe = FindEntry(Database, entryUuid);
+            string group = pe.ParentGroup?.Uuid.ToHexString() ?? "";
+            var versions = new List<EntryDto>((int)pe.History.UCount);
+            foreach (PwEntry version in pe.History) versions.Add(SnapshotBuilder.Entry(version, group));
+            return versions;
+        }
+    }
+
+    public byte[] HistoryJson(string entryUuid)
+        => JsonSerializer.SerializeToUtf8Bytes(History(entryUuid), EngineJson.Default.ListEntryDto);
 
     // ------------------------------------------------------------ write
 
@@ -226,6 +262,15 @@ public sealed class Session : IDisposable
     internal static PwEntry FindEntry(PwDatabase pd, string uuid)
         => pd.RootGroup.FindEntry(ParseUuid(uuid), true)
            ?? throw new EngineException(EngineStatus.NotFound, $"Entry {uuid} not found.");
+
+    /// <summary>The entry itself for -1, otherwise that history version.</summary>
+    internal static PwEntry FindVersion(PwEntry pe, int version)
+    {
+        if (version == -1) return pe;
+        if (version < 0 || version >= pe.History.UCount)
+            throw new EngineException(EngineStatus.NotFound, $"Version {version} not found.");
+        return pe.History.GetAt((uint)version);
+    }
 
     internal static PwGroup FindGroup(PwDatabase pd, string uuid)
     {

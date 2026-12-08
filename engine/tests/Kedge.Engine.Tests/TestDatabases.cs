@@ -8,6 +8,7 @@ using KeePassLib.Cryptography.KeyDerivation;
 using KeePassLib.Keys;
 using KeePassLib.Security;
 using KeePassLib.Serialization;
+using KeePassLib.Utility;
 
 namespace Kedge.Engine.Tests;
 
@@ -155,6 +156,20 @@ public static class TestDatabases
         using var ms = new MemoryStream();
         new KdbxFile(pd).Save(ms, null, KdbxFormat.PlainXml, null);
         return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    public static PwEntry FindEntry(PwDatabase pd, string uuid)
+        => pd.RootGroup.FindEntry(new PwUuid(MemUtil.HexStringToByteArray(uuid)), true);
+
+    /// <summary>
+    /// Touch reads the clock: gives an entry that KeePassLib edited the times
+    /// of the same entry in Kedge's session, so that the rest can be compared.
+    /// </summary>
+    public static void TakeTouchTimes(PwEntry keepass, Session s)
+    {
+        PwEntry kedge = s.Database.RootGroup.FindEntry(keepass.Uuid, true);
+        keepass.LastModificationTime = kedge.LastModificationTime;
+        keepass.LastAccessTime = kedge.LastAccessTime;
     }
 
     /// <summary>KDBX version field from the outer header (e.g. 0x00040001).</summary>

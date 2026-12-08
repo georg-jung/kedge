@@ -35,8 +35,14 @@ struct RevealedValues {
         Request(key: key, entry: entry, version: version, revision: revision, keyRevision: keyRevisions[key, default: 0])
     }
 
+    /// Whether nothing was hidden since the request: the detail still shows
+    /// what it was for. Also for reads that aren't revealed values (Quick Look).
+    func isCurrent(_ request: Request) -> Bool {
+        request.revision == revision && request.keyRevision == keyRevisions[request.key, default: 0]
+    }
+
     mutating func reveal(_ value: String, for request: Request) {
-        guard request.revision == revision, request.keyRevision == keyRevisions[request.key, default: 0] else { return }
+        guard isCurrent(request) else { return }
         if request.entry != entry || request.version != version {
             values = [:]
             entry = request.entry
