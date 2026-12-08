@@ -51,7 +51,7 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 | `kedge_db_create(key, options) → handle` | New database with KeePass defaults (KDBX 4, AES-256, Argon2d) |
 | `kedge_db_snapshot(handle) → JSON` | Full non-secret view of groups and entries |
 | `kedge_db_get_field(handle, entry, version, field) → bytes` | One field value of the entry or of a history version, fetched when the user reveals, copies or fills a protected one |
-| `kedge_db_get_attachment(handle, entry, version, name) → bytes` | One attachment's contents, for Save As and Quick Look; zeroed on free like a field |
+| `kedge_db_get_attachment(handle, entry, version, name) → bytes` | One attachment's contents, for Save As and preview; zeroed on free like a field |
 | `kedge_db_history(handle, entry) → JSON` | An entry's history versions, without protected values, like the snapshot |
 | `kedge_db_apply(handle, command JSON) → result JSON` | One mutation (`addEntry`, `updateEntry`, `deleteEntry`, `moveEntry`, `addGroup`, `renameGroup`, `moveGroup`, `deleteGroup`, `restoreEntry`); a failed command changes nothing |
 | `kedge_db_save(handle) → bytes` | Serialize (encrypts with a fresh master seed, as KeePass does) |

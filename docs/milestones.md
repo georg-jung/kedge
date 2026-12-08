@@ -46,7 +46,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 ## M3: Everyday editing parity
 - Group create, rename, move and delete; drag and drop. Done: moves keep KeePass's semantics (only the location time changes, so synchronization carries them), and moving out of the recycle bin restores.
 - Entry history (view and restore). Done: earlier versions open read-only, with their secrets, and Restore works as in KeePass (the current state goes into the history).
-- Attachments (add, export, Quick Look). Done: added from the detail view without replacing one of the same name, removed into the history like any edit, saved anywhere, previewed from a temporary copy that is deleted when the preview closes.
+- Attachments (add, export, preview). Done: added from the detail view without replacing one of the same name, removed into the history like any edit, saved anywhere, previewed in Kedge from memory if they are plain text, images or PDFs, otherwise in Quick Look from a temporary copy that is deleted when the preview closes.
 - Custom string fields (protected flag); tags; expiry; custom icons (view). Done: expiry is edited in the entry editor; expired entries are struck through in the list and marked in the detail view, checked when shown, not on a timer.
 - Password generator, based on KeePassLib `PwGenerator` profiles.
 - Undo/redo (`UndoManager`), autosave after committed edits, `NSFilePresenter` live reload and merge.
