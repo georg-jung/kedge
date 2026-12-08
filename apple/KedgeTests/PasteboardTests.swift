@@ -49,14 +49,14 @@ import Testing
     @Test func lockClearsTheSecretNow() {
         let pb = scratch()
         defer { pb.releaseGlobally() }
-        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))
-        Pasteboard.clearSecret()
+        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))?.cancel()
+        Pasteboard.clearSecret(from: pb)
         #expect(pb.string(forType: .string) == nil)
 
-        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))
+        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))?.cancel()
         pb.clearContents()
         pb.setString("mine", forType: .string)
-        Pasteboard.clearSecret()
+        Pasteboard.clearSecret(from: pb)
         #expect(pb.string(forType: .string) == "mine")
     }
 

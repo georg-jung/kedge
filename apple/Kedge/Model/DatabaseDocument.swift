@@ -80,7 +80,7 @@ final class DatabaseDocument {
     /// no copy.
     var autoFillCache: (any AutoFillStore)?
 
-    /// Open documents, for the quit guard.
+    /// Open documents, for the quit guard and Lock All.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
 
     var hasUnsavedChanges: Bool { changeCount != savedCount }
@@ -102,7 +102,8 @@ final class DatabaseDocument {
     var canAddEntry: Bool { phase == .unlocked }
     /// Save needs unsaved changes and a file it may write to.
     var canSave: Bool { hasUnsavedChanges && saveBlock == nil }
-    /// Lock only when it loses nothing: locking drops unsaved changes.
+    /// Lock only when it loses nothing: locking drops unsaved changes. For
+    /// Lock All, which waits until then.
     var canLock: Bool { phase == .unlocked && !mustNotClose }
 
     /// The quit guard: saves every document that must not close, and returns
@@ -232,6 +233,7 @@ final class DatabaseDocument {
         saveTask = nil
         editsInFlight = 0
         lockRequested = false
+        editorOpen = false // the editor goes away with the unlocked window
         error = nil // shown on the lock screen otherwise, as if unlocking had failed
         lastMergeNote = nil
         changeCount = 0
@@ -287,7 +289,7 @@ final class DatabaseDocument {
         guard let session else { return nil }
         let gen = generation
         // A lock waiting for this edit: it may change nothing, fail, or be saved.
-        defer { lockIfRequested() }
+        defer { if gen == generation { lockIfRequested() } }
         // In flight until the change is counted; from then on
         // hasUnsavedChanges covers it. Not until our own save returns:
         // another waiter on that save (the quit guard) would see a saved
@@ -328,9 +330,6 @@ final class DatabaseDocument {
             saveTask = Task { await self.saveLoop(generation: gen) }
         }
         _ = await saveTask?.value
-        // A lock waiting for this save: if it failed, the lock is dropped, so
-        // a retry much later doesn't lock unexpectedly.
-        if needsAttention { lockRequested = false } else { lockIfRequested() }
     }
 
     /// The one running save: writes until nothing is unsaved, or a save
@@ -339,7 +338,14 @@ final class DatabaseDocument {
     /// actor, so a waiter never sees a finished task and an edit after that
     /// point starts a new loop.
     private func saveLoop(generation gen: Int) async -> Bool {
-        defer { if gen == generation { saveTask = nil } }
+        defer {
+            if gen == generation {
+                saveTask = nil
+                // A lock waiting for this save: if it failed, the lock is
+                // dropped, so a retry much later doesn't lock unexpectedly.
+                if needsAttention { lockRequested = false } else { lockIfRequested() }
+            }
+        }
         while gen == generation, let session, hasUnsavedChanges, saveBlock == nil {
             saveStatus = .saving
             guard await saveOnce(session, generation: gen) else { return false } // .failed or .blocked

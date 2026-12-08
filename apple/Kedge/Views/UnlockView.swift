@@ -61,6 +61,12 @@ struct UnlockView: View {
         .padding(40)
         .frame(maxWidth: 380)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Cleared when the unlock ends without an error, also when a lock
+        // stopped it (before its key derivation returns); kept after a
+        // failure, to correct a typo.
+        .onChange(of: document.phase) {
+            if document.phase != .unlocking, document.error == nil { password = "" }
+        }
         .onAppear {
             keyFileURL = document.location?.resolveKeyFile()
             passwordFocused = true
@@ -79,8 +85,6 @@ struct UnlockView: View {
         let kf = keyFileURL
         Task {
             await document.unlock(password: pw, keyFileURL: kf)
-            // Also when a lock stopped the unlock; kept only to correct a typo.
-            if document.error == nil { password = "" }
         }
     }
 }

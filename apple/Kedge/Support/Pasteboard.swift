@@ -28,7 +28,7 @@ enum Pasteboard {
         pb.writeObjects([item])
         guard secret else { return nil }
         let change = pb.changeCount
-        lastSecret = (pb, change)
+        lastSecret = (ObjectIdentifier(pb), change)
         // A one-shot timer is justified here: clearing is the whole point.
         return Task { @MainActor in
             try? await Task.sleep(for: delay)
@@ -36,13 +36,12 @@ enum Pasteboard {
         }
     }
 
-    private static var lastSecret: (pasteboard: NSPasteboard, change: Int)?
+    private static var lastSecret: (pasteboard: ObjectIdentifier, change: Int)?
 
     /// Clears a copied secret now if it's still on the pasteboard (on lock).
-    static func clearSecret() {
-        if let lastSecret, lastSecret.pasteboard.changeCount == lastSecret.change {
-            lastSecret.pasteboard.clearContents()
-        }
-        lastSecret = nil
+    static func clearSecret(from pb: NSPasteboard = .general) {
+        guard let lastSecret, lastSecret.pasteboard == ObjectIdentifier(pb) else { return }
+        if pb.changeCount == lastSecret.change { pb.clearContents() }
+        self.lastSecret = nil
     }
 }

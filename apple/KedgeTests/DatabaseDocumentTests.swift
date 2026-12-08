@@ -270,8 +270,10 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         let entry = try #require(await add("One", to: document)?.created)
         #expect(await document.secret(StandardField.title, of: entry) != nil)
         #expect(document.hasSession)
+        document.error = "Couldn't save the attachment."
         document.lock()
         #expect(document.phase == .locked)
+        #expect(document.error == nil) // the lock screen would show it as an unlock failure
         #expect(!document.hasSession) // the engine session, and with it the key, is released
         #expect(document.snapshot == nil)
         #expect(await document.secret(StandardField.title, of: entry) == nil)
