@@ -11,6 +11,7 @@ struct PasswordGeneratorView: View {
     @AppStorage("passwordGenerator") private var stored = Data()
     @State private var generator = PasswordGenerator()
     @State private var password: String?
+    @FocusState private var editingCharacters: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +29,9 @@ struct PasswordGeneratorView: View {
         }
         .frame(width: 420)
         .onAppear {
+            // macOS focuses the only text field when the window opens, with its
+            // text selected; start without, once the window is up.
+            DispatchQueue.main.async { editingCharacters = false }
             // A garbled length is ignored, so the form's messages cover the rest.
             if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
                PasswordGenerator.lengths.contains(saved.length), saved != generator {
@@ -85,6 +89,7 @@ struct PasswordGeneratorView: View {
                         // Monospace only the value: the label takes the field's font.
                         TextField(text: $generator.specialCharacters) { Info("Characters").font(.body) }
                             .font(.body.monospaced())
+                            .focused($editingCharacters)
                             .help("ASCII punctuation and symbols only; anything else, such as a space, ü or €, is left out.")
                         Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
                             .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
