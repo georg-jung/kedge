@@ -14,8 +14,10 @@ struct EntryDetailView: View {
     var onShowHistory: () -> Void = {}
 
     @State private var revealed = RevealedValues()
-    /// A temporary copy of the attachment being previewed.
+    /// A temporary copy of the attachment being previewed in Quick Look.
     @State private var preview: URL?
+    /// An attachment shown by Kedge itself, from memory.
+    @State private var inline: (name: String, content: InlinePreview)?
 
     /// The entry itself, not a history version, and not in the recycle bin.
     private var editable: Bool { version == nil && !index.isRecycled(entry) }
@@ -82,7 +84,13 @@ struct EntryDetailView: View {
                                     .foregroundStyle(.secondary)
                                 Button { Task { await showPreview(attachment) } } label: { Image(systemName: "eye") }
                                     .buttonStyle(.borderless)
-                                    .help("Quick Look")
+                                    .help("Preview")
+                                    .popover(isPresented: Binding(get: { inline?.name == attachment.name },
+                                                                  set: { if !$0 { inline = nil } })) {
+                                        if let inline {
+                                            InlinePreviewView(preview: inline.content).frame(width: 560, height: 440)
+                                        }
+                                    }
                                 Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
                                     .buttonStyle(.borderless)
                                     .help("Save As…")
@@ -139,12 +147,17 @@ struct EntryDetailView: View {
         .onChange(of: entry.uuid) {
             revealed.hideAll()
             preview = nil
+            inline = nil
         }
-        .onChange(of: document.snapshotVersion) { revealed.hideAll() }
+        .onChange(of: document.snapshotVersion) {
+            revealed.hideAll()
+            inline = nil
+        }
         .onDisappear {
             revealed.hideAll()
             if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
             preview = nil
+            inline = nil
         }
     }
 
@@ -153,6 +166,10 @@ struct EntryDetailView: View {
         let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
         guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
               revealed.isCurrent(request) else { return }
+        if let content = bytes.withUnsafeBytes({ InlinePreview.make(name: attachment.name, data: Data($0)) }) {
+            inline = (attachment.name, content)
+            return
+        }
         // Two reads can finish before onChange sees the first copy.
         if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
         do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
