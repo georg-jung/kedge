@@ -17,7 +17,14 @@ struct EntryDetailView: View {
     /// A temporary copy of the attachment being previewed in Quick Look.
     @State private var preview: URL?
     /// An attachment shown by Kedge itself, from memory.
-    @State private var inline: (name: String, content: InlinePreview)?
+    @State private var inline: ShownAttachment?
+    /// Only the last preview clicked is shown, whichever read finishes last.
+    @State private var previewClicks = 0
+
+    private struct ShownAttachment: Identifiable {
+        let id: String // the attachment's name
+        let content: InlinePreview
+    }
 
     /// The entry itself, not a history version, and not in the recycle bin.
     private var editable: Bool { version == nil && !index.isRecycled(entry) }
@@ -86,14 +93,13 @@ struct EntryDetailView: View {
                                     .buttonStyle(.borderless)
                                     .help("Preview")
                                     .accessibilityIdentifier("detail.preview")
-                                    // Closing one popover must not close the next one.
-                                    .popover(isPresented: Binding(get: { inline?.name == attachment.name },
-                                                                  set: { if !$0, inline?.name == attachment.name { inline = nil } })) {
-                                        if let inline {
-                                            InlinePreviewView(preview: inline.content)
-                                                .frame(width: 560, height: 440)
-                                                .accessibilityIdentifier("detail.inlinePreview")
-                                        }
+                                    // Closing one popover must not close the next one. With
+                                    // an item, a closing popover keeps its content.
+                                    .popover(item: Binding(get: { inline?.id == attachment.name ? inline : nil },
+                                                           set: { if $0 == nil, inline?.id == attachment.name { inline = nil } })) { shown in
+                                        InlinePreviewView(preview: shown.content)
+                                            .frame(width: 560, height: 440)
+                                            .accessibilityIdentifier("detail.inlinePreview")
                                     }
                                 Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
                                     .buttonStyle(.borderless)
@@ -168,15 +174,19 @@ struct EntryDetailView: View {
     private func showPreview(_ attachment: AttachmentRecord) async {
         // No copy on disk for a detail that changed or closed meanwhile.
         let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
+        previewClicks += 1
+        let click = previewClicks
         guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
-              revealed.isCurrent(request) else { return }
+              revealed.isCurrent(request), click == previewClicks else { return }
+        // One viewer at a time. Two reads can finish before onChange sees the
+        // first copy, so remove it here.
+        if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
+        preview = nil
+        inline = nil
         if let content = InlinePreview.make(name: attachment.name, bytes: bytes) {
-            preview = nil // Quick Look's panel floats; close it (and remove its copy)
-            inline = (attachment.name, content)
+            inline = ShownAttachment(id: attachment.name, content: content)
             return
         }
-        // Two reads can finish before onChange sees the first copy.
-        if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
         do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
         catch {
             preview = nil

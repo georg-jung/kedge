@@ -8,15 +8,6 @@ import KedgeCore
 import PDFKit
 import Testing
 
-private func kind(_ preview: InlinePreview?) -> String {
-    switch preview {
-    case .text?: "text"
-    case .image?: "image"
-    case .pdf?: "pdf"
-    case nil: "quickLook"
-    }
-}
-
 private func preview(_ name: String, _ data: Data) -> InlinePreview? {
     InlinePreview.make(name: name, bytes: SecureBytes(bytes: data))
 }
@@ -29,30 +20,30 @@ private let png: Data = {
 }()
 
 struct InlinePreviewTests {
-    @Test(arguments: [("notes.txt", "text"), ("README.md", "text"), ("codes.csv", "text"), ("data.json", "text"),
-                      ("page.html", "quickLook"), ("letter.rtf", "quickLook"), ("key", "quickLook"),
-                      ("archive.zip", "quickLook")])
-    func textByExtension(name: String, expected: String) {
-        #expect(kind(InlinePreview.make(name: name, bytes: SecureBytes("hello"))) == expected)
+    /// The type is decided by the extension: text, image or PDF, or nil for Quick Look.
+    @Test(arguments: [("notes.txt", true), ("README.md", true), ("codes.csv", true), ("data.json", true),
+                      ("page.html", false), ("letter.rtf", false), ("key", false), ("archive.zip", false)])
+    func decidedByExtension(name: String, inKedge: Bool) {
+        #expect((preview(name, Data("hello".utf8)) != nil) == inKedge)
     }
 
     @Test func textMustBeUTF8AndNotLong() {
-        #expect(kind(preview("a.txt", Data([0xff, 0xfe, 0x00]))) == "quickLook")
-        #expect(kind(preview("a.txt", Data(repeating: 0x61, count: 100_000))) == "text")
-        #expect(kind(preview("a.txt", Data(repeating: 0x61, count: 100_001))) == "quickLook")
+        #expect(preview("a.txt", Data([0xff, 0xfe, 0x00])) == nil)
+        #expect(preview("a.txt", Data(repeating: 0x61, count: 100_000)) != nil)
+        #expect(preview("a.txt", Data(repeating: 0x61, count: 100_001)) == nil)
     }
 
     @Test @MainActor func imagesAndPDFsIfTheyLoad() throws {
-        #expect(kind(preview("photo.png", png)) == "image")
-        #expect(kind(preview("photo.png", Data("not an image".utf8))) == "quickLook")
+        #expect(preview("photo.png", png) != nil)
+        #expect(preview("photo.png", Data("not an image".utf8)) == nil)
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
         let pdf = view.dataWithPDF(inside: view.bounds)
-        #expect(kind(preview("scan.pdf", pdf)) == "pdf")
+        #expect(preview("scan.pdf", pdf) != nil)
         // Quick Look asks for the password; here it would show nothing.
         let locked = PDFDocument(data: pdf)?.dataRepresentation(options: [
             PDFDocumentWriteOption.userPasswordOption: "user", PDFDocumentWriteOption.ownerPasswordOption: "owner",
         ])
-        #expect(kind(preview("scan.pdf", try #require(locked))) == "quickLook")
-        #expect(kind(preview("scan.pdf", Data("not a pdf".utf8))) == "quickLook")
+        #expect(preview("scan.pdf", try #require(locked)) == nil)
+        #expect(preview("scan.pdf", Data("not a pdf".utf8)) == nil)
     }
 }

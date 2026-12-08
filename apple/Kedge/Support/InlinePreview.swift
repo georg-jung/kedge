@@ -14,7 +14,7 @@ enum InlinePreview {
     case pdf(PDFDocument)
 
     /// By the name's extension, if the content can be read as that type.
-    /// Bytes for Quick Look aren't copied here.
+    /// Other types (zip, office files…) aren't copied here.
     static func make(name: String, bytes: SecureBytes) -> InlinePreview? {
         guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else { return nil }
         let data = { bytes.withUnsafeBytes { Data($0) } }
