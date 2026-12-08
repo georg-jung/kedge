@@ -388,6 +388,32 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(try await storedTitles(recoverableSource.data) == ["Recoverable"])
     }
 
+    /// Lock All (and sleep, screen lock): saves first, locks everything that
+    /// loses nothing by it, and leaves only unsaveable changes unlocked.
+    @Test func lockAllSavesFirstAndKeepsWhatCantBeSaved() async throws {
+        let clean = try await unlocked(MemorySource(try await newDatabase()))
+
+        let retrySource = MemorySource(try await newDatabase())
+        let retried = try await unlocked(retrySource)
+        retrySource.failNextWrite(with: CocoaError(.fileWriteOutOfSpace))
+        await add("One", to: retried)
+        #expect(retried.mustNotClose)
+
+        let goneSource = MemorySource(try await newDatabase())
+        let gone = try await unlocked(goneSource)
+        goneSource.data = nil
+        await add("Gone", to: gone)
+
+        let locked = DatabaseDocument(source: MemorySource(try await newDatabase()), name: "Locked")
+
+        let stillUnlocked = await DatabaseDocument.lockAll([clean, retried, gone, locked])
+        #expect(stillUnlocked.map(ObjectIdentifier.init) == [ObjectIdentifier(gone)])
+        #expect(clean.phase == .locked && retried.phase == .locked && locked.phase == .locked)
+        #expect(!clean.hasSession && !retried.hasSession)
+        #expect(try await storedTitles(retrySource.data) == ["One"])
+        #expect(gone.phase == .unlocked && gone.hasUnsavedChanges)
+    }
+
     @Test func noOpSaveDoesNotRewriteTheFile() async throws {
         let original = try await newDatabase()
         let source = MemorySource(original)

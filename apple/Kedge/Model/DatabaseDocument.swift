@@ -113,6 +113,16 @@ final class DatabaseDocument {
         return documents.filter(\.mustNotClose)
     }
 
+    /// Lock (⌘L) and automatic locking: locks every open document. Unsaved
+    /// changes are saved first; a document whose changes still can't be
+    /// saved stays unlocked rather than lose them, and is returned.
+    @discardableResult
+    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) async -> [DatabaseDocument] {
+        _ = await saveBeforeQuit(documents)
+        for document in documents where document.canLock { document.lock() }
+        return documents.filter { $0.phase == .unlocked }
+    }
+
     /// The window subtitle: a save problem first, then unsaved edits, then
     /// the last merge.
     var statusLine: String {
