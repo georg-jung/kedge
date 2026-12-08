@@ -4,6 +4,7 @@
 // Look through a temporary copy.
 import AppKit
 @testable import Kedge
+import KedgeCore
 import Testing
 
 private func kind(_ preview: InlinePreview?) -> String {
@@ -13,6 +14,10 @@ private func kind(_ preview: InlinePreview?) -> String {
     case .pdf?: "pdf"
     case nil: "quickLook"
     }
+}
+
+private func preview(_ name: String, _ data: Data) -> InlinePreview? {
+    InlinePreview.make(name: name, bytes: SecureBytes(bytes: data))
 }
 
 private let png: Data = {
@@ -27,19 +32,20 @@ struct InlinePreviewTests {
                       ("page.html", "quickLook"), ("letter.rtf", "quickLook"), ("key", "quickLook"),
                       ("archive.zip", "quickLook")])
     func textByExtension(name: String, expected: String) {
-        #expect(kind(InlinePreview.make(name: name, data: Data("hello".utf8))) == expected)
+        #expect(kind(InlinePreview.make(name: name, bytes: SecureBytes("hello"))) == expected)
     }
 
-    @Test func textMustBeUTF8AndNotHuge() {
-        #expect(kind(InlinePreview.make(name: "a.txt", data: Data([0xff, 0xfe, 0x00]))) == "quickLook")
-        #expect(kind(InlinePreview.make(name: "a.txt", data: Data(repeating: 0x61, count: 1_000_001))) == "quickLook")
+    @Test func textMustBeUTF8AndNotLong() {
+        #expect(kind(preview("a.txt", Data([0xff, 0xfe, 0x00]))) == "quickLook")
+        #expect(kind(preview("a.txt", Data(repeating: 0x61, count: 100_000))) == "text")
+        #expect(kind(preview("a.txt", Data(repeating: 0x61, count: 100_001))) == "quickLook")
     }
 
     @Test @MainActor func imagesAndPDFsIfTheyLoad() {
-        #expect(kind(InlinePreview.make(name: "photo.png", data: png)) == "image")
-        #expect(kind(InlinePreview.make(name: "photo.png", data: Data("not an image".utf8))) == "quickLook")
+        #expect(kind(preview("photo.png", png)) == "image")
+        #expect(kind(preview("photo.png", Data("not an image".utf8))) == "quickLook")
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-        #expect(kind(InlinePreview.make(name: "scan.pdf", data: view.dataWithPDF(inside: view.bounds))) == "pdf")
-        #expect(kind(InlinePreview.make(name: "scan.pdf", data: Data("not a pdf".utf8))) == "quickLook")
+        #expect(kind(preview("scan.pdf", view.dataWithPDF(inside: view.bounds))) == "pdf")
+        #expect(kind(preview("scan.pdf", Data("not a pdf".utf8))) == "quickLook")
     }
 }

@@ -85,11 +85,15 @@ struct EntryDetailView: View {
                                 Button { Task { await showPreview(attachment) } } label: { Image(systemName: "eye") }
                                     .buttonStyle(.borderless)
                                     .help("Preview")
+                                    .accessibilityIdentifier("detail.preview")
+                                    // Closing one popover must not close the next one.
                                     .popover(isPresented: Binding(get: { inline?.name == attachment.name },
-                                                                  set: { if !$0 { inline = nil } })) {
-                                        if let inline {
-                                            InlinePreviewView(preview: inline.content).frame(width: 560, height: 440)
+                                                                  set: { if !$0, inline?.name == attachment.name { inline = nil } })) {
+                                        Group {
+                                            if let inline { InlinePreviewView(preview: inline.content) }
                                         }
+                                        .frame(width: 560, height: 440)
+                                        .accessibilityIdentifier("detail.inlinePreview")
                                     }
                                 Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
                                     .buttonStyle(.borderless)
@@ -166,7 +170,8 @@ struct EntryDetailView: View {
         let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
         guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
               revealed.isCurrent(request) else { return }
-        if let content = bytes.withUnsafeBytes({ InlinePreview.make(name: attachment.name, data: Data($0)) }) {
+        if let content = InlinePreview.make(name: attachment.name, bytes: bytes) {
+            preview = nil // Quick Look's panel floats; close it (and remove its copy)
             inline = (attachment.name, content)
             return
         }

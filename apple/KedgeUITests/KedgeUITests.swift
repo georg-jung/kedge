@@ -218,6 +218,12 @@ final class KedgeUITests: XCTestCase {
         app.choose(file)
         await eventually("attachment saved") { try await attachments() == ["recovery-codes.txt"] }
 
+        // Text is shown by Kedge itself, without a copy on disk.
+        app.element("detail.preview").click()
+        XCTAssertTrue(app.element("detail.inlinePreview").waitForExistence(timeout: 5), "preview opens in Kedge")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.element("detail.inlinePreview").waitForNonExistence(timeout: 5), "Escape closes it")
+
         let attachment = app.text("recovery-codes.txt")
         XCTAssertTrue(attachment.waitForExistence(timeout: 5))
         attachment.rightClick()
