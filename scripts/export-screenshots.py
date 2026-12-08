@@ -38,6 +38,9 @@ def main() -> int:
                 # "<attachment name>_<n>_<UUID>.<ext>"; keep the name.
                 name = attachment.get("suggestedHumanReadableName") or exported
                 name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.\w+$)", "", name)
+                # XCTest's own failure attachments repeat what ours have.
+                if extension == ".txt" and not name.startswith("failed-"):
+                    continue
                 name = re.sub(r"[^\w.-]", "_", name)
                 if Path(name).suffix.lower() != extension:
                     name += extension

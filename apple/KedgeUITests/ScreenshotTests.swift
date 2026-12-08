@@ -90,9 +90,9 @@ final class ScreenshotTests: XCTestCase {
                         _ = popover.waitForNonExistence(timeout: 5)
                     }
                 }
-                // Escape closes the popover only, so the editor is still open.
+                // Escape may have closed the editor along with the popover.
                 let cancel = app.element("editor.cancel")
-                if shown(cancel, "editor after closing the generator", timeout: 3) { cancel.click() }
+                if cancel.waitForExistence(timeout: 2) { cancel.click() }
             }
         }
 
