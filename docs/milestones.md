@@ -48,7 +48,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Entry history (view and restore). Done: earlier versions open read-only, with their secrets, and Restore works as in KeePass (the current state goes into the history).
 - Attachments (add, export, preview). Done: added from the detail view without replacing one of the same name, removed into the history like any edit, saved anywhere, previewed in Kedge from memory if they are plain text, images or PDFs, otherwise in Quick Look from a temporary copy that is deleted when the preview closes.
 - Custom string fields (protected flag); tags; expiry; custom icons (view). Done: expiry is edited in the entry editor; expired entries are struck through in the list and marked in the detail view, checked when shown, not on a timer.
-- Password generator, based on KeePassLib `PwGenerator` profiles.
+- Password generator. Done: in the entry editor and in its own window (⌥⌘G); random characters from the system's cryptographic generator, ASCII only, by default 20 characters with at least one of each kind, a small special set (`!$`, on the same keys on US, UK and German keyboards and untouched by URL encoding), and without look-alikes or the letters QWERTY and QWERTZ swap. Passphrases may come later.
 - Undo/redo (`UndoManager`), autosave after committed edits, `NSFilePresenter` live reload and merge.
 - Auto-lock on sleep, screen lock and idle (notification-driven); lock all (⌘L).
 - KeePass-style search options (fields, regex) in the engine; tokens in the search field.

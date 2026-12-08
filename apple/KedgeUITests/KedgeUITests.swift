@@ -90,11 +90,20 @@ final class KedgeUITests: XCTestCase {
             try await db.read().entries(titled: "Bank").first?.userName == "me"
         }
 
-        // Edit: the new entry is selected after adding.
+        // Edit, with a generated password: the new entry is selected after adding.
         app.typeKey("e", modifierFlags: .command)
+        let generate = app.element("editor.generate")
+        XCTAssertTrue(generate.waitForExistence(timeout: 10))
+        let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
+        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+        generate.click()
+        let use = app.element("generator.use")
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.click()
         app.fillEditor(userName: "someone")
-        await eventually("edit saved") {
-            try await db.read().entries(titled: "Bank").first?.userName == "someone"
+        await eventually("edit saved, with the generated password (20 characters by default)") {
+            let entry = try await db.read().entries(titled: "Bank").first
+            return entry?.userName == "someone" && entry?.field(StandardField.password)?.length == 20
         }
 
         // Delete: first into the recycle bin...
