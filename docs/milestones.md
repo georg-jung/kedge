@@ -50,7 +50,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Custom string fields (protected flag); tags; expiry; custom icons (view). Done: expiry is edited in the entry editor; expired entries are struck through in the list and marked in the detail view, checked when shown, not on a timer.
 - Password generator. Done: in the entry editor and in its own window (⌥⌘G); random characters from the system's cryptographic generator, ASCII only, by default 20 characters with at least one of each kind, a small special set (`!$`, on the same keys on US, UK and German keyboards, and with no meaning in a URL or form), and without look-alikes or the letters QWERTY and QWERTZ swap. Passphrases may come later.
 - Undo/redo (`UndoManager`), autosave after committed edits, `NSFilePresenter` live reload and merge.
-- Auto-lock on sleep, screen lock and idle (notification-driven); lock all (⌘L). Done except idle: sleep, screen lock and switching users lock every database, as does ⌘L. Unsaved changes are saved first; a database whose changes can't be saved stays unlocked rather than lose them. Locking when idle needs a setting and comes later.
+- Auto-lock on sleep, screen lock and idle (notification-driven); lock all (⌘L). Done except idle: sleep, screen lock and switching users lock every database, as does ⌘L. What loses nothing is locked at once; unsaved changes are saved first, and a database whose changes can't be saved stays unlocked rather than lose them. An open entry editor delays its database's lock until it closes, and a copied secret is cleared. Locking when idle needs a setting and comes later.
 - KeePass-style search options (fields, regex) in the engine; tokens in the search field.
 
 ## M4: Touch ID and quick unlock

@@ -113,14 +113,47 @@ final class DatabaseDocument {
         return documents.filter(\.mustNotClose)
     }
 
-    /// Lock (⌘L) and automatic locking: locks every open document. Unsaved
-    /// changes are saved first; a document whose changes still can't be
-    /// saved stays unlocked rather than lose them, and is returned.
+    /// Lock (⌘L) and automatic locking (sleep, screen lock). What loses
+    /// nothing is locked right away, an unlock still running included; the
+    /// Mac may be asleep before any save finishes. Documents with unsaved
+    /// changes are locked once saved, and stay unlocked if that fails rather
+    /// than lose them. One with an open editor is locked when the editor
+    /// closes. The returned task finishes the saves; tests await it.
     @discardableResult
-    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) async -> [DatabaseDocument] {
-        _ = await saveBeforeQuit(documents)
-        for document in documents where document.canLock { document.lock() }
-        return documents.filter { $0.phase == .unlocked }
+    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) -> Task<Void, Never> {
+        Pasteboard.clearSecret()
+        var unsaved: [DatabaseDocument] = []
+        for document in documents {
+            if document.openEditors > 0 {
+                document.lockWhenEditorsClose = true
+            } else if document.canLock || document.phase == .unlocking {
+                document.lock()
+            } else if document.mustNotClose {
+                unsaved.append(document)
+            }
+        }
+        return Task {
+            for document in unsaved {
+                await document.save()
+                if document.canLock { document.lock() }
+            }
+        }
+    }
+
+    /// Entry editors open on this document: locking would drop what's typed
+    /// there, so a lock waits for them (KeePass does the same with dialogs).
+    private(set) var openEditors = 0
+    private var lockWhenEditorsClose = false
+
+    func editorOpened() { openEditors += 1 }
+
+    /// Runs a lock that waited for the editor; returns its task, for tests.
+    @discardableResult
+    func editorClosed() -> Task<Void, Never>? {
+        openEditors -= 1
+        guard openEditors == 0, lockWhenEditorsClose else { return nil }
+        lockWhenEditorsClose = false
+        return Self.lockAll([self])
     }
 
     /// The window subtitle: a save problem first, then unsaved edits, then
@@ -209,6 +242,7 @@ final class DatabaseDocument {
         session = nil
         saveTask = nil
         editsInFlight = 0
+        lockWhenEditorsClose = false
         lastMergeNote = nil
         changeCount = 0
         savedCount = 0
