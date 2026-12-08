@@ -6,9 +6,9 @@ import Foundation
 /// there's nothing for Unicode normalization to trip over.
 public struct PasswordGenerator: Codable, Sendable, Equatable {
     /// On the same keys (Shift+1, Shift+4) on US, UK and German layouts.
-    /// Unlike + % & = #, they mean nothing in a URL or form, so they survive
-    /// even sloppy encoding. Sites that want a special
-    /// character count these; some don't count "-", "_" or ".".
+    /// Unlike + % & = #, they have no special meaning in web forms. Sites
+    /// that want a special character count these; some don't count "-", "_"
+    /// or ".".
     public static let defaultSpecialCharacters = "!$"
     /// Look-alikes (O0, Il1|) and the letters QWERTY and QWERTZ swap (y, z).
     public static let hardToType: Set<Character> = ["O", "0", "I", "l", "1", "|", "y", "Y", "z", "Z"]

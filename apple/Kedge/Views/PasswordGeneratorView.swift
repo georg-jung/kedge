@@ -59,17 +59,14 @@ struct PasswordGeneratorView: View {
                     if onUse == nil {
                         Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.borderless)
-                        .keyboardShortcut(.defaultAction) // Return, as before
+                        .keyboardShortcut(.defaultAction) // Return copies
                         .disabled(password == nil)
                         .help("Copy (Return)")
                     }
                 }
                 if password != nil {
-                    LabeledContent {
-                        Text("\(Int(generator.entropyBits)) bits")
-                    } label: {
-                        Info("Strength", "How many guesses it takes, in bits: each bit doubles them. Around 100 bits is beyond any attack, even against a stolen database file.")
-                    }
+                    LabeledContent { Text("\(Int(generator.entropyBits)) bits") } label: { Info("Strength") }
+                        .help("Each bit doubles the number of guesses needed. Around 100 bits is out of reach of any attack, even offline.")
                 }
             }
             Section {
@@ -81,26 +78,22 @@ struct PasswordGeneratorView: View {
                 Toggle("Upper Case (A–Z)", isOn: $generator.upper)
                 Toggle("Lower Case (a–z)", isOn: $generator.lower)
                 Toggle("Digits (0–9)", isOn: $generator.digits)
-                Toggle(isOn: $generator.special) {
-                    Info("Special Characters", "The default ! and $ are on the same keys on US, UK and German keyboards, and unlike + % & = # they mean nothing in a web address or form, so sites that handle them carelessly still get them right. Many sites require at least one.")
-                }
+                Toggle(isOn: $generator.special) { Info("Special Characters") }
+                    .help("The default ! and $ are typed the same way (Shift-1, Shift-4) on US, UK and German keyboards, and unlike + % & = # they have no special meaning in web forms. Many sites require at least one.")
                 if generator.special {
                     HStack {
                         // Monospace only the value: the label takes the field's font.
-                        TextField(text: $generator.specialCharacters) {
-                            Info("Characters", "Any ASCII punctuation and symbols. Others, such as letters, spaces, umlauts or €, are left out: they can be typed differently on other keyboards or changed by a site.").font(.body)
-                        }
+                        TextField(text: $generator.specialCharacters) { Info("Characters").font(.body) }
                             .font(.body.monospaced())
+                            .help("ASCII punctuation and symbols only; anything else, such as a space, ü or €, is left out.")
                         Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
                             .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
                     }
                 }
-                Toggle(isOn: $generator.easyToType) {
-                    Info("Easy to Read and Type", "Leaves out characters that look alike (O and 0, I, l, 1 and |) and the letters y and z, which German keyboards swap with English ones. For passwords you read off a screen or type on another computer.")
-                }
-                Toggle(isOn: $generator.oneOfEach) {
-                    Info("At Least One of Each", "Every chosen kind appears at least once, as many sites require. Costs about one bit of strength.")
-                }
+                Toggle(isOn: $generator.easyToType) { Info("Easy to Read and Type") }
+                    .help("Leaves out look-alikes (O 0, I l 1 |) and y and z, which swap places on German keyboards. For passwords you read off a screen or type on another computer.")
+                Toggle(isOn: $generator.oneOfEach) { Info("At Least One of Each") }
+                    .help("Every chosen kind appears at least once, as many sites require.")
             }
         }
         .formStyle(.grouped)
@@ -112,23 +105,17 @@ struct PasswordGeneratorView: View {
     private func regenerate() { password = generator.generate() }
 }
 
-/// A row label with an ⓘ that explains it on hover.
+/// A row label with an ⓘ, a hint that the row explains itself on hover
+/// (`.help` on the row, which VoiceOver reads as the hint).
 private struct Info: View {
     let title: LocalizedStringKey
-    let text: LocalizedStringKey
 
-    init(_ title: LocalizedStringKey, _ text: LocalizedStringKey) {
-        self.title = title
-        self.text = text
-    }
+    init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
         HStack(spacing: 4) {
             Text(title)
-            Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
-                .help(text)
-                .accessibilityLabel(text)
+            Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityHidden(true)
         }
     }
 }
