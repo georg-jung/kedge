@@ -97,11 +97,11 @@ final class KedgeUITests: XCTestCase {
         let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
         generate.click()
-        // A button, not any element: the identifier also shows up on the editor's form,
-        // which hosts the popover.
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
         XCTAssertTrue(use.waitForExistence(timeout: 5))
-        use.click()
+        // By coordinate: the popover hangs off the editor's form in the accessibility
+        // tree, and a plain click() first tries to scroll that form, which fails.
+        use.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         app.fillEditor(userName: "someone")
         await eventually("edit saved, with the generated password (20 characters by default)") {
             let entry = try await db.read().entries(titled: "Bank").first
