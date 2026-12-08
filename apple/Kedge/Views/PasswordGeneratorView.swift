@@ -57,18 +57,19 @@ struct PasswordGeneratorView: View {
                         .disabled(password == nil)
                         .help("Generate Another")
                     if onUse == nil {
-                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: {
-                            Image(systemName: "doc.on.doc")
-                        }
+                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.borderless)
                         .keyboardShortcut(.defaultAction) // Return, as before
                         .disabled(password == nil)
-                        .help("Copy")
-                        .accessibilityIdentifier("generator.copy")
+                        .help("Copy (Return)")
                     }
                 }
                 if password != nil {
-                    LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
+                    LabeledContent {
+                        Text("\(Int(generator.entropyBits)) bits")
+                    } label: {
+                        Info("Strength", "How many guesses it takes, in bits: each bit doubles them. Around 100 bits is beyond any attack, even against a stolen database file.")
+                    }
                 }
             }
             Section {
@@ -80,19 +81,26 @@ struct PasswordGeneratorView: View {
                 Toggle("Upper Case (A–Z)", isOn: $generator.upper)
                 Toggle("Lower Case (a–z)", isOn: $generator.lower)
                 Toggle("Digits (0–9)", isOn: $generator.digits)
-                Toggle("Special Characters", isOn: $generator.special)
+                Toggle(isOn: $generator.special) {
+                    Info("Special Characters", "The default ! and $ are on the same keys on US, UK and German keyboards, and unlike + % & = # they mean nothing in a web address or form, so sites that handle them carelessly still get them right. Many sites require at least one.")
+                }
                 if generator.special {
                     HStack {
-                        // Monospaced only the value: the label takes the field's font.
-                        TextField(text: $generator.specialCharacters) { Text("Characters").font(.body) }
+                        // Monospace only the value: the label takes the field's font.
+                        TextField(text: $generator.specialCharacters) {
+                            Info("Characters", "Any ASCII punctuation and symbols. Others, such as letters, spaces, umlauts or €, are left out: they can be typed differently on other keyboards or changed by a site.").font(.body)
+                        }
                             .font(.body.monospaced())
                         Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
                             .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
                     }
                 }
-                Toggle("Easy to Read and Type", isOn: $generator.easyToType)
-                    .help("Leaves out O 0 I l 1 | and the letters y and z, which QWERTY and QWERTZ keyboards swap")
-                Toggle("At Least One of Each", isOn: $generator.oneOfEach)
+                Toggle(isOn: $generator.easyToType) {
+                    Info("Easy to Read and Type", "Leaves out characters that look alike (O and 0, I, l, 1 and |) and the letters y and z, which German keyboards swap with English ones. For passwords you read off a screen or type on another computer.")
+                }
+                Toggle(isOn: $generator.oneOfEach) {
+                    Info("At Least One of Each", "Every chosen kind appears at least once, as many sites require. Costs about one bit of strength.")
+                }
             }
         }
         .formStyle(.grouped)
@@ -102,4 +110,25 @@ struct PasswordGeneratorView: View {
     }
 
     private func regenerate() { password = generator.generate() }
+}
+
+/// A row label with an ⓘ that explains it on hover.
+private struct Info: View {
+    let title: LocalizedStringKey
+    let text: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey, _ text: LocalizedStringKey) {
+        self.title = title
+        self.text = text
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title)
+            Image(systemName: "info.circle")
+                .foregroundStyle(.secondary)
+                .help(text)
+                .accessibilityLabel(text)
+        }
+    }
 }

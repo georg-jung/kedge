@@ -42,7 +42,7 @@ struct EntryEditorView: View {
                         .accessibilityIdentifier("editor.userName")
                     HStack {
                         if showPassword {
-                            // Monospaced only the value: the label takes the field's font.
+                            // Monospace only the value: the label takes the field's font.
                             TextField(text: $form.password) { Text("Password").font(.body) }
                                 .font(.body.monospaced())
                                 .accessibilityIdentifier("editor.password")
