@@ -2,8 +2,9 @@
 import KedgeCore
 import SwiftUI
 
-/// The password generator: in the entry editor (Use) and in its own window
-/// (Copy). The options are kept in the app's settings, not in a database.
+/// The password generator: in the entry editor (Use, in a bar below the
+/// form, as in sheets) and in its own window (a Copy button next to the
+/// password). The options are kept in the app's settings, not in a database.
 struct PasswordGeneratorView: View {
     /// Fills the editor's password; nil in the window, which copies instead.
     var onUse: ((String) -> Void)?
@@ -13,6 +14,36 @@ struct PasswordGeneratorView: View {
     @State private var password: String?
 
     var body: some View {
+        VStack(spacing: 0) {
+            form
+            if let onUse {
+                HStack {
+                    Spacer()
+                    Button("Use Password") { if let password { onUse(password) } }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(password == nil)
+                        .accessibilityIdentifier("generator.use")
+                }
+                .padding()
+            }
+        }
+        .frame(width: 420)
+        .onAppear {
+            // A garbled length is ignored, so the messages above cover the rest.
+            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
+               PasswordGenerator.lengths.contains(saved.length), saved != generator {
+                generator = saved // generates in onChange
+            } else {
+                regenerate()
+            }
+        }
+        .onChange(of: generator) {
+            stored = (try? JSONEncoder().encode(generator)) ?? Data()
+            regenerate()
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 HStack {
@@ -26,6 +57,15 @@ struct PasswordGeneratorView: View {
                         .buttonStyle(.borderless)
                         .disabled(password == nil)
                         .help("Generate Another")
+                    if onUse == nil {
+                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(password == nil)
+                        .help("Copy")
+                        .accessibilityIdentifier("generator.copy")
+                    }
                 }
                 if password != nil {
                     LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
@@ -43,7 +83,9 @@ struct PasswordGeneratorView: View {
                 Toggle("Special Characters", isOn: $generator.special)
                 if generator.special {
                     HStack {
-                        TextField("Special Characters", text: $generator.specialCharacters).font(.body.monospaced())
+                        // Monospaced only the value: the label takes the field's font.
+                        TextField(text: $generator.specialCharacters) { Text("Characters").font(.body) }
+                            .font(.body.monospaced())
                         Button("Reset") { generator.specialCharacters = PasswordGenerator.defaultSpecialCharacters }
                             .disabled(generator.specialCharacters == PasswordGenerator.defaultSpecialCharacters)
                     }
@@ -54,33 +96,9 @@ struct PasswordGeneratorView: View {
             }
         }
         .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Spacer()
-                Button(onUse == nil ? "Copy" : "Use Password") {
-                    guard let password else { return }
-                    if let onUse { onUse(password) } else { Pasteboard.copy(password, secret: true) }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(password == nil)
-                .accessibilityIdentifier(onUse == nil ? "generator.copy" : "generator.use")
-            }
-            .padding()
-        }
-        .frame(width: 420)
-        .onAppear {
-            // A garbled length is ignored, so the messages above cover the rest.
-            if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
-               PasswordGenerator.lengths.contains(saved.length), saved != generator {
-                generator = saved // generates in onChange
-            } else {
-                regenerate()
-            }
-        }
-        .onChange(of: generator) {
-            stored = (try? JSONEncoder().encode(generator)) ?? Data()
-            regenerate()
-        }
+        // As tall as its rows, so the window and the popover fit them
+        // instead of scrolling.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func regenerate() { password = generator.generate() }
