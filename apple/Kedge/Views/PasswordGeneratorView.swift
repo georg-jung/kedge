@@ -12,6 +12,7 @@ struct PasswordGeneratorView: View {
     @State private var generator = PasswordGenerator()
     @State private var password: String?
     @FocusState private var editingCharacters: Bool
+    @State private var appeared = Date.distantPast
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,9 +30,7 @@ struct PasswordGeneratorView: View {
         }
         .frame(width: 420)
         .onAppear {
-            // macOS focuses the only text field when the window opens, with its
-            // text selected; start without, once the window is up.
-            DispatchQueue.main.async { editingCharacters = false }
+            appeared = .now
             // A garbled length is ignored, so the form's messages cover the rest.
             if let saved = try? JSONDecoder().decode(PasswordGenerator.self, from: stored),
                PasswordGenerator.lengths.contains(saved.length), saved != generator {
@@ -39,6 +38,12 @@ struct PasswordGeneratorView: View {
             } else {
                 regenerate()
             }
+        }
+        // macOS focuses the only text field, its text selected, when the window
+        // becomes key, which is later when it's opened from the menu. Focus
+        // that soon after opening is that, not a click: give it up.
+        .onChange(of: editingCharacters) {
+            if editingCharacters, Date.now.timeIntervalSince(appeared) < 1 { editingCharacters = false }
         }
         .onChange(of: generator) {
             stored = (try? JSONEncoder().encode(generator)) ?? Data()
