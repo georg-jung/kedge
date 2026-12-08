@@ -198,6 +198,47 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(groups.filter { $0 == "Job" || $0 == "Work" }, ["Job"])
     }
 
+    /// Attachments in and out, and the history: a removed attachment comes
+    /// back by restoring the version before the removal.
+    func testARemovedAttachmentComesBackFromTheHistory() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        // Next to the database: removed with it.
+        let file = db.url.deletingLastPathComponent().appending(path: "recovery-codes.txt")
+        try Data("codes".utf8).write(to: file)
+        func attachments() async throws -> [String]? {
+            try await db.read().entries(titled: "GitHub").first?.attachments.map(\.name)
+        }
+
+        app.row("GitHub").click()
+        let add = app.element("detail.addAttachments")
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        app.choose(file)
+        await eventually("attachment saved") { try await attachments() == ["recovery-codes.txt"] }
+
+        let attachment = app.text("recovery-codes.txt")
+        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
+        attachment.rightClick()
+        app.menuItems.matching(NSPredicate(format: "title == 'Remove'")).firstMatch.click()
+        await eventually("attachment removed") { try await attachments() == [] }
+
+        // The history opens on the newest earlier version: the one with the attachment.
+        let history = app.element("detail.history")
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.click()
+        let restore = app.element("history.restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.text("recovery-codes.txt").waitForExistence(timeout: 5), "the version with the attachment is shown")
+        restore.click()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5), "sheet closes")
+        await eventually("restore saved, every earlier state kept in the history") {
+            let entry = try await db.read().entries(titled: "GitHub").first
+            return entry?.attachments.map(\.name) == ["recovery-codes.txt"] && entry?.historyCount == 3
+        }
+    }
+
     func testAChangeMadeElsewhereIsMergedOnSave() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)

@@ -115,7 +115,14 @@ extension XCUIApplication {
         let open = element("launcher.open")
         XCTAssertTrue(open.waitForExistence(timeout: 10), "launcher window", file: file, line: line)
         open.click()
+        choose(url, file: file, line: line)
+        let unlock = element("unlock.password")
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10), "unlock view", file: file, line: line)
+    }
 
+    /// Picks a file in the Open panel that is coming up: ⌘⇧G, enter the
+    /// path, confirm.
+    func choose(_ url: URL, file: StaticString = #filePath, line: UInt = #line) {
         let panel = dialogs.firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "open panel", file: file, line: line)
         typeKey("g", modifierFlags: [.command, .shift])
@@ -126,11 +133,10 @@ extension XCUIApplication {
         typeKey(.return, modifierFlags: [])
 
         // Go to selects the file; Return again is the panel's Open. Only if
-        // the panel is still up, so a stray Return can't reach the unlock view.
+        // the panel is still up, so a stray Return can't reach the window.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         if panel.exists { typeKey(.return, modifierFlags: []) }
-        let unlock = element("unlock.password")
-        XCTAssertTrue(unlock.waitForExistence(timeout: 10), "unlock view", file: file, line: line)
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "open panel closes", file: file, line: line)
     }
 
     func unlock(password: String = TestDatabase.password, file: StaticString = #filePath, line: UInt = #line) {

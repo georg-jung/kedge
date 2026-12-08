@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
 import KedgeCore
+import QuickLook
 import SwiftUI
 
 struct EntryDetailView: View {
     let document: DatabaseDocument
     let entry: EntryRecord
     let index: SnapshotIndex
-    let onEdit: () -> Void
+    /// Set to show one of the entry's history versions, read-only.
+    var version: Int?
+    var onEdit: () -> Void = {}
+    var onShowHistory: () -> Void = {}
 
     @State private var revealed = RevealedValues()
+    /// A temporary copy of the attachment being previewed.
+    @State private var preview: URL?
+
+    /// The entry itself, not a history version, and not in the recycle bin.
+    private var editable: Bool { version == nil && !index.isRecycled(entry) }
 
     var body: some View {
         Form {
@@ -64,10 +73,28 @@ struct EntryDetailView: View {
                 }
             }
 
-            if !entry.attachments.isEmpty {
+            if !entry.attachments.isEmpty || editable {
                 Section("Attachments") {
-                    ForEach(entry.attachments) { a in
-                        LabeledContent(a.name, value: Int64(a.size).formatted(.byteCount(style: .file)))
+                    ForEach(entry.attachments) { attachment in
+                        LabeledContent(attachment.name) {
+                            HStack {
+                                Text(attachment.size.formatted(.byteCount(style: .file)))
+                                    .foregroundStyle(.secondary)
+                                Button { Task { await showPreview(attachment) } } label: { Image(systemName: "eye") }
+                                    .buttonStyle(.borderless)
+                                    .help("Quick Look")
+                                Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
+                                    .buttonStyle(.borderless)
+                                    .help("Save As…")
+                            }
+                        }
+                        .contextMenu {
+                            if editable { Button("Remove") { remove(attachment) } }
+                        }
+                    }
+                    if editable {
+                        Button("Add Attachments…", action: add)
+                            .accessibilityIdentifier("detail.addAttachments")
                     }
                 }
             }
@@ -78,24 +105,79 @@ struct EntryDetailView: View {
                 }
                 LabeledContent("Modified", value: entry.times.modified.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Created", value: entry.times.created.formatted(date: .abbreviated, time: .shortened))
-                if entry.historyCount > 0 {
-                    LabeledContent("History", value: String(localized: "\(entry.historyCount) versions"))
+                if version == nil, entry.historyCount > 0 {
+                    LabeledContent("History") {
+                        Button(String(localized: "\(entry.historyCount) versions…"), action: onShowHistory)
+                            .buttonStyle(.link)
+                            .accessibilityIdentifier("detail.history")
+                    }
                 }
             }
             .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
         .toolbar {
-            ToolbarItem {
-                Button("Edit", action: onEdit)
-                    .keyboardShortcut("e")
-                    .disabled(index.isRecycled(entry))
+            if version == nil {
+                ToolbarItem {
+                    Button("Edit", action: onEdit)
+                        .keyboardShortcut("e")
+                        .disabled(index.isRecycled(entry))
+                }
             }
         }
+        .quickLookPreview($preview)
+        // The copy is only for the preview. onChange doesn't run for a view
+        // that is going away (lock, closing the window), so remove it there too.
+        .onChange(of: preview) { old, _ in if let old { AttachmentFiles.removeTemporaryCopy(old) } }
         // Hiding also drops the strings and cancels reveals still in progress.
-        .onChange(of: entry.uuid) { revealed.hideAll() }
+        .onChange(of: entry.uuid) {
+            revealed.hideAll()
+            preview = nil
+        }
         .onChange(of: document.snapshotVersion) { revealed.hideAll() }
-        .onDisappear { revealed.hideAll() }
+        .onDisappear {
+            revealed.hideAll()
+            if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
+            preview = nil
+        }
+    }
+
+    private func showPreview(_ attachment: AttachmentRecord) async {
+        // No copy on disk for a detail that changed or closed meanwhile.
+        let request = revealed.request(attachment.name, entry: entry.uuid, version: document.snapshotVersion)
+        guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version),
+              revealed.isCurrent(request) else { return }
+        // Two reads can finish before onChange sees the first copy.
+        if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
+        do { preview = try AttachmentFiles.temporaryCopy(bytes, named: attachment.name) }
+        catch {
+            preview = nil
+            document.error = error.localizedDescription
+        }
+    }
+
+    private func save(_ attachment: AttachmentRecord) async {
+        guard let url = FilePanels.chooseAttachmentLocation(suggestedName: attachment.name),
+              let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+        do { try AttachmentFiles.write(bytes, to: url) }
+        catch { document.error = error.localizedDescription }
+    }
+
+    /// A modal panel, like the app's other panels: no menu command can
+    /// put a sheet on the window meanwhile.
+    private func add() {
+        do {
+            let files = try FilePanels.chooseAttachments()
+            guard !files.isEmpty else { return }
+            let changes = BrowserLogic.addAttachments(files, existing: entry.attachments.map(\.name))
+            Task { await document.apply(.updateEntry(entry.uuid, changes: changes)) }
+        } catch {
+            document.error = error.localizedDescription
+        }
+    }
+
+    private func remove(_ attachment: AttachmentRecord) {
+        Task { await document.apply(.updateEntry(entry.uuid, changes: EntryChanges(removeAttachments: [attachment.name]))) }
     }
 
     private func shown(_ field: FieldRecord) -> String? {
@@ -109,14 +191,14 @@ struct EntryDetailView: View {
         }
         // For what is shown now: a late answer after the detail changed is dropped.
         let request = revealed.request(field.key, entry: entry.uuid, version: document.snapshotVersion)
-        if let value = await document.secret(field.key, of: entry.uuid) {
+        if let value = await document.secret(field.key, of: entry.uuid, version: version) {
             revealed.reveal(value.utf8String(), for: request)
         }
     }
 
     private func copy(_ field: FieldRecord) async {
         if field.protected {
-            if let value = await document.secret(field.key, of: entry.uuid) {
+            if let value = await document.secret(field.key, of: entry.uuid, version: version) {
                 Pasteboard.copy(value.utf8String(), secret: true)
             }
         } else {

@@ -23,6 +23,7 @@ import Testing
         revealed.hideAll()                                     // user selects B
         revealed.hideAll()                                     // and A again
         revealed.reveal("key", for: revealed.request("API Key", entry: "A", version: 1))
+        #expect(!revealed.isCurrent(pending))
         revealed.reveal("late", for: pending) // the old read completes
         #expect(revealed.value("Password", entry: "A", version: 1) == nil)
         #expect(revealed.value("API Key", entry: "A", version: 1) == "key")

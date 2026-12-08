@@ -3,7 +3,8 @@
 // The browser's logic, separate from its SwiftUI views so it can be unit
 // tested (KedgeTests/BrowserLogicTests.swift): what the sidebar and the entry
 // table show, how search works, where new entries and groups go, which
-// deletes are permanent, and where an item can be moved.
+// deletes are permanent, where an item can be moved, and what added
+// attachments are called.
 import AppKit
 import CoreTransferable
 import Foundation
@@ -250,6 +251,32 @@ enum BrowserLogic {
     static func targetGroupForNewItem(index: SnapshotIndex, selection: SidebarItem?) -> ItemID? {
         if let id = selectedGroup(selection), index.groups[id] != nil, !index.isInRecycleBin(id) { return id }
         return index.rootGroup
+    }
+
+    /// Adds files as attachments under their own names, numbered like
+    /// Finder ("scan 2.pdf") where a name is taken: adding never replaces
+    /// an attachment.
+    static func addAttachments(_ files: [(name: String, data: Data)], existing: [String]) -> EntryChanges {
+        var taken = Set(existing)
+        var added: [String: Data] = [:]
+        for file in files {
+            let name = uniqueName(file.name, taken: taken)
+            taken.insert(name)
+            added[name] = file.data
+        }
+        return EntryChanges(attachments: added)
+    }
+
+    private static func uniqueName(_ name: String, taken: Set<String>) -> String {
+        guard taken.contains(name) else { return name }
+        let ext = (name as NSString).pathExtension
+        let base = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
+        var number = 2
+        while true {
+            let candidate = ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)"
+            if !taken.contains(candidate) { return candidate }
+            number += 1
+        }
     }
 
     /// A group name as entered, or nil if there is nothing to use.

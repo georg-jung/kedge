@@ -28,6 +28,22 @@ enum FilePanels {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    /// Files to attach, with their names.
+    static func chooseAttachments() throws -> [(name: String, data: Data)] {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Add Attachments")
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK else { return [] }
+        return try panel.urls.map { ($0.lastPathComponent, try Data(contentsOf: $0)) }
+    }
+
+    static func chooseAttachmentLocation(suggestedName: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedName
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     static func chooseNewDatabaseLocation(suggestedName: String, title: String = String(localized: "New KeePass Database")) -> URL? {
         let panel = NSSavePanel()
         panel.title = title

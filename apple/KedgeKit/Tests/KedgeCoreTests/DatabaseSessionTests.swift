@@ -114,6 +114,47 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot() == before)
     }
 
+    /// History versions and their secrets, and restoring one.
+    @Test func historyAndRestore() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let entry = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+            StandardField.title: FieldValue("Old"), StandardField.password: FieldValue("one"),
+        ]))).created)
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [
+            StandardField.title: FieldValue("New"), StandardField.password: FieldValue("two"),
+        ])))
+
+        let history = try await db.history(of: entry)
+        #expect(history.map(\.title) == ["Old"])
+        #expect(history[0].field(StandardField.password)?.value == nil)
+        #expect(try await db.field(StandardField.password, of: entry, version: 0).utf8String() == "one")
+        // -1 is the ABI's "the entry itself"; here it is a version that doesn't exist.
+        await #expect(throws: EngineError.self) { _ = try await db.field(StandardField.password, of: entry, version: -1) }
+
+        try await db.apply(.restoreEntry(entry, version: 0))
+        #expect(try await db.history(of: entry).map(\.title) == ["Old", "New"])
+        #expect(try await db.field(StandardField.password, of: entry).utf8String() == "one")
+        #expect(try await db.snapshot().entries.first { $0.uuid == entry }?.title == "Old")
+    }
+
+    /// Attachments in and out, through a save, and from the history.
+    @Test func attachments() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let bytes = Data([0, 1, 2, 255])
+        let entry = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(
+            attachments: ["a.bin": bytes, "b.txt": Data("text".utf8)]))).created)
+        try await db.apply(.updateEntry(entry, changes: EntryChanges(removeAttachments: ["b.txt"])))
+
+        let reopened = try await DatabaseSession.open(try await db.save(), key: key)
+        let e = try #require(try await reopened.snapshot().entries.first { $0.uuid == entry })
+        #expect(e.attachments.map(\.name) == ["a.bin"])
+        #expect(e.attachments.first?.size == 4)
+        #expect(try await reopened.attachment("a.bin", of: entry).withUnsafeBytes { Data($0) } == bytes)
+        #expect(try await reopened.attachment("b.txt", of: entry, version: 0).utf8String() == "text")
+    }
+
     /// Every group command and a move, across the ABI and through a save.
     @Test func groupsAndMoves() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
