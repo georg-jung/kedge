@@ -80,7 +80,7 @@ final class DatabaseDocument {
     /// no copy.
     var autoFillCache: (any AutoFillStore)?
 
-    /// Open documents, for the quit guard.
+    /// Open documents, for the quit guard and Lock All.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
 
     var hasUnsavedChanges: Bool { changeCount != savedCount }
@@ -102,7 +102,8 @@ final class DatabaseDocument {
     var canAddEntry: Bool { phase == .unlocked }
     /// Save needs unsaved changes and a file it may write to.
     var canSave: Bool { hasUnsavedChanges && saveBlock == nil }
-    /// Lock only when it loses nothing: locking drops unsaved changes.
+    /// Lock only when it loses nothing: locking drops unsaved changes. For
+    /// Lock All, which waits until then.
     var canLock: Bool { phase == .unlocked && !mustNotClose }
 
     /// The quit guard: saves every document that must not close, and returns
@@ -111,6 +112,38 @@ final class DatabaseDocument {
     static func saveBeforeQuit(_ documents: [DatabaseDocument]) async -> [DatabaseDocument] {
         for document in documents where document.mustNotClose { await document.save() }
         return documents.filter(\.mustNotClose)
+    }
+
+    /// Lock (⌘L) and automatic locking (sleep, screen lock). Each document
+    /// locks as soon as that loses nothing: what's saved right away (an
+    /// unlock still running too; the Mac may be asleep before any save
+    /// finishes), one being saved when its save is done, and one with an open
+    /// entry editor when the editor closes. A document whose changes couldn't
+    /// be saved stays unlocked rather than lose them.
+    static func lockAll(_ documents: [DatabaseDocument] = Array(openDocuments.values)) {
+        Pasteboard.clearSecret()
+        for document in documents where document.phase != .locked && !document.needsAttention {
+            document.lockRequested = true
+            document.lockIfRequested()
+        }
+    }
+
+    /// Lock All is waiting for this document to lose nothing by locking.
+    @ObservationIgnored private var lockRequested = false
+    /// An entry editor is open: locking would drop what's typed there, so a
+    /// lock waits for it (KeePass does the same with dialogs).
+    @ObservationIgnored private var editorOpen = false
+
+    func editorOpened() { editorOpen = true }
+
+    func editorClosed() {
+        editorOpen = false
+        lockIfRequested()
+    }
+
+    private func lockIfRequested() {
+        guard lockRequested, !editorOpen, canLock || phase == .unlocking else { return }
+        lock()
     }
 
     /// The window subtitle: a save problem first, then unsaved edits, then
@@ -199,6 +232,9 @@ final class DatabaseDocument {
         session = nil
         saveTask = nil
         editsInFlight = 0
+        lockRequested = false
+        editorOpen = false // the editor goes away with the unlocked window
+        error = nil // shown on the lock screen otherwise, as if unlocking had failed
         lastMergeNote = nil
         changeCount = 0
         savedCount = 0
@@ -252,6 +288,8 @@ final class DatabaseDocument {
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
         guard let session else { return nil }
         let gen = generation
+        // A lock waiting for this edit: it may change nothing, fail, or be saved.
+        defer { if gen == generation { lockIfRequested() } }
         // In flight until the change is counted; from then on
         // hasUnsavedChanges covers it. Not until our own save returns:
         // another waiter on that save (the quit guard) would see a saved
@@ -300,7 +338,14 @@ final class DatabaseDocument {
     /// actor, so a waiter never sees a finished task and an edit after that
     /// point starts a new loop.
     private func saveLoop(generation gen: Int) async -> Bool {
-        defer { if gen == generation { saveTask = nil } }
+        defer {
+            if gen == generation {
+                saveTask = nil
+                // A lock waiting for this save: if it failed, the lock is
+                // dropped, so a retry much later doesn't lock unexpectedly.
+                if needsAttention { lockRequested = false } else { lockIfRequested() }
+            }
+        }
         while gen == generation, let session, hasUnsavedChanges, saveBlock == nil {
             saveStatus = .saving
             guard await saveOnce(session, generation: gen) else { return false } // .failed or .blocked

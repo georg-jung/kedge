@@ -115,6 +115,8 @@ struct EntryEditorView: View {
         }
         .frame(minWidth: 480, minHeight: 520)
         .task { await load() }
+        .onAppear { document.editorOpened() }
+        .onDisappear { document.editorClosed() }
     }
 
     private func load() async {

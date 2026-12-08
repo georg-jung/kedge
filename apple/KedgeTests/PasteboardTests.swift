@@ -45,6 +45,21 @@ import Testing
         #expect(pb.string(forType: .string) == nil)
     }
 
+    /// Locking clears a copied secret at once, but nothing copied after it.
+    @Test func lockClearsTheSecretNow() {
+        let pb = scratch()
+        defer { pb.releaseGlobally() }
+        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))?.cancel()
+        Pasteboard.clearSecret(from: pb)
+        #expect(pb.string(forType: .string) == nil)
+
+        Pasteboard.copy("s3cret", secret: true, to: pb, clearAfter: .seconds(60))?.cancel()
+        pb.clearContents()
+        pb.setString("mine", forType: .string)
+        Pasteboard.clearSecret(from: pb)
+        #expect(pb.string(forType: .string) == "mine")
+    }
+
     /// Something copied after the secret belongs to the user and stays.
     @Test func laterCopiesAreNotCleared() async {
         let pb = scratch()
