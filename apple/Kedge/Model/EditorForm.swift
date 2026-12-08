@@ -32,11 +32,15 @@ struct EditorForm {
     /// Comma-separated.
     var tags = ""
     var custom: [CustomField] = []
+    var expires = false
+    var expiry = EditorForm.wholeSeconds(Date())
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
     /// nil for a new entry.
     private var originalTags: [String]?
+    private var originalExpires = false
+    private var originalExpiry: Date?
 
     init() {}
 
@@ -49,7 +53,10 @@ struct EditorForm {
 
     /// An existing entry. `values` holds every field's value, protected ones
     /// included (fetched by the caller).
-    static func edit(fields: [FieldRecord], values: [String: String], tags: [String]) -> EditorForm {
+    /// KeePass keeps the expiry time while expiry is off; it shows again when
+    /// switched back on.
+    static func edit(fields: [FieldRecord], values: [String: String], tags: [String],
+                     expires: Bool, expiry: Date) -> EditorForm {
         var form = EditorForm()
         for field in fields {
             form.original[field.key] = values[field.key] ?? field.value ?? ""
@@ -65,6 +72,10 @@ struct EditorForm {
         }
         form.tags = tags.joined(separator: ", ")
         form.originalTags = tags
+        form.expires = expires
+        form.expiry = expiry
+        form.originalExpires = expires
+        form.originalExpiry = expiry
         return form
     }
 
@@ -106,6 +117,14 @@ struct EditorForm {
         } else if !newTags.isEmpty {
             changes.tags = newTags
         }
+        if expires != originalExpires { changes.expires = expires }
+        // The time only matters while expiry is on; KDBX stores whole seconds.
+        let newExpiry = Self.wholeSeconds(expiry)
+        if expires && newExpiry != originalExpiry { changes.expiry = newExpiry }
         return changes
+    }
+
+    private static func wholeSeconds(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
     }
 }

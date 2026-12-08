@@ -38,7 +38,7 @@ struct SnapshotBuilder {
 
     @discardableResult
     mutating func addEntry(_ title: String, in group: String? = nil, userName: String = "", notes: String = "",
-                           tags: [String] = [], password: String = "secret") -> String {
+                           tags: [String] = [], password: String = "secret", expiry: String? = nil) -> String {
         let id = ("E" + title).padded
         let groupID = group ?? root
         let fields: [[String: Any]] = [
@@ -50,7 +50,7 @@ struct SnapshotBuilder {
         ]
         let date = "2026-01-01T00:00:00Z"
         entries.append(["uuid": id, "group": groupID, "icon": 0, "tags": tags,
-                        "times": ["created": date, "modified": date, "expires": false, "expiry": date],
+                        "times": ["created": date, "modified": date, "expires": expiry != nil, "expiry": expiry ?? date],
                         "fields": fields, "attachments": [Any](), "historyCount": 0])
         let index = groups.firstIndex { $0["uuid"] as? String == groupID }!
         groups[index]["entries"] = (groups[index]["entries"] as! [String]) + [id]
@@ -279,6 +279,18 @@ private struct Fixture {
         #expect(changes == EntryChanges(attachments: [
             "scan 2.pdf": Data([1]), "scan 3.pdf": Data([2]), "notes 2": Data([3]), "key.txt": Data([4]),
         ]))
+    }
+
+    @Test func entriesExpireAtTheirExpiryTimeIfEnabled() throws {
+        var b = SnapshotBuilder()
+        b.addEntry("Never")
+        b.addEntry("Expiring", expiry: "2030-01-01T00:00:00Z")
+        let rows = SnapshotIndex(try b.build()).allRows
+        let expiry = try #require(ISO8601DateFormatter().date(from: "2030-01-01T00:00:00Z"))
+        let expired = { (now: Date) in rows.filter { $0.times.isExpired(at: now) }.map(\.title) }
+        #expect(expired(expiry.addingTimeInterval(-1)).isEmpty)
+        #expect(expired(expiry) == ["Expiring"])
+        #expect(expired(.distantFuture) == ["Expiring"])
     }
 
     @Test func groupNamesAreTrimmedAndNeverEmpty() {

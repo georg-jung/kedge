@@ -13,12 +13,15 @@ private func field(_ key: String, _ value: String?, protected: Bool = false) -> 
 }
 
 /// An entry as loaded: standard fields plus custom ones; protected values in `values`.
-private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], tags: [String] = []) -> EditorForm {
+private let storedExpiry = Date(timeIntervalSince1970: 1_900_000_000)
+
+private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], tags: [String] = [],
+                    expires: Bool = false) -> EditorForm {
     let fields = [field("Title", "Example"), field("UserName", "alice"), field("Password", nil, protected: true),
                   field("URL", "https://example.com"), field("Notes", "")] + custom
     var all = values
     all["Password"] = all["Password"] ?? "s3cret"
-    return EditorForm.edit(fields: fields, values: all, tags: tags)
+    return EditorForm.edit(fields: fields, values: all, tags: tags, expires: expires, expiry: storedExpiry)
 }
 
 @Suite struct EditorFormTests {
@@ -86,6 +89,31 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         #expect(form.changes.tags == ["work"])
         form.tags = ""
         #expect(form.changes.tags == [])
+    }
+
+    @Test func expiryIsSentOnlyWhenChanged() {
+        var form = loaded()
+        form.expires = true
+        #expect(form.changes == EntryChanges(expires: true)) // the kept time comes back as it was
+        form.expiry = storedExpiry.addingTimeInterval(86_400.75)
+        #expect(form.changes == EntryChanges(expires: true, expiry: storedExpiry.addingTimeInterval(86_400)))
+
+        var expiring = loaded(expires: true)
+        #expect(expiring.changes.isEmpty)
+        expiring.expiry = storedExpiry.addingTimeInterval(0.5) // same whole second
+        #expect(expiring.changes.isEmpty)
+        expiring.expiry = storedExpiry.addingTimeInterval(60)
+        expiring.expires = false // switching off doesn't send the time
+        #expect(expiring.changes == EntryChanges(expires: false))
+    }
+
+    @Test func newEntrySendsExpiryOnlyIfOn() {
+        var form = EditorForm.new(defaultUserName: "")
+        #expect(form.changes.expires == nil && form.changes.expiry == nil)
+        form.expires = true
+        form.expiry = Date(timeIntervalSince1970: 2_000_000_000.9)
+        #expect(form.changes.expires == true)
+        #expect(form.changes.expiry == Date(timeIntervalSince1970: 2_000_000_000))
     }
 
     @Test func customFieldNamesMustBeValid() {

@@ -64,6 +64,37 @@ public class CommandTests
         await Assert.That(s.Snapshot().Entries.Single(e => e.Uuid == uuid).HistoryCount).IsEqualTo(2);
     }
 
+    /// <summary>Expiry is an ordinary edit, as in KeePass's entry dialog.</summary>
+    [Test]
+    public async Task ExpiryEditsMatchKeePass()
+    {
+        byte[] file = Save(CreateRich(Key()));
+        using Session s = Session.Open(file, KeyInput());
+        string uuid = Entry(s, "Mail").Uuid;
+        var expiry = new DateTime(2031, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = true, Expiry = expiry } }).Changed).IsTrue();
+
+        PwDatabase keepass = Load(file, Key());
+        PwEntry pe = FindEntry(keepass, uuid);
+        pe.CreateBackup(null);
+        pe.Expires = true;
+        pe.ExpiryTime = expiry;
+        pe.Touch(true, false);
+        pe.MaintainBackups(keepass);
+        TakeTouchTimes(pe, s);
+        await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
+
+        TimesDto times = s.Snapshot().Entries.Single(e => e.Uuid == uuid).Times;
+        await Assert.That(times.Expires).IsTrue();
+        await Assert.That(times.Expiry).IsEqualTo(expiry);
+        // The same again changes nothing; switching it off keeps the time, as KeePass does.
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = true, Expiry = expiry } }).Changed).IsFalse();
+        s.Apply(new UpdateEntryCommand { Uuid = uuid, Changes = new() { Expires = false } });
+        times = s.Snapshot().Entries.Single(e => e.Uuid == uuid).Times;
+        await Assert.That(times.Expires).IsFalse();
+        await Assert.That(times.Expiry).IsEqualTo(expiry);
+    }
+
     [Test]
     public async Task NewEntryGetsDefaultsAndProtection()
     {
