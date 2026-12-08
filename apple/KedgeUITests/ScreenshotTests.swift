@@ -21,47 +21,55 @@ final class ScreenshotTests: XCTestCase {
         let filter = ProcessInfo.processInfo.environment["KEDGE_SCREENSHOTS"] ?? ""
         guard !filter.isEmpty else { throw XCTSkip("Screenshots only (KEDGE_SCREENSHOTS)") }
         wanted = filter == "all" ? [] : filter.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        continueAfterFailure = false
         self.appearance = appearance
         let db = try await TestDatabase.makeDemo()
         defer { db.remove() }
+        // A screen that can't be reached is reported (shown(_:_:)); the
+        // others are still taken.
 
-        // Locked: the launcher and the unlock view.
-        var app = launch(db, unlocked: false)
-        let unlockWindow = app.windows.containing(.any, identifier: "unlock.password").firstMatch
-        XCTAssertTrue(unlockWindow.waitForExistence(timeout: 20))
-        take("unlock", unlockWindow)
+        // The launcher, with no database open.
+        var app = launch(nil)
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
-        if launcher.exists { take("launcher", launcher) }
-        if wants("new-database") {
-            app.typeKey("n", modifierFlags: [.command, .option])
-            XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))
-            take("new-database", launcher)
+        if shown(launcher, "launcher") {
+            take("launcher", launcher)
+            if wants("new-database") {
+                app.typeKey("n", modifierFlags: [.command, .option])
+                if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
+            }
         }
         app.terminate()
+
+        // Locked.
+        if wants("unlock") {
+            app = launch(db, unlocked: false)
+            let unlockWindow = app.windows.containing(.any, identifier: "unlock.password").firstMatch
+            if shown(unlockWindow, "unlock view", timeout: 20) { take("unlock", unlockWindow) }
+            app.terminate()
+        }
 
         // Unlocked.
         app = launch(db, unlocked: true)
         defer { app.terminate() }
         let window = app.windows.containing(.any, identifier: "entries").firstMatch
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        guard shown(app.row("GitHub"), "unlocked browser", timeout: 20) else { return }
         app.row("GitHub").click()
         take("browser", window)
 
         if wants("history") {
             let history = app.element("detail.history")
-            XCTAssertTrue(history.waitForExistence(timeout: 10))
-            history.click()
-            XCTAssertTrue(window.sheets.firstMatch.waitForExistence(timeout: 10))
-            take("history", window)
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(window.sheets.firstMatch.waitForNonExistence(timeout: 5))
+            if shown(history, "History link") {
+                history.click()
+                if shown(window.sheets.firstMatch, "history sheet") {
+                    take("history", window)
+                    app.typeKey(.escape, modifierFlags: [])
+                    _ = window.sheets.firstMatch.waitForNonExistence(timeout: 5)
+                }
+            }
         }
 
         if wants("search") {
             app.searchFields.firstMatch.replaceText("mail")
-            XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
-            take("search", window)
+            if shown(app.element("search.summary"), "search results") { take("search", window) }
             app.element("search.clear").click()
         }
 
@@ -69,32 +77,57 @@ final class ScreenshotTests: XCTestCase {
             app.row("GitHub").click()
             app.typeKey("e", modifierFlags: .command)
             let generate = app.element("editor.generate")
-            XCTAssertTrue(generate.waitForExistence(timeout: 10))
-            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-            while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-            take("editor", window)
-            if wants("generator-popover") {
-                generate.click()
-                let popover = app.popovers.firstMatch
-                XCTAssertTrue(popover.waitForExistence(timeout: 5))
-                take("generator-popover", window, popover)
-                app.typeKey(.escape, modifierFlags: [])
-                XCTAssertTrue(popover.waitForNonExistence(timeout: 5))
+            if shown(generate, "editor") {
+                let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+                while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+                take("editor", window)
+                if wants("generator-popover") {
+                    generate.click()
+                    let popover = app.popovers.firstMatch
+                    if shown(popover, "generator popover") {
+                        take("generator-popover", window, popover)
+                        app.typeKey(.escape, modifierFlags: [])
+                        _ = popover.waitForNonExistence(timeout: 5)
+                    }
+                }
+                // Escape closes the popover only, so the editor is still open.
+                let cancel = app.element("editor.cancel")
+                if shown(cancel, "editor after closing the generator", timeout: 3) { cancel.click() }
             }
-            app.element("editor.cancel").click()
         }
 
         if wants("generator-window") {
-            app.typeKey("g", modifierFlags: [.command, .option])
+            app.menuBars.menuBarItems["Window"].click()
+            app.menuBars.menuItems["Password Generator"].click()
             let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
-            XCTAssertTrue(generator.waitForExistence(timeout: 10))
-            take("generator-window", generator)
+            if shown(generator, "generator window") { take("generator-window", generator) }
         }
     }
 
-    private func launch(_ db: TestDatabase, unlocked: Bool) -> XCUIApplication {
+    /// Waits for an element of the screen being taken. If it doesn't show,
+    /// fails and attaches what is on screen and the accessibility tree,
+    /// to find out why.
+    private func shown(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,
+                       file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if element.waitForExistence(timeout: timeout) { return true }
+        XCTFail("not shown: \(what)", file: file, line: line)
+        let name = "failed-\(what.replacingOccurrences(of: " ", with: "-"))-\(appearance)"
+        let screen = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
+        let tree = XCTAttachment(string: XCUIApplication().debugDescription)
+        tree.name = name
+        tree.lifetime = .keepAlways
+        add(tree)
+        return false
+    }
+
+    /// Launches the app, with `db` open (unlocked or not) or without one.
+    private func launch(_ db: TestDatabase?, unlocked: Bool = false) -> XCUIApplication {
         let app = XCUIApplication.kedge()
-        app.launchArguments += ["-KedgeUITestOpen", db.url.path, "-KedgeUITestAppearance", appearance]
+        app.launchArguments += ["-KedgeUITestAppearance", appearance]
+        if let db { app.launchArguments += ["-KedgeUITestOpen", db.url.path] }
         if unlocked { app.launchEnvironment["KEDGE_UITEST_PASSWORD"] = TestDatabase.password }
         app.launch()
         return app

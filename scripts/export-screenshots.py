@@ -5,8 +5,9 @@
 
 ScreenshotTests attaches each screenshot as "<screen>-<appearance>".
 xcresulttool exports attachments under generated names and lists them in
-manifest.json; this names them after the attachment again. PNGs only: on a
-failure the bundle also holds screen recordings, which are large.
+manifest.json; this names them after the attachment again. Images and text
+only (a screen that couldn't be reached comes with the accessibility tree):
+on a failure the bundle also holds screen recordings, which are large.
 """
 import json
 import re
@@ -15,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+KEEP = {".png", ".jpg", ".jpeg", ".heic", ".txt"}
 
 
 def main() -> int:
@@ -28,20 +32,21 @@ def main() -> int:
         for test in manifest:
             for attachment in test.get("attachments", []):
                 exported = attachment["exportedFileName"]
-                if not exported.lower().endswith(".png"):
+                extension = Path(exported).suffix.lower()
+                if extension not in KEEP:
                     continue
-                # "<attachment name>_<n>_<UUID>.png"; keep the name.
+                # "<attachment name>_<n>_<UUID>.<ext>"; keep the name.
                 name = attachment.get("suggestedHumanReadableName") or exported
-                name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.png$)", "", name)
+                name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.\w+$)", "", name)
                 name = re.sub(r"[^\w.-]", "_", name)
-                if not name.lower().endswith(".png"):
-                    name += ".png"
+                if Path(name).suffix.lower() != extension:
+                    name += extension
                 target = out / name
                 if target.exists():
                     target = out / exported
                 shutil.copyfile(Path(raw) / exported, target)
                 count += 1
-    print(f"{count} screenshots in {out}")
+    print(f"{count} files in {out}")
     return 0 if count else 1
 
 
