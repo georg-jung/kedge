@@ -23,7 +23,7 @@ import KedgeCore
         generator.lower = false
         generator.specialCharacters = "-ä- _" // non-ASCII, space and letters are dropped
         generator.easyToType = false
-        generator.length = 500
+        generator.length = 64
         let password = try #require(generator.generate())
         #expect(Set(password).isSubset(of: Set("0123456789-_")))
         #expect(generator.characterSets.map { String($0) } == ["0123456789", "-_"])
@@ -36,10 +36,6 @@ import KedgeCore
             let password = Array(try #require(generator.generate()))
             #expect(generator.characterSets.allSatisfy { set in password.contains(where: set.contains) })
         }
-        generator.length = 3 // too short for four kinds
-        #expect(generator.generate() == nil)
-        generator.oneOfEach = false
-        #expect(generator.generate()?.count == 3)
     }
 
     @Test func nothingToChooseFrom() {
@@ -57,20 +53,8 @@ import KedgeCore
         generator.special = false
         generator.length = 0
         #expect(generator.generate() == nil)
-    }
-
-    @Test func savedSettingsKeepDefaultsAndRange() throws {
-        func decode(_ json: String) throws -> PasswordGenerator {
-            try JSONDecoder().decode(PasswordGenerator.self, from: Data(json.utf8))
-        }
-        #expect(try decode("{}") == PasswordGenerator())
-        #expect(try decode(#"{"length":100000000,"digits":false}"#).length == 64)
-        #expect(try decode(#"{"length":100000000,"digits":false}"#).digits == false)
-        #expect(try decode(#"{"length":1}"#).length == 4)
-        var generator = PasswordGenerator()
-        generator.length = 33
-        generator.specialCharacters = "#"
-        #expect(try decode(String(decoding: JSONEncoder().encode(generator), as: UTF8.self)) == generator)
+        generator.length = 100_000_000 // e.g. garbled settings: refused, not drawn
+        #expect(generator.generate() == nil)
     }
 
     @Test func passwordsDiffer() {

@@ -5,8 +5,9 @@ import Foundation
 /// chosen uniformly from the selected characters. Everything is ASCII, so
 /// there's nothing for Unicode normalization or URL encoding to trip over.
 public struct PasswordGenerator: Codable, Sendable, Equatable {
-    /// On the same keys (Shift+1, Shift+4) on US, UK and German layouts, and
-    /// left alone by URL and form encoding. Sites that want a special
+    /// On the same keys (Shift+1, Shift+4) on US, UK and German layouts.
+    /// Unlike + % & = #, they mean nothing in a URL or form, so they survive
+    /// even sloppy encoding. Sites that want a special
     /// character count these; some don't count "-", "_" or ".".
     public static let defaultSpecialCharacters = "!$"
     /// Look-alikes (O0, Il1|) and the letters QWERTY and QWERTZ swap (y, z).
@@ -25,22 +26,6 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
     public var oneOfEach = true
 
     public init() {}
-
-    /// Saved settings: missing fields keep their defaults, and the length is
-    /// kept in range.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = PasswordGenerator()
-        length = min(max(try c.decodeIfPresent(Int.self, forKey: .length) ?? d.length, Self.lengths.lowerBound),
-                     Self.lengths.upperBound)
-        upper = try c.decodeIfPresent(Bool.self, forKey: .upper) ?? d.upper
-        lower = try c.decodeIfPresent(Bool.self, forKey: .lower) ?? d.lower
-        digits = try c.decodeIfPresent(Bool.self, forKey: .digits) ?? d.digits
-        special = try c.decodeIfPresent(Bool.self, forKey: .special) ?? d.special
-        specialCharacters = try c.decodeIfPresent(String.self, forKey: .specialCharacters) ?? d.specialCharacters
-        easyToType = try c.decodeIfPresent(Bool.self, forKey: .easyToType) ?? d.easyToType
-        oneOfEach = try c.decodeIfPresent(Bool.self, forKey: .oneOfEach) ?? d.oneOfEach
-    }
 
     /// The selected kinds of characters, after exclusions. A kind can be
     /// empty, e.g. special characters that are all excluded.
@@ -67,12 +52,12 @@ public struct PasswordGenerator: Codable, Sendable, Equatable {
         return pool == 0 ? 0 : Double(length) * log2(Double(pool))
     }
 
-    /// nil if no kind is selected, a selected kind has no characters left,
-    /// or the password is too short to hold one of each kind.
+    /// nil if the length is out of range (e.g. from garbled settings), no kind
+    /// is selected, or a selected kind has no characters left.
     public func generate() -> String? {
         let sets = characterSets
         let pool = sets.flatMap { $0 }
-        guard length >= 1, !sets.isEmpty, !sets.contains(where: \.isEmpty),
+        guard Self.lengths.contains(length), !sets.isEmpty, !sets.contains(where: \.isEmpty),
               !oneOfEach || length >= sets.count else { return nil }
         var random = SystemRandomNumberGenerator()
         // Draw again until every kind is there: all passwords that qualify

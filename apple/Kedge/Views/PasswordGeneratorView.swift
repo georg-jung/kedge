@@ -16,7 +16,9 @@ struct PasswordGeneratorView: View {
         Form {
             Section {
                 HStack {
-                    Text(password ?? String(localized: "Choose at least one kind of character, and special characters that can be used."))
+                    Text(password ?? (generator.characterSets.isEmpty
+                        ? String(localized: "Choose at least one kind of character.")
+                        : String(localized: "Enter at least one usable special character, such as ! $ # %.")))
                         .font(password == nil ? .body : .body.monospaced())
                         .foregroundStyle(password == nil ? .secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -25,7 +27,9 @@ struct PasswordGeneratorView: View {
                         .buttonStyle(.borderless)
                         .help("Generate Another")
                 }
-                LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
+                if password != nil {
+                    LabeledContent("Strength", value: String(localized: "\(Int(generator.entropyBits)) bits"))
+                }
             }
             Section {
                 LabeledContent("Length") {
