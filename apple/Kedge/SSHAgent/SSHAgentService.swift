@@ -63,29 +63,37 @@ struct DatabaseKeys: Sendable {
     }
 
     @MainActor
-    func list() async -> [DatabaseDocument.SSHKey] { await offered().map(\.key) }
+    func list() async -> [DatabaseDocument.SSHKey] {
+        var seen = Set<Data>()
+        var keys: [DatabaseDocument.SSHKey] = []
+        for document in documents() {
+            keys += await document.sshKeys().filter { seen.insert($0.publicKey).inserted }
+        }
+        return keys
+    }
 
-    /// Signs with the key that has this public key, if it is offered.
+    /// Signs with the key that has this public key, if it is offered, and
+    /// if it is still offered once the signature is made (not locked,
+    /// paused, moved to the recycle bin or changed meanwhile).
     func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data {
-        guard let offered = await offered().first(where: { $0.key.publicKey == publicKey }),
+        let notOffered = SSHKeyError.unsupported("a key Kedge doesn't offer")
+        guard let offered = await offered(publicKey),
               let material = await offered.document.sshKeyMaterial(offered.key)
-        else { throw SSHKeyError.unsupported("a key Kedge doesn't offer") }
+        else { throw notOffered }
         // Off the main actor: decrypting can take a moment (bcrypt_pbkdf).
         let privateKey = try material.file.withData { try OpenSSHKey.privateKey(of: $0, passphrase: material.passphrase) }
+        // The attachment may have been replaced since it was listed.
+        guard privateKey.publicKey == publicKey else { throw notOffered }
         let signature = try privateKey.signature(for: data, flags: flags)
-        // Locked meanwhile: no signature.
-        guard await offered.document.offers(offered.key) else { throw SSHKeyError.unsupported("a key Kedge doesn't offer") }
+        guard await offered(publicKey) != nil else { throw notOffered }
         return signature
     }
 
     @MainActor
-    private func offered() async -> [(document: DatabaseDocument, key: DatabaseDocument.SSHKey)] {
-        var result: [(document: DatabaseDocument, key: DatabaseDocument.SSHKey)] = []
+    private func offered(_ publicKey: Data) async -> (document: DatabaseDocument, key: DatabaseDocument.SSHKey)? {
         for document in documents() {
-            for key in await document.sshKeys() where !result.contains(where: { $0.key.publicKey == key.publicKey }) {
-                result.append((document, key))
-            }
+            if let key = await document.sshKeys(matching: publicKey).first { return (document, key) }
         }
-        return result
+        return nil
     }
 }

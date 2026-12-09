@@ -85,18 +85,26 @@ enum KeeAgentSettings {
 
 /// Listens on a Unix domain socket and answers each connection's requests,
 /// one after the other. One app at a time serves the path: a second copy of
-/// Kedge leaves it alone. Stopping removes the socket, and connections
-/// that are open get no more answers.
+/// Kedge leaves it alone. Stopping removes the socket and closes the
+/// connections.
 final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are set once
     /// Longer requests close the connection (OpenSSH's own agent has the same limit).
     static let maxRequestLength = 256 * 1024
+    /// Each connection's requests are answered one after the other; more
+    /// connections than this at once are closed.
+    static let maxConnections = 32
 
     let path: String
     private let listener: DispatchSourceRead
     /// Held (flock) while this app serves the path.
     private let lock: Int32
-    /// Set by `stop()`: open connections answer no more requests.
-    private let stopped: OSAllocatedUnfairLock<Bool>
+    private let connections: OSAllocatedUnfairLock<Connections>
+
+    /// The open connections, closed by `stop()`.
+    fileprivate struct Connections {
+        var stopped = false
+        var open: Set<Int32> = []
+    }
 
     init(path: String, agent: SSHAgent) throws {
         var address = sockaddr_un()
@@ -128,24 +136,38 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are s
         }
         self.path = path
         self.lock = lock
-        let stopped = OSAllocatedUnfairLock(initialState: false)
-        self.stopped = stopped
+        let connections = OSAllocatedUnfairLock(initialState: Connections())
+        self.connections = connections
         listener = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "Kedge.SSHAgent"))
         listener.setEventHandler {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { return }
+            let accepted = connections.withLock {
+                guard !$0.stopped, $0.open.count < Self.maxConnections else { return false }
+                $0.open.insert(client)
+                return true
+            }
+            guard accepted else {
+                close(client)
+                return
+            }
             // A client that goes away before its reply must not kill Kedge with SIGPIPE.
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-            Connection(fd: client, agent: agent, stopped: stopped).start()
+            Connection(fd: client, agent: agent, connections: connections).start()
         }
         listener.setCancelHandler { close(fd) }
         listener.resume()
     }
 
-    /// Call once.
+    /// Call once. A reply not sent yet isn't sent.
     func stop() {
-        stopped.withLock { $0 = true }
+        // Shut down, not closed: each connection closes its own descriptor
+        // (reading sees the end) and takes it out of `open`.
+        connections.withLock {
+            $0.stopped = true
+            for fd in $0.open { shutdown(fd, SHUT_RDWR) }
+        }
         listener.cancel()
         unlink(path)
         close(lock)
@@ -160,20 +182,26 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are s
         private let agent: SSHAgent
         private let queue = DispatchQueue(label: "Kedge.SSHAgent.connection")
         private let source: DispatchSourceRead
-        private let stopped: OSAllocatedUnfairLock<Bool>
+        private let connections: OSAllocatedUnfairLock<Connections>
         private var buffer = Data()
 
-        init(fd: Int32, agent: SSHAgent, stopped: OSAllocatedUnfairLock<Bool>) {
+        init(fd: Int32, agent: SSHAgent, connections: OSAllocatedUnfairLock<Connections>) {
             self.fd = fd
             self.agent = agent
-            self.stopped = stopped
+            self.connections = connections
             source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         }
 
         /// The source holds the connection until it is cancelled.
         func start() {
             source.setEventHandler { self.readAvailable() }
-            source.setCancelHandler { close(self.fd) }
+            source.setCancelHandler {
+                // Under the lock: `stop()` mustn't shut down a reused descriptor.
+                self.connections.withLock {
+                    $0.open.remove(self.fd)
+                    _ = close(self.fd)
+                }
+            }
             source.resume()
         }
 
@@ -189,7 +217,7 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are s
         }
 
         private func answerNext() {
-            guard !stopped.withLock({ $0 }) else {
+            guard !connections.withLock({ $0.stopped }) else {
                 source.cancel()
                 return
             }
@@ -206,9 +234,9 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are s
             Task {
                 let reply = await agent.reply(to: request)
                 queue.async {
-                    if !self.stopped.withLock({ $0 }) { self.send(reply) }
+                    self.send(reply) // fails once stopped: shut down
                     self.source.resume()
-                    self.answerNext() // ends the connection once stopped
+                    self.answerNext()
                 }
             }
         }

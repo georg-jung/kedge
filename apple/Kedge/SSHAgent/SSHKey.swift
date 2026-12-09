@@ -20,7 +20,8 @@ enum SSHKeyError: Error, Equatable {
 /// passphrase; the private key is decrypted only to sign. What is decoded
 /// is wiped afterwards (copies a caller made before stay).
 enum OpenSSHKey {
-    /// The key blob, as in `authorized_keys` and the agent protocol.
+    /// The key blob, as in `authorized_keys` and the agent protocol. Throws
+    /// for a file `privateKey` can't open with the right passphrase either.
     static func publicKey(of file: Data) throws -> Data {
         try withContainer(file) { container in
             var key = SSHReader(container.publicKey)
@@ -35,7 +36,7 @@ enum OpenSSHKey {
     static func privateKey(of file: Data, passphrase: SecureBytes?) throws -> SSHPrivateKey {
         try withContainer(file) { container in
             let key: SSHPrivateKey
-            if container.cipher == "none" {
+            if container.mode == nil {
                 key = try parse(container.privateSection, encrypted: false)
             } else {
                 var plain = try decrypt(container, passphrase: passphrase)
@@ -47,23 +48,43 @@ enum OpenSSHKey {
         }
     }
 
-    /// The fields of the file's binary form.
+    /// The fields of the file's binary form, of an encryption Kedge can
+    /// decrypt: none, or what ssh-keygen writes (AES-256-CTR, before OpenSSH
+    /// 7.6 AES-256-CBC, with bcrypt_pbkdf).
     private struct Container {
-        var cipher: String
-        var kdf: String
-        var kdfOptions: ArraySlice<UInt8>
+        /// The AES mode; nil if not encrypted.
+        var mode: Int?
+        var salt: ArraySlice<UInt8> = []
+        var rounds = 0
         var publicKey: ArraySlice<UInt8>
         var privateSection: ArraySlice<UInt8>
 
         init(_ raw: [UInt8]) throws {
             var r = SSHReader(raw)
             guard try r.bytes(15).elementsEqual("openssh-key-v1\0".utf8) else { throw SSHKeyError.format }
-            cipher = try r.text()
-            kdf = try r.text()
-            kdfOptions = try r.string()
+            let cipher = try r.text()
+            switch cipher {
+            case "none": mode = nil
+            case "aes256-ctr": mode = kCCModeCTR
+            case "aes256-cbc": mode = kCCModeCBC
+            default: throw SSHKeyError.unsupported(cipher)
+            }
+            let kdf = try r.text()
+            var options = SSHReader(try r.string())
+            if mode == nil {
+                guard kdf == "none" else { throw SSHKeyError.format }
+            } else {
+                guard kdf == "bcrypt" else { throw SSHKeyError.unsupported(kdf) }
+                salt = try options.string()
+                rounds = Int(try options.uint32())
+                // ssh-keygen's default is 16. Many more would keep a signature
+                // waiting for minutes: a file made to stall Kedge.
+                guard (1...1024).contains(rounds) else { throw SSHKeyError.unsupported("\(rounds) KDF rounds") }
+            }
             guard try r.uint32() == 1 else { throw SSHKeyError.unsupported("several keys in one file") }
             publicKey = try r.string()
             privateSection = try r.string()
+            guard mode == nil || privateSection.count % kCCBlockSizeAES128 == 0 else { throw SSHKeyError.format }
         }
     }
 
@@ -88,25 +109,12 @@ enum OpenSSHKey {
         return try SSHPrivateKey(reading: &r)
     }
 
-    /// What ssh-keygen writes: AES-256-CTR, before OpenSSH 7.6 AES-256-CBC.
     private static func decrypt(_ container: Container, passphrase: SecureBytes?) throws -> [UInt8] {
-        let mode = switch container.cipher {
-        case "aes256-ctr": kCCModeCTR
-        case "aes256-cbc": kCCModeCBC
-        default: throw SSHKeyError.unsupported(container.cipher)
-        }
-        guard container.kdf == "bcrypt" else { throw SSHKeyError.unsupported(container.kdf) }
+        guard let mode = container.mode else { throw SSHKeyError.format }
         guard let passphrase, passphrase.count > 0 else { throw SSHKeyError.passphrase }
-        var options = SSHReader(container.kdfOptions)
-        let salt = Array(try options.string())
-        let rounds = Int(try options.uint32())
-        // ssh-keygen's default is 16. Many more would keep a signature
-        // waiting for minutes: a file made to stall Kedge.
-        guard (1...1024).contains(rounds) else { throw SSHKeyError.unsupported("\(rounds) KDF rounds") }
         let input = container.privateSection
-        guard input.count % kCCBlockSizeAES128 == 0 else { throw SSHKeyError.format }
         var keyAndIV = passphrase.withUnsafeBytes {
-            bcryptPBKDF(password: $0, salt: salt, rounds: rounds, count: 32 + kCCBlockSizeAES128)
+            bcryptPBKDF(password: $0, salt: Array(container.salt), rounds: container.rounds, count: 32 + kCCBlockSizeAES128)
         }
         defer { keyAndIV.wipe() }
         var plain = [UInt8](repeating: 0, count: input.count)

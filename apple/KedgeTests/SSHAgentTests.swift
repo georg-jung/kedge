@@ -111,6 +111,8 @@ private final class AgentClient: @unchecked Sendable {
         guard connected == 0 else { throw POSIXError(.ECONNREFUSED) }
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 10, tv_usec: 0) // no test waits for ever
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     }
 
     deinit { close(fd) }
@@ -128,6 +130,16 @@ private final class AgentClient: @unchecked Sendable {
                 var reply = [UInt8](repeating: 0, count: length.reduce(0) { $0 << 8 | Int($1) })
                 let complete = !reply.isEmpty && recv(fd, &reply, reply.count, MSG_WAITALL) == reply.count
                 continuation.resume(returning: complete ? reply[0] : nil)
+            }
+        }
+    }
+
+    /// Whether the agent closed the connection, without a request.
+    func isClosed() async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { [fd] in
+                var byte: UInt8 = 0
+                continuation.resume(returning: recv(fd, &byte, 1, 0) == 0)
             }
         }
     }
@@ -171,6 +183,20 @@ private final class AgentClient: @unchecked Sendable {
         }
     }
 
+    /// A key Kedge couldn't decrypt isn't listed either.
+    @Test func keyOfAnotherCipherIsNoKey() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = try await generateKey("ed25519", passphrase: "secret", in: dir)
+        #expect(try OpenSSHKey.publicKey(of: key.file) == key.publicKey)
+        let lines = String(decoding: key.file, as: UTF8.self).split(separator: "\n")
+        var raw = try #require(Data(base64Encoded: lines.dropFirst().dropLast().joined()))
+        let cipher = try #require(raw.range(of: Data("aes256-ctr".utf8)))
+        raw.replaceSubrange(cipher, with: Data("aes128-ctr".utf8))
+        let other = "\(lines.first!)\n\(raw.base64EncodedString(options: .lineLength64Characters))\n\(lines.last!)\n"
+        #expect(throws: SSHKeyError.unsupported("aes128-ctr")) { try OpenSSHKey.publicKey(of: Data(other.utf8)) }
+    }
+
     @Test func remainderOfLargeNumbers() {
         // 2^64 + 5 mod 2^32 + 15 = 230 (2^32 ≡ −15, so 2^64 ≡ 225), and a number smaller than the modulus stays.
         #expect(BigEndian.trimmed(BigEndian.remainder([1, 0, 0, 0, 0, 0, 0, 0, 5], [1, 0, 0, 0, 15])) == [230])
@@ -192,16 +218,23 @@ private final class AgentClient: @unchecked Sendable {
         #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "id_key ").utf8)) == "id_key ")
     }
 
-    /// Once the agent is off, connections that are open get no more answers.
-    @Test func stoppedAgentAnswersNoMore() async throws {
+    /// Turning the agent off closes the connections, also those that wait
+    /// for no reply; and only so many are open at once.
+    @Test func agentClosesConnections() async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = dir.appendingPathComponent("agent.sock").path
         let socket = try SSHAgentSocket(path: path, agent: SSHAgent(keys: noKeys))
-        let client = try AgentClient(path: path)
-        #expect(await client.request([SSHAgent.Message.requestIdentities]) == SSHAgent.Message.identitiesAnswer)
+        var clients: [AgentClient] = []
+        for _ in 0..<SSHAgentSocket.maxConnections {
+            let client = try AgentClient(path: path)
+            #expect(await client.request([SSHAgent.Message.requestIdentities]) == SSHAgent.Message.identitiesAnswer)
+            clients.append(client)
+        }
+        let oneTooMany = try AgentClient(path: path)
+        #expect(await oneTooMany.isClosed())
         socket.stop()
-        #expect(await client.request([SSHAgent.Message.requestIdentities]) == nil)
+        #expect(await clients[0].isClosed())
     }
 
     @Test func otherRequestsFail() async throws {
@@ -247,7 +280,10 @@ private final class AgentClient: @unchecked Sendable {
             ], attachments: attachments)))
             return try #require(result.created)
         }
-        for (title, key) in offered { try await add(title, key, settings: keeAgentSettings(attachment: "id_key")) }
+        var offeredEntries: [ItemID] = []
+        for (title, key) in offered {
+            offeredEntries.append(try await add(title, key, settings: keeAgentSettings(attachment: "id_key")))
+        }
         try await add("No settings", notOffered, settings: nil)
         try await add("Confirm each use", notOffered, settings: keeAgentSettings(attachment: "id_key", confirm: true))
         try await add("Not at open", notOffered, settings: keeAgentSettings(attachment: "id_key", addAtOpen: false))
@@ -283,9 +319,24 @@ private final class AgentClient: @unchecked Sendable {
             }
         }
 
+        // Only offered keys sign: not one in the recycle bin, also not once
+        // it was listed.
+        let agent = SSHAgent(keys: DatabaseKeys(documents: { [document] }))
+        func signs(_ key: GeneratedKey) async -> Bool {
+            var request = SSHWriter()
+            request.byte(SSHAgent.Message.signRequest)
+            request.string(key.publicKey)
+            request.string(Data("data".utf8))
+            request.uint32(0)
+            return await agent.reply(to: request.data).first == SSHAgent.Message.signResponse
+        }
+        #expect(await signs(offered[1].1))
+        #expect(await !signs(notOffered))
+        _ = await document.apply(.deleteEntry(offeredEntries[1]))
+        #expect(await !signs(offered[1].1))
+
         // Lock All while an entry editor is open: the document locks once
         // the editor closes, and offers no keys meanwhile.
-        let key = try #require(await document.sshKeys().first)
         document.editorOpened()
         DatabaseDocument.lockAll([document])
         #expect(document.phase == .unlocked)
@@ -297,11 +348,7 @@ private final class AgentClient: @unchecked Sendable {
         await #expect(throws: ToolFailed.self, "a locked database offers no keys") {
             try await run("ssh-add", ["-L"], socket: socketPath)
         }
-        // A key read before a lock isn't signed with after it, also not
-        // once the database is unlocked again.
-        await document.unlock(password: password, keyFileURL: nil)
-        #expect(!document.offers(key))
-        #expect(await document.sshKeyMaterial(key) == nil)
+        #expect(await !signs(offered[0].1))
     }
 
     /// The setting starts the agent at its socket and stops it, removing the

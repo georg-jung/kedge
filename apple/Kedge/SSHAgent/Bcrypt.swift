@@ -19,7 +19,10 @@ func bcryptPBKDF(password: UnsafeRawBufferPointer, salt: [UInt8], rounds: Int, c
         var hash = bcryptHash(sha2pass, Array(SHA512.hash(data: salt + counter)))
         var out = hash
         for _ in 1..<max(rounds, 1) {
-            hash = bcryptHash(sha2pass, Array(SHA512.hash(data: hash)))
+            var digest = Array(SHA512.hash(data: hash))
+            hash.wipe()
+            hash = bcryptHash(sha2pass, digest)
+            digest.wipe()
             for i in out.indices { out[i] ^= hash[i] }
         }
         let n = min(perBlock, remaining)
@@ -37,6 +40,7 @@ func bcryptPBKDF(password: UnsafeRawBufferPointer, salt: [UInt8], rounds: Int, c
 /// bcrypt_hash: 32 bytes from SHA-512 digests of the password and the salt.
 func bcryptHash(_ sha2pass: [UInt8], _ sha2salt: [UInt8]) -> [UInt8] {
     var state = Blowfish()
+    defer { state.wipe() }
     state.expand(key: sha2pass, data: sha2salt)
     for _ in 0..<64 {
         state.expand(key: sha2salt)
@@ -45,6 +49,7 @@ func bcryptHash(_ sha2pass: [UInt8], _ sha2salt: [UInt8]) -> [UInt8] {
     let magic = Array("OxychromaticBlowfishSwatDynamite".utf8)
     var j = 0
     var words = (0..<8).map { _ in Blowfish.word(magic, &j) }
+    defer { words.wipe() }
     for _ in 0..<64 {
         for i in stride(from: 0, to: 8, by: 2) {
             var (l, r) = (words[i], words[i + 1])
@@ -72,6 +77,12 @@ struct Blowfish {
         }
         left = r ^ p[17]
         right = l
+    }
+
+    /// The state is derived from the password.
+    mutating func wipe() {
+        p.wipe()
+        s.wipe()
     }
 
     /// Blowfish_expandstate, or without `data` Blowfish_expand0state.

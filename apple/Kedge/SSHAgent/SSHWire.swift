@@ -138,8 +138,8 @@ enum DER {
     }
 }
 
-extension Array where Element == UInt8 {
-    /// Overwrites the bytes with zeros (best effort: copies made before stay).
+extension Array where Element: FixedWidthInteger {
+    /// Overwrites the elements with zeros (best effort: copies made before stay).
     mutating func wipe() {
         withUnsafeMutableBytes { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) }
     }
