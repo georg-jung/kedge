@@ -20,7 +20,7 @@ enum KeePassIcon {
         "camera",                           // 11 Digicam
         "dot.radiowaves.left.and.right",    // 12 IRCommunication
         "key.2.on.ring",                    // 13 MultiKeys
-        "bolt.fill",                        // 14 Energy
+        "powerplug",                        // 14 Energy: a plug
         "scanner",                          // 15 Scanner
         "star.circle",                      // 16 WorldStar
         "opticaldisc",                      // 17 CDRom
@@ -34,25 +34,25 @@ enum KeePassIcon {
         "tray",                             // 25 EMailBox
         "externaldrive",                    // 26 Disk
         "internaldrive",                    // 27 Drive
-        "doc.questionmark",                 // 28 PaperQ
+        "at",                               // 28 PaperQ: an @ on paper
         "terminal.fill",                    // 29 TerminalEncrypted
         "terminal",                         // 30 Console
         "printer",                          // 31 Printer
         "square.grid.2x2",                  // 32 ProgramIcons
         "play.circle",                      // 33 Run
-        "slider.horizontal.3",              // 34 Settings
+        "wrench.adjustable",                // 34 Settings: a wrench
         "laptopcomputer",                   // 35 WorldComputer
         "archivebox",                       // 36 Archive
         "building.columns",                 // 37 Homebanking
-        "externaldrive.connected.to.line.below", // 38 DriveWindows
+        "pc",                               // 38 DriveWindows: a Windows PC
         "clock",                            // 39 Clock
-        "envelope.badge",                   // 40 EMailSearch
+        "mail.and.text.magnifyingglass",    // 40 EMailSearch
         "flag",                             // 41 PaperFlag
         "memorychip",                       // 42 Memory
         "trash",                            // 43 TrashBin
         "note",                             // 44 Note
         "xmark.circle",                     // 45 Expired
-        "info.circle",                      // 46 Info
+        "questionmark.circle",              // 46 Info: KeePass draws a question mark
         "shippingbox",                      // 47 Package
         "folder",                           // 48 Folder
         "folder.fill",                      // 49 FolderOpen
@@ -65,7 +65,7 @@ enum KeePassIcon {
         "book",                             // 56 Book
         "list.bullet",                      // 57 List
         "person.badge.key",                 // 58 UserKey
-        "wrench.and.screwdriver",           // 59 Tool
+        "hammer",                           // 59 Tool: a hammer
         "house",                            // 60 Home
         "star",                             // 61 Star
         "pawprint",                         // 62 Tux

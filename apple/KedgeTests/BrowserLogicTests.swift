@@ -3,6 +3,7 @@
 // What the browser shows: browsing, search sections, where new entries and
 // groups go, which deletes are permanent, where items can be moved and what
 // a drop does. Pure logic over a snapshot, no engine needed.
+import AppKit
 import Foundation
 import KedgeCore
 import Testing
@@ -359,6 +360,15 @@ private struct Fixture {
         #expect(KeePassIcon.newEntryIcon(groupIcon: 48) == 0) // Folder: the key
         #expect(KeePassIcon.newEntryIcon(groupIcon: 50) == 0)
         #expect(KeePassIcon.newEntryIcon(groupIcon: nil) == 0)
+    }
+
+    /// One symbol for each of KeePass's standard icons (PwIcon), each one there and different.
+    @Test func everyStandardIconHasASymbolOfItsOwn() {
+        #expect(KeePassIcon.symbols.count == 69)
+        #expect(Set(KeePassIcon.symbols).count == KeePassIcon.symbols.count)
+        for name in KeePassIcon.symbols {
+            #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
+        }
     }
 
     @Test func groupNamesAreTrimmedAndNeverEmpty() {
