@@ -20,6 +20,8 @@ struct EntryDetailView: View {
     @State private var inline: ShownAttachment?
     /// Only the last preview clicked is shown, whichever read finishes last.
     @State private var previewClicks = 0
+    /// The attachment whose removal is being confirmed.
+    @State private var removing: AttachmentRecord?
 
     private struct ShownAttachment: Identifiable {
         let id: String // the attachment's name
@@ -103,16 +105,27 @@ struct EntryDetailView: View {
                                                            set: { if $0 == nil, inline?.id == attachment.name { inline = nil } })) { shown in
                                         InlinePreviewView(preview: shown.content)
                                             .frame(width: 560, height: 440)
+                                            // A container of its own, so the identifier isn't
+                                            // passed on to the Copy button.
+                                            .accessibilityElement(children: .contain)
+                                            .accessibilityLabel(shown.id)
                                             .accessibilityIdentifier("detail.inlinePreview")
                                     }
                                 Button { Task { await save(attachment) } } label: { Label("Save As…", systemImage: "square.and.arrow.down") }
                                     .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)
                                     .help("Save As…")
+                                if editable {
+                                    Button { removing = attachment } label: { Label("Remove", systemImage: "trash") }
+                                        .labelStyle(.iconOnly)
+                                        .buttonStyle(.borderless)
+                                        .help("Remove")
+                                        .accessibilityIdentifier("detail.removeAttachment")
+                                }
                             }
                         }
                         .contextMenu {
-                            if editable { Button("Remove") { remove(attachment) } }
+                            if editable { Button("Remove") { removing = attachment } }
                         }
                     }
                     if editable {
@@ -145,6 +158,15 @@ struct EntryDetailView: View {
             .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
+        .confirmationDialog(
+            Text("Remove “\(removing?.name ?? "")”?"),
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { attachment in
+            Button("Remove", role: .destructive) { remove(attachment) }
+        } message: { _ in
+            Text("It can usually be restored from the entry's history.")
+        }
         .toolbar {
             if version == nil {
                 ToolbarItem {
@@ -163,16 +185,19 @@ struct EntryDetailView: View {
             revealed.hideAll()
             preview = nil
             inline = nil
+            removing = nil
         }
         .onChange(of: document.snapshotVersion) {
             revealed.hideAll()
             inline = nil
+            removing = nil
         }
         .onDisappear {
             revealed.hideAll()
             if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
             preview = nil
             inline = nil
+            removing = nil
         }
     }
 

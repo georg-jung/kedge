@@ -33,6 +33,16 @@ final class KedgeUITests: XCTestCase {
         return app
     }
 
+    /// Clicks a confirmation dialog's button. Looked up in the sheet only:
+    /// on Macs with a Touch Bar (GitHub's macOS VMs emulate one) it is
+    /// mirrored there, and that copy can't be clicked; and the window can
+    /// have a button of the same label (the attachment's Remove).
+    private func confirm(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.windows.sheets.buttons.matching(identifier: title).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(title) button in the confirmation dialog", file: file, line: line)
+        button.click()
+    }
+
     func testWrongPasswordIsRejectedThenTheRightOneUnlocks() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launch(with: db)
@@ -160,18 +170,7 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
-        // The dialog's button, looked up in windows and dialogs only: on Macs
-        // with a Touch Bar (GitHub's macOS VMs emulate one) it is mirrored
-        // there, and that copy can't be clicked.
-        let inWindow = app.windows.buttons.matching(identifier: "Delete").firstMatch
-        let inDialog = app.dialogs.buttons.matching(identifier: "Delete").firstMatch
-        let deadline = Date().addingTimeInterval(5)
-        while !inWindow.exists, !inDialog.exists, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        let confirm = inWindow.exists ? inWindow : inDialog
-        XCTAssertTrue(confirm.exists, "Delete button in the confirmation dialog")
-        confirm.click()
+        confirm("Delete", in: app)
         await eventually("entry deleted permanently") {
             try await db.read().entries(titled: "Bank").isEmpty
         }
@@ -314,10 +313,11 @@ final class KedgeUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.element("detail.inlinePreview").waitForNonExistence(timeout: 5), "Escape closes it")
 
-        let attachment = app.text("recovery-codes.txt")
-        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
-        attachment.rightClick()
-        app.menuItems.matching(NSPredicate(format: "title == 'Remove'")).firstMatch.click()
+        // Removed after confirming.
+        let remove = app.element("detail.removeAttachment")
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.click()
+        confirm("Remove", in: app)
         await eventually("attachment removed") { try await attachments() == [] }
 
         // The history opens on the newest earlier version: the one with the attachment.
@@ -426,6 +426,16 @@ final class KedgeUITests: XCTestCase {
         continueAfterFailure = true // every screen's findings, not just the first
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        // Before searching: with the search field active, Escape clears it
+        // instead of closing the popover.
+        app.row("GitHub").click()
+        app.element("detail.preview").click()
+        let copy = app.element("preview.copy")
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        try app.auditAccessibility("text attachment preview")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+
         // One audit for the browser: search active, an entry selected.
         app.searchFields.firstMatch.replaceText("git")
         XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
