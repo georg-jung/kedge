@@ -93,7 +93,7 @@ final class ScreenshotTests: XCTestCase {
                 _ = popover.waitForNonExistence(timeout: 5)
             }
             app.element("editor.icon").click()
-            if shown(app.element("icon.standard"), "icon popover") {
+            if shown(app.element("icon.choose"), "icon popover") {
                 take("icon-popover", window, app.popovers.firstMatch)
                 app.typeKey(.escape, modifierFlags: [])
                 _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)

@@ -193,6 +193,11 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.apply(.updateEntry(second, changes: EntryChanges(customIcon: icon.uuid))).changed == false)
         snap = try await db.snapshot()
         #expect(snap.entries.first { $0.uuid == first }?.customIcon == nil)
+
+        // A standard icon, and its removal of the custom one.
+        #expect(try await db.apply(.updateEntry(second, changes: EntryChanges(customIcon: "", icon: 66))).changed)
+        let entry = try await db.snapshot().entries.first { $0.uuid == second }
+        #expect(entry?.icon == 66 && entry?.customIcon == nil)
     }
 
     /// Every group command and a move, across the ABI and through a save.

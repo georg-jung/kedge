@@ -140,6 +140,8 @@ public sealed class EntryChangesDto
     /// used instead, so the same image isn't stored twice. Not with CustomIcon.
     /// </summary>
     public byte[]? CustomIconPng { get; set; }
+    /// <summary>The standard icon (PwIcon, 0 to 68). It shows while there's no custom icon.</summary>
+    public int? Icon { get; set; }
 }
 
 public sealed class FieldValueDto
@@ -264,5 +266,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 }

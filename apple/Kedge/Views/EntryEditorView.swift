@@ -35,14 +35,6 @@ struct EntryEditorView: View {
 
     private var isNew: Bool { if case .new = request { true } else { false } }
 
-    /// Shown while there's no custom icon.
-    private var standardIcon: Int {
-        switch request {
-        case .new(let group): KeePassIcon.newEntryIcon(groupIcon: index.groups[group]?.icon)
-        case .edit(let entry): entry.icon
-        }
-    }
-
     /// A popover is open: Escape and Return are for it, not for the sheet.
     private var popoverOpen: Bool { showGenerator || showIconPicker }
 
@@ -57,7 +49,7 @@ struct EntryEditorView: View {
                             Label {
                                 Text("Change Icon")
                             } icon: {
-                                EditorIcon(icon: form.icon, standard: standardIcon, index: index)
+                                EditorIcon(icon: form.icon, standard: form.standardIcon, index: index)
                             }
                         }
                         .labelStyle(.iconOnly)
@@ -172,10 +164,14 @@ struct EntryEditorView: View {
     }
 
     private func load() async {
-        guard case .edit(let entry) = request else {
-            form = .new(defaultUserName: document.snapshot?.database.defaultUserName ?? "")
+        let entry: EntryRecord
+        switch request {
+        case .new(let group):
+            form = .new(defaultUserName: document.snapshot?.database.defaultUserName ?? "",
+                        icon: KeePassIcon.newEntryIcon(groupIcon: index.groups[group]?.icon))
             loaded = true
             return
+        case .edit(let edited): entry = edited
         }
         var values: [String: String] = [:]
         for field in entry.fields where field.protected {
@@ -188,7 +184,8 @@ struct EntryEditorView: View {
             values[field.key] = secret.utf8String()
         }
         form = .edit(fields: entry.fields, values: values, tags: entry.tags,
-                     expires: entry.times.expires, expiry: entry.times.expiry, customIcon: entry.customIcon)
+                     expires: entry.times.expires, expiry: entry.times.expiry, icon: entry.icon,
+                     customIcon: entry.customIcon)
         loaded = true
     }
 

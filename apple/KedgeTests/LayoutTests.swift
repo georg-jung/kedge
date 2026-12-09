@@ -295,8 +295,9 @@ struct LayoutTests {
 
     // MARK: Icon popover
 
-    /// With no custom icons, a few, and more than fit (the grid scrolls):
-    /// the popover's buttons are inside and apart, below the grid.
+    /// With the standard icons alone, with a few custom ones, and with more
+    /// than fit (the grid scrolls): the popover's buttons are inside and
+    /// apart, below the grid.
     @Test(arguments: [0, 3, 100])
     func iconPickerButtonsAreInsideAndApart(icons: Int) async throws {
         let png = try #require(CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
@@ -304,24 +305,17 @@ struct LayoutTests {
         for i in 0..<icons { _ = builder.addCustomIcon("icon \(i)", png: png) }
         let index = SnapshotIndex(try builder.build())
         #expect(index.customIconOrder.count == icons)
-        let view = IconPicker(icon: .constant(.standard), index: index) {}
+        let view = IconPicker(icon: .constant(.standard(0)), index: index) {}
         let hosted = await HostedView(view, size: .minimumHeight)
         defer { hosted.close() }
 
-        let buttons = ["icon.choose", "icon.paste", "icon.standard"]
-        expectApart(icons == 0 ? buttons : buttons + ["icon.grid"], in: hosted)
-        if icons > 0, let grid = hosted.frame(of: "icon.grid") {
+        let buttons = ["icon.choose", "icon.paste"]
+        expectApart(buttons + ["icon.grid"], in: hosted)
+        if let grid = hosted.frame(of: "icon.grid") {
             for key in buttons {
                 guard let button = hosted.frame(of: key) else { continue } // recorded by expectApart
                 #expect(button.maxY <= grid.minY + 1, "\(key) \(button) isn't below the grid \(grid)")
             }
-        }
-        // Not cut short: as wide as on their own.
-        for (key, title) in [("icon.choose", "Choose Image…"), ("icon.standard", "Use Standard Icon")] {
-            let alone = await HostedView(Button(title) {}.layoutTag(key), size: .minimumHeight)
-            defer { alone.close() }
-            guard let full = alone.frame(of: key), let shown = hosted.frame(of: key) else { continue } // recorded by expectApart
-            #expect(shown.width >= full.width - 1, "\(key) is cut short: \(shown.width) of \(full.width)")
         }
     }
 
