@@ -5,9 +5,10 @@
 
 ScreenshotTests attaches each screenshot as "<screen>-<appearance>".
 xcresulttool exports attachments under generated names and lists them in
-manifest.json; this names them after the attachment again. Images and text
-only (a screen that couldn't be reached comes with the accessibility tree):
-on a failure the bundle also holds screen recordings, which are large.
+manifest.json; this names them after the attachment again. PNG and text
+only, what ScreenshotTests attaches (a screen that couldn't be reached comes
+with the accessibility tree): on a failure the bundle also holds XCTest's
+own screenshots and screen recordings.
 """
 import json
 import re
@@ -18,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 
-KEEP = {".png", ".jpg", ".jpeg", ".heic", ".txt"}
+KEEP = {".png", ".txt"}
 
 
 def main() -> int:

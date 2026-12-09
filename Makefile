@@ -39,7 +39,7 @@ screenshots: xcode
 	  -configuration Debug -derivedDataPath apple/build-ui -resultBundlePath build/screenshots.xcresult \
 	  -only-testing:KedgeUITests/ScreenshotTests \
 	  CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test; \
-	status=$$?; python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots; exit $$status
+	status=$$?; python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots || status=1; exit $$status
 
 # Line coverage of the engine and KedgeKit (informational, not a gate).
 coverage: engine

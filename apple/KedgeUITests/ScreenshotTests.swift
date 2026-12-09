@@ -95,6 +95,7 @@ final class ScreenshotTests: XCTestCase {
             // Escape may have closed the editor along with the popover.
             let cancel = app.element("editor.cancel")
             if cancel.waitForExistence(timeout: 2) { cancel.click() }
+            _ = app.element("editor.title").waitForNonExistence(timeout: 5)
         }
 
         // Saving paused: the file is gone when Kedge saves an edit. Changes
