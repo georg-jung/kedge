@@ -153,11 +153,16 @@ private struct Fixture {
         #expect(f.titles(search: "github alice") == [["GitHub"]])
         #expect(f.titles(search: "alice github") == [["GitHub"]])
         #expect(f.titles(search: "mastodon social") == [["Mastodon"]])
+        // Both direct and ancestor group names match (except the root group).
+        #expect(f.titles(search: "banking cafe") == [["Café"]])
+        #expect(f.titles(search: "internet mastodon") == [["Mastodon"]])
         #expect(f.titles(search: "banking recovery") == [["Bank"]])
         #expect(f.titles(search: "banking mail") == [["Bank"]])
         #expect(f.titles(search: "github banking") == [])
         // The root group (the database name) isn't matched as a group name.
         #expect(f.titles(search: "database") == [])
+        // Any whitespace-only query, including newlines, is not an active search.
+        #expect(!BrowserLogic.isSearching(" \n\t "))
     }
 
     @Test func searchInAGroupListsItsSubtreeFirstThenElsewhere() throws {

@@ -59,7 +59,7 @@ struct BrowserView: View {
         } content: {
             VStack(spacing: 0) {
                 if isSearching {
-                    SearchHeader(query: searchText.trimmingCharacters(in: .whitespaces), sections: sections,
+                    SearchHeader(query: searchText.trimmingCharacters(in: .whitespacesAndNewlines), sections: sections,
                                  groupName: searchGroupName) {
                         searchText = ""
                     }
@@ -131,6 +131,8 @@ struct BrowserView: View {
         .onChange(of: document.newEntryRequests) { newEntry() }
         .onChange(of: document.newGroupRequests) { newGroup() }
         .onChange(of: document.searchRequests) { if sheet == nil { searchFocused = true } }
+        .onChange(of: sheet != nil) { _, open in document.hasSheet = open }
+        .onDisappear { document.hasSheet = false }
     }
 
     private var actions: BrowserActions {

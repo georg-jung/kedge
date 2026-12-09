@@ -91,7 +91,7 @@ struct KedgeCommands: Commands {
         CommandGroup(after: .pasteboard) {
             Button("Find…") { database?.searchRequests += 1 }
                 .keyboardShortcut("f")
-                .disabled(database?.canAddEntry != true)
+                .disabled(database?.canSearch != true)
         }
     }
 }

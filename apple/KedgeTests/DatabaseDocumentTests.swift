@@ -302,10 +302,16 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
     @Test func menuCommandsFollowTheSaveState() async throws {
         let source = MemorySource(try await newDatabase())
         let document = DatabaseDocument(source: source, name: "Test")
-        #expect(!document.canAddEntry && !document.canSave && !document.canLock) // locked
+        #expect(!document.canAddEntry && !document.canSearch && !document.canSave && !document.canLock) // locked
 
         await document.unlock(password: password, keyFileURL: nil)
-        #expect(document.canAddEntry && document.canLock && !document.canSave)
+        #expect(document.canAddEntry && document.canSearch && document.canLock && !document.canSave)
+
+        // Browser commands stay disabled while a sheet is presented.
+        document.hasSheet = true
+        #expect(!document.canAddEntry && !document.canSearch)
+        document.hasSheet = false
+        #expect(document.canAddEntry && document.canSearch)
 
         // While a write is in flight: savable, not lockable.
         await source.gate.close()

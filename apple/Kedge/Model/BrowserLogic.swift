@@ -45,8 +45,10 @@ struct SnapshotIndex {
         if let recycleBin { recycled = descendants(of: recycleBin) }
 
         for entry in s.entries {
-            let groupName = entry.group == s.rootGroup ? nil : groups[entry.group]?.name
-            let row = EntryRow(entry, groupName: groupName, icon: entry.customIcon.flatMap { customIcons[$0] })
+            let groupNames = ([entry.group] + ancestors(of: entry.group))
+                .filter { $0 != s.rootGroup }
+                .compactMap { groups[$0]?.name }
+            let row = EntryRow(entry, groupNames: groupNames, icon: entry.customIcon.flatMap { customIcons[$0] })
             rowsByGroup[entry.group, default: []].append(row)
             if !recycled.contains(entry.group) { allRows.append(row) }
         }
@@ -121,20 +123,18 @@ struct EntryRow: Identifiable {
     let icon: Int
     let image: NSImage?
     let times: Times
-    /// Non-secret fields, tags, attachment names and group name, case- and
+    /// Non-secret fields, tags, attachment names and group names, case- and
     /// diacritic-folded, for quick search.
     let searchKey: String
 
-    init(_ e: EntryRecord, groupName: String? = nil, icon image: NSImage?) {
+    init(_ e: EntryRecord, groupNames: [String] = [], icon image: NSImage?) {
         id = e.uuid
         title = e.title
         userName = e.userName
         icon = e.icon
         self.image = image
         times = e.times
-        var parts = e.fields.compactMap(\.value) + e.tags + e.attachments.map(\.name)
-        if let groupName { parts.append(groupName) }
-        searchKey = parts
+        searchKey = (e.fields.compactMap(\.value) + e.tags + e.attachments.map(\.name) + groupNames)
             .joined(separator: "\n")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
@@ -201,8 +201,13 @@ enum SidebarItem: Hashable {
 
 /// Pure functions behind the browser views.
 enum BrowserLogic {
+    static func searchTerms(_ text: String) -> [Substring] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace)
+    }
+
     static func isSearching(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespaces).isEmpty
+        !searchTerms(text).isEmpty
     }
 
     /// The selected group, if any (nil for All Entries).
@@ -217,8 +222,7 @@ enum BrowserLogic {
     /// as "In ‹group›", then "Elsewhere".
     static func sections(index: SnapshotIndex, search: String, selection: SidebarItem?,
                          sortOrder: [KeyPathComparator<EntryRow>]) -> [EntrySection] {
-        let terms = search.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .split(whereSeparator: \.isWhitespace)
+        let terms = searchTerms(search)
         let selected = selectedGroup(selection)
         func sorted(_ rows: [EntryRow]) -> [EntryRow] { rows.sorted(using: sortOrder) }
 
