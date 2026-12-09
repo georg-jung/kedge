@@ -5,12 +5,8 @@ import SwiftUI
 struct LauncherView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var recents: RecentDatabases
+    @State private var recents = RecentDatabases.shared
     @State private var appState = AppState.shared
-
-    init(recents: RecentDatabases = .shared) {
-        _recents = State(initialValue: recents)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -24,13 +20,11 @@ struct LauncherView: View {
                     Text("KeePass databases on your Mac").foregroundStyle(.secondary)
                 }
             }
-            .layoutTag("launcher.header")
 
             if recents.items.isEmpty {
                 ContentUnavailableView("No Recent Databases", systemImage: "clock",
                                        description: Text("Open an existing .kdbx file or create a new database."))
                     .frame(height: 180)
-                    .layoutTag("launcher.recents")
             } else {
                 List {
                     Section("Recent") {
@@ -47,19 +41,16 @@ struct LauncherView: View {
                 }
                 .accessibilityLabel("Recent Databases")
                 .frame(height: 220)
-                .layoutTag("launcher.recents")
             }
 
             HStack {
                 Button("New Database…") { appState.showNewDatabase = true }
-                    .layoutTag("launcher.new")
                 Spacer()
                 Button("Open…") {
                     if let location = FilePanels.chooseDatabase() { open(location) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("launcher.open")
-                .layoutTag("launcher.open")
             }
         }
         .padding(24)

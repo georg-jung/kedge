@@ -18,13 +18,11 @@ struct NewDatabaseView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("New Database").font(.title2.bold())
-                .layoutTag("newDatabase.title")
             Form {
                 TextField("Name", text: $name)
                 SecureField("Master Password", text: $password)
                 SecureField("Repeat Password", text: $confirmation)
             }
-            .layoutTag("newDatabase.form")
             if !confirmation.isEmpty && password != confirmation {
                 Text("The passwords don't match.").foregroundStyle(.red)
             }
@@ -34,11 +32,9 @@ struct NewDatabaseView: View {
                 if working { ProgressView().controlSize(.small) }
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .layoutTag("newDatabase.cancel")
                 Button("Create…") { Task { await create() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!valid || working)
-                    .layoutTag("newDatabase.create")
             }
         }
         .padding(24)

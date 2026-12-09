@@ -318,8 +318,8 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("save paused banner")
     }
 
-    /// The system's accessibility audit (labels, contrast but not of text,
-    /// hit regions, parent/child, actions) on the main screens, in one launch. Each audit
+    /// The system's accessibility audit (labels, hit regions, parent/child,
+    /// actions; not contrast) on the main screens, in one launch. Each audit
     /// covers every window on screen, so one screen above another (a sheet,
     /// a popover) covers both. The banner is audited in
     /// testADeletedFilePausesSavingAndOffersACopy.
@@ -328,7 +328,7 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
-        executionTimeAllowance = 6 * 60 // seven audits
+        executionTimeAllowance = 6 * 60 // five audits
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
         // One audit for the browser: search active, an entry selected.
@@ -356,29 +356,26 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(generate.isEnabled, "editor loaded")
         app.element("editor.showPassword").click()
         XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
-        try app.auditAccessibility("editor, password shown")
         generate.click()
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
         XCTAssertTrue(use.waitForExistence(timeout: 5))
-        try app.auditAccessibility("generator popover")
+        try app.auditAccessibility("editor with the password shown, generator popover")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
-        // Escape may have closed the editor along with the popover.
         let cancel = app.element("editor.cancel")
-        if cancel.waitForExistence(timeout: 2) { cancel.click() }
+        cancel.click()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
 
-        app.typeKey("g", modifierFlags: [.command, .option])
-        let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
-        XCTAssertTrue(generator.waitForExistence(timeout: 5))
-        try app.auditAccessibility("generator window")
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
-
+        // Locked first, so the browser isn't audited again behind the generator.
         app.typeKey("l", modifierFlags: .command)
         XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
         app.dismissAutoFill()
-        try app.auditAccessibility("unlock")
+        app.typeKey("g", modifierFlags: [.command, .option])
+        let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
+        XCTAssertTrue(generator.waitForExistence(timeout: 5))
+        try app.auditAccessibility("unlock, generator window")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
 
         app.typeKey("n", modifierFlags: [.command, .option])
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch

@@ -59,16 +59,16 @@ struct EntryEditorView: View {
                         .help(showPassword ? Text("Hide Password") : Text("Show Password"))
                         .accessibilityIdentifier("editor.showPassword")
                         Button { showGenerator = true } label: { Label("Generate Password", systemImage: "wand.and.stars") }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Generate Password")
-                        .accessibilityIdentifier("editor.generate")
-                        .popover(isPresented: $showGenerator) {
-                            PasswordGeneratorView { password in
-                                form.password = password
-                                showGenerator = false
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .help("Generate Password")
+                            .accessibilityIdentifier("editor.generate")
+                            .popover(isPresented: $showGenerator) {
+                                PasswordGeneratorView { password in
+                                    form.password = password
+                                    showGenerator = false
+                                }
                             }
-                        }
                     }
                     TextField("URL", text: $form.url)
                     TextField("Tags", text: $form.tags, prompt: Text("comma-separated"))

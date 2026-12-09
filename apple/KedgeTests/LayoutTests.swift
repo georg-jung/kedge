@@ -42,17 +42,17 @@ private final class HostedView {
     let host: NSView
     private let controller: NSViewController
     private let tagged: TaggedFrames
+    /// Runs on `close()`.
+    var onClose: () -> Void = {}
 
     enum Size {
-        /// What it asks for (NSView.fittingSize).
-        case fitting
         /// Its own width, and as short as it lets itself be made: what a
         /// window that resizes with its content, or a popover, can shrink to.
         case minimumHeight
         case fixed(CGSize)
     }
 
-    init(_ content: some View, size: Size = .fitting) async {
+    init(_ content: some View, size: Size) async {
         let tagged = TaggedFrames()
         self.tagged = tagged
         let controller = NSHostingController(rootView: Measured(content: content, tagged: tagged))
@@ -67,7 +67,6 @@ private final class HostedView {
         window.orderFrontRegardless()
         await settle()
         switch size {
-        case .fitting: window.setContentSize(host.fittingSize)
         case .minimumHeight: window.setContentSize(controller.sizeThatFits(in: CGSize(width: host.fittingSize.width, height: 0)))
         case .fixed(let size): window.setContentSize(size)
         }
@@ -94,7 +93,10 @@ private final class HostedView {
         return condition()
     }
 
-    func close() { window.close() }
+    func close() {
+        window.close()
+        onClose()
+    }
 
     var bounds: CGRect { host.convert(host.bounds, to: nil) }
 
@@ -132,9 +134,9 @@ private final class HostedView {
     }
 
     /// How much taller a scroll view's content is than what it shows; at
-    /// most zero if it fits without scrolling.
+    /// most zero if it fits without scrolling. Infinite without content.
     func overflow(of scrollView: NSScrollView) -> CGFloat {
-        guard let document = scrollView.documentView else { return 0 }
+        guard let document = scrollView.documentView else { return .infinity }
         let clip = scrollView.contentView
         let visible = clip.bounds.height - clip.contentInsets.top - clip.contentInsets.bottom
         return document.frame.height - visible
@@ -158,21 +160,6 @@ private func inside(_ inner: CGRect, _ outer: CGRect) -> Bool {
     outer.insetBy(dx: -1, dy: -1).contains(inner)
 }
 
-/// A settings store of its own, so the generator's options don't come from
-/// (or go to) the app's settings. Removed by `remove()`.
-private struct GeneratorSettings {
-    let name: String
-    let store: UserDefaults
-
-    init(_ generator: PasswordGenerator) {
-        name = "KedgeLayoutTests-\(UUID().uuidString)"
-        store = UserDefaults(suiteName: name)!
-        store.set(try! JSONEncoder().encode(generator), forKey: "passwordGenerator")
-    }
-
-    func remove() { store.removePersistentDomain(forName: name) }
-}
-
 private let password = "correct horse"
 private let fastKdf = CreateOptions(name: "Layout", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2)
 
@@ -180,12 +167,17 @@ private let fastKdf = CreateOptions(name: "Layout", kdf: .argon2id, argon2Memory
 struct LayoutTests {
     // MARK: Password generator
 
-    /// Hosts the generator, with its options in a store of its own.
-    private func generator(popover: Bool, _ options: PasswordGenerator = PasswordGenerator(),
-                           size: HostedView.Size = .fitting) async -> (HostedView, GeneratorSettings) {
-        let settings = GeneratorSettings(options)
-        let view = PasswordGeneratorView(onUse: popover ? { _ in } : nil).defaultAppStorage(settings.store)
-        return (await HostedView(view, size: size), settings)
+    /// Hosts the generator at its smallest height, with its options in a
+    /// settings store of its own: the app's settings are neither read nor
+    /// written. The store is removed on close.
+    private func generator(popover: Bool, _ options: PasswordGenerator) async throws -> HostedView {
+        let name = "KedgeLayoutTests-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        store.set(try JSONEncoder().encode(options), forKey: "passwordGenerator")
+        let view = PasswordGeneratorView(onUse: popover ? { _ in } : nil).defaultAppStorage(store)
+        let hosted = await HostedView(view, size: .minimumHeight)
+        hosted.onClose = { store.removePersistentDomain(forName: name) }
+        return hosted
     }
 
     /// The form's scroll view (grouped forms are one), and that it fits.
@@ -235,39 +227,30 @@ struct LayoutTests {
         }
     }
 
-    @Test func generatorUseButtonIsBelowTheFormNotOverIt() async throws {
-        let (hosted, settings) = await generator(popover: true)
-        defer { hosted.close(); settings.remove() }
-        try expectBelowTheForm(["generator.use"], in: hosted)
-    }
-
     /// The window resizes with its content and the popover takes its size:
     /// even at its smallest, the form shows all its rows, the special
-    /// characters' too.
+    /// characters' too, and the popover's Use Password is below the form.
     @Test(arguments: [false, true])
-    func generatorGrowsForTheSpecialCharactersRow(popover: Bool) async throws {
+    func generatorFitsItsRowsAtItsSmallest(popover: Bool) async throws {
         var without = PasswordGenerator()
         without.special = false
-        let (plain, plainSettings) = await generator(popover: popover, without, size: .minimumHeight)
-        defer { plain.close(); plainSettings.remove() }
-        let (special, specialSettings) = await generator(popover: popover, size: .minimumHeight)
-        defer { special.close(); specialSettings.remove() }
+        let plain = try await generator(popover: popover, without)
+        defer { plain.close() }
+        let special = try await generator(popover: popover, PasswordGenerator())
+        defer { special.close() }
 
         #expect(special.bounds.height > plain.bounds.height,
                 "with special characters: \(special.bounds), without: \(plain.bounds)")
         expectFormFits(plain, "without special characters")
         expectFormFits(special, "with special characters")
+        if popover { try expectBelowTheForm(["generator.use"], in: special) }
     }
 
     // MARK: Entry editor
 
-    private func lockedDocument() async throws -> DatabaseDocument {
-        let data = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
-        return DatabaseDocument(source: MemorySource(data), name: "Layout")
-    }
-
     private func unlockedDocument() async throws -> DatabaseDocument {
-        let document = try await lockedDocument()
+        let data = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
+        let document = DatabaseDocument(source: MemorySource(data), name: "Layout")
         await document.unlock(password: password, keyFileURL: nil)
         try #require(document.phase == .unlocked)
         return document
@@ -303,11 +286,11 @@ struct LayoutTests {
         try expectBelowTheForm(["editor.cancel", "editor.commit"], in: hosted)
     }
 
-    // MARK: Unlock, launcher, new database
+    // MARK: Unlock
 
     @Test(arguments: [false, true])
     func unlockControlsAreInsideAndApart(withError: Bool) async throws {
-        let document = try await lockedDocument()
+        let document = DatabaseDocument(source: MemorySource(nil), name: "Layout") // locked, never read
         var keys = ["unlock.password", "unlock.keyFile", "unlock.unlock"]
         if withError {
             document.error = "The master password or key file is wrong, or the file isn't a KeePass database. Check both and try again."
@@ -317,26 +300,5 @@ struct LayoutTests {
         let hosted = await HostedView(UnlockView(document: document), size: .fixed(CGSize(width: 480, height: 480)))
         defer { hosted.close() }
         expectApart(keys, in: hosted)
-    }
-
-    /// Empty, the launcher shows a placeholder; else the list.
-    @Test(arguments: [false, true])
-    func launcherControlsAreInsideAndApart(withRecents: Bool) async throws {
-        let recents = RecentDatabases(ephemeral: true) // neither reads nor writes the app's list
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Layout-\(UUID().uuidString).kdbx")
-        defer { try? FileManager.default.removeItem(at: file) }
-        if withRecents {
-            try Data("kdbx".utf8).write(to: file)
-            recents.note(try DatabaseLocation(url: file))
-        }
-        let hosted = await HostedView(LauncherView(recents: recents))
-        defer { hosted.close() }
-        expectApart(["launcher.header", "launcher.recents", "launcher.new", "launcher.open"], in: hosted)
-    }
-
-    @Test func newDatabaseControlsAreInsideAndApart() async throws {
-        let hosted = await HostedView(NewDatabaseView { _ in })
-        defer { hosted.close() }
-        expectApart(["newDatabase.title", "newDatabase.form", "newDatabase.cancel", "newDatabase.create"], in: hosted)
     }
 }

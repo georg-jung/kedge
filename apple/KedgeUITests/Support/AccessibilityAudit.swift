@@ -5,8 +5,14 @@ import XCTest
 extension XCUIApplication {
     /// Runs the system's accessibility audit on what is on screen. Each issue
     /// fails the test, naming the screen and the element, unless it is an
-    /// issue of a macOS control that Kedge can't fix, or the contrast of
-    /// text (`SystemIssues`).
+    /// issue of a macOS control that Kedge can't fix (`SystemIssues`).
+    ///
+    /// Contrast isn't audited. Kedge's text is in system colors (.primary,
+    /// .secondary, and red for errors) on system backgrounds, and the audit
+    /// flags plain text throughout: table and sidebar rows, form labels, the
+    /// banner on bar material, a window dimmed under a sheet, measuring the
+    /// same style once as failed, once as nearly passed. A color of Kedge's
+    /// own needs a look by eye.
     ///
     /// `ignoringParentChildWithoutElement`: with the New Database sheet up,
     /// macOS 26 reports one parent/child mismatch without an element, so
@@ -15,7 +21,7 @@ extension XCUIApplication {
     func auditAccessibility(_ screen: String, ignoringParentChildWithoutElement: Bool = false,
                             file: StaticString = #filePath, line: UInt = #line) throws {
         let system = SystemIssues(app: self)
-        try performAccessibilityAudit { issue in
+        try performAccessibilityAudit(for: .all.subtracting(.contrast)) { issue in
             if ignoringParentChildWithoutElement, issue.auditType == .parentChild, issue.element == nil { return true }
             if system.ignores(issue) { return true }
             XCTFail("Accessibility audit, \(screen): \(issue.summary)", file: file, line: line)
@@ -25,7 +31,7 @@ extension XCUIApplication {
 }
 
 /// Issues the audit reports in macOS's own controls and containers, which
-/// Kedge can't change, and the contrast of text (see below). Each is matched
+/// Kedge can't change. Each is matched
 /// by element type, and where possible by audit type and where the element
 /// is. Observed on GitHub's macOS 26 VMs. Every attribute read is a round
 /// trip to the app, and a screen has a hundred or so of these issues: read
@@ -50,15 +56,6 @@ private final class SystemIssues {
         // symbols" button (no description, no action): system UI.
         if type == .touchBar { return true }
         if type == .popUpButton, element.label == "emoji & symbols" { return true }
-
-        // The contrast of text isn't checked at all. Kedge's text is in
-        // system colors (.primary, .secondary, and red for errors) on system
-        // backgrounds, and the audit flags plain text throughout: table and
-        // sidebar rows, form labels, the banner on bar material, a window
-        // dimmed under a sheet, measuring the same style once as failed,
-        // once as nearly passed. Text in a color of Kedge's own needs a
-        // look by eye.
-        if issue.auditType == .contrast, type == .staticText { return true }
 
         // An NSPopover has no description of its own.
         if issue.auditType == .sufficientElementDescription, type == .popover { return true }

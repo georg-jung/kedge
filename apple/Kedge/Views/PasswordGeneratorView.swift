@@ -69,11 +69,11 @@ struct PasswordGeneratorView: View {
                         .help("Generate Another")
                     if onUse == nil {
                         Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Label("Copy", systemImage: "doc.on.doc") }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .keyboardShortcut(.defaultAction) // Return copies
-                        .disabled(password == nil)
-                        .help("Copy (Return)")
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .keyboardShortcut(.defaultAction) // Return copies
+                            .disabled(password == nil)
+                            .help("Copy (Return)")
                     }
                 }
                 if password != nil {
