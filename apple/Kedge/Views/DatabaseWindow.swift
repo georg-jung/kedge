@@ -128,6 +128,8 @@ private struct SaveProblemBanner: View {
         .padding(.vertical, 6)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner")
         .alert("Couldn't Save a Copy", isPresented: Binding(get: { copyError != nil }, set: { if !$0 { copyError = nil } })) {
             Button("OK") { copyError = nil }
         } message: {

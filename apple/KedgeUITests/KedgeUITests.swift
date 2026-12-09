@@ -108,13 +108,12 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(use.waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Escape closes the generator")
-        XCTAssertTrue(app.element("editor.cancel").exists, "the editor stays open")
+        XCTAssertFalse(app.element("editor.cancel").waitForNonExistence(timeout: 1), "the editor stays open")
         generate.click()
         XCTAssertTrue(use.waitForExistence(timeout: 5))
-        // By coordinate: the popover hangs off the editor's form in the accessibility
-        // tree, and a plain click() first tries to scroll that form, which fails.
-        use.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Use fills the password and closes the generator")
+        // Return is Use Password (the editor's Save doesn't take it meanwhile).
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Return uses the password and closes the generator")
         app.fillEditor(userName: "someone")
         await eventually("edit saved, with the generated password (20 characters by default)") {
             let entry = try await db.read().entries(titled: "Bank").first
@@ -306,10 +305,11 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.element("banner.discard").exists)
         // The banner moves the content down instead of covering it (it once
         // hid the sidebar's first row and the entry list's header).
+        let bar = app.element("banner")
         let allEntries = app.element("sidebar").staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch
         XCTAssertTrue(allEntries.exists)
-        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, banner.frame.maxY, "sidebar below the banner")
-        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, banner.frame.maxY, "entry list below the banner")
+        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, bar.frame.maxY, "sidebar below the banner")
+        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, bar.frame.maxY, "entry list below the banner")
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
     }
 }
