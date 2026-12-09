@@ -102,14 +102,19 @@ struct EntryEditorView: View {
 
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                // Escape and Return can reach the sheet while the generator
+                // popover is open: Escape then closes only the popover, and
+                // Return doesn't save.
+                Button("Cancel", role: .cancel) {
+                    if showGenerator { showGenerator = false } else { dismiss() }
+                }
                     .accessibilityIdentifier("editor.cancel")
                     .keyboardShortcut(.cancelAction)
                 if committing { ProgressView().controlSize(.small) }
                 // Disabled while saving (KDF + write can take seconds), so a
                 // second click or Return can't add the entry twice.
                 Button(isNew ? "Add" : "Save") { Task { await commit() } }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(showGenerator ? nil : .defaultAction)
                     .disabled(!loaded || !form.customKeysValid || committing)
                     .accessibilityIdentifier("editor.commit")
             }
