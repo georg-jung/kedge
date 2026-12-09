@@ -28,6 +28,27 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
+  # The layered app icon (design/AppIcon.icon) as the system draws it, one
+  # PNG per appearance, in the app-icon artifact.
+  app-icon:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'screenshots') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'screenshots'))
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render app icon
+        run: scripts/render-icon-previews.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: app-icon
+          path: build/app-icon
+          retention-days: 14
+          if-no-files-found: ignore
+
   screenshots:
     # Pull requests: with the label, and not on another label being added.
     if: >-
