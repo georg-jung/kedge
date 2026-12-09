@@ -16,15 +16,16 @@ private struct SearchHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             Text(summary)
                 .accessibilityIdentifier("search.summary")
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
             Button(action: clear) {
-                Image(systemName: "xmark.circle.fill")
+                Label("Clear Search", systemImage: "xmark.circle.fill")
             }
+            .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .help("Clear Search")
             .accessibilityIdentifier("search.clear")
@@ -480,6 +481,7 @@ private struct EntryTable: View {
             .onDeleteCommand {
                 if let id = selection { actions.delete(.entry(id)) }
             }
+            .accessibilityLabel("Entries")
             .accessibilityIdentifier("entries")
     }
 

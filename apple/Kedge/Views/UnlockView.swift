@@ -14,6 +14,7 @@ struct UnlockView: View {
             Image(systemName: "lock.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(document.displayName)
                 .font(.title2.bold())
 
@@ -28,6 +29,7 @@ struct UnlockView: View {
                 HStack {
                     Image(systemName: "doc.badge.ellipsis")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(keyFileURL?.lastPathComponent ?? String(localized: "No key file"))
                         .foregroundStyle(keyFileURL == nil ? Color.secondary : Color.primary)
                         .lineLimit(1)

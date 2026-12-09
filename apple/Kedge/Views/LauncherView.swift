@@ -14,6 +14,7 @@ struct LauncherView: View {
                 Image(systemName: "key.horizontal.fill")
                     .font(.system(size: 36))
                     .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading) {
                     Text("Kedge").font(.largeTitle.bold())
                     Text("KeePass databases on your Mac").foregroundStyle(.secondary)
@@ -38,6 +39,7 @@ struct LauncherView: View {
                         }
                     }
                 }
+                .accessibilityLabel("Recent Databases")
                 .frame(height: 220)
             }
 

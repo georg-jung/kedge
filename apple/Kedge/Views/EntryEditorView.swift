@@ -51,11 +51,15 @@ struct EntryEditorView: View {
                                 .accessibilityIdentifier("editor.password")
                         }
                         Button { showPassword.toggle() } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                            showPassword ? Label("Hide Password", systemImage: "eye.slash")
+                                : Label("Show Password", systemImage: "eye")
                         }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
+                        .help(showPassword ? Text("Hide Password") : Text("Show Password"))
                         .accessibilityIdentifier("editor.showPassword")
-                        Button { showGenerator = true } label: { Image(systemName: "wand.and.stars") }
+                        Button { showGenerator = true } label: { Label("Generate Password", systemImage: "wand.and.stars") }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
                         .help("Generate Password")
                         .accessibilityIdentifier("editor.generate")
@@ -76,6 +80,7 @@ struct EntryEditorView: View {
                 Section("Notes") {
                     TextEditor(text: $form.notes)
                         .font(.body)
+                        .accessibilityLabel("Notes")
                         .frame(minHeight: 80)
                 }
                 Section("Custom Fields") {
@@ -87,11 +92,14 @@ struct EntryEditorView: View {
                             } else {
                                 TextField("Value", text: $field.value)
                             }
-                            Toggle(isOn: $field.isProtected) { Image(systemName: "lock") }
+                            Toggle(isOn: $field.isProtected) { Label("Protected", systemImage: "lock") }
+                                .labelStyle(.iconOnly)
                                 .toggleStyle(.button)
                                 .help("Protect in memory and hide by default")
-                            Button { form.custom.removeAll { $0.id == field.id } } label: { Image(systemName: "minus.circle") }
+                            Button { form.custom.removeAll { $0.id == field.id } } label: { Label("Remove Field", systemImage: "minus.circle") }
+                                .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
+                                .help("Remove Field")
                         }
                     }
                     Button("Add Field") { form.custom.append(EditorForm.CustomField(key: "", value: "", isProtected: false)) }
