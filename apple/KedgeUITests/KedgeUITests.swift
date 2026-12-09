@@ -431,18 +431,22 @@ final class KedgeUITests: XCTestCase {
         continueAfterFailure = true // every screen's findings, not just the first
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
-        // One audit for the browser: search active, an entry selected.
-        app.searchFields.firstMatch.replaceText("git")
-        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
+        // Before searching: with the search field active, Escape clears it
+        // instead of closing the popover.
         app.row("GitHub").click()
-        XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
-        try app.auditAccessibility("browser, search and entry selected")
         app.element("detail.preview").click()
         let copy = app.element("preview.copy")
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         try app.auditAccessibility("text attachment preview")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+
+        // One audit for the browser: search active, an entry selected.
+        app.searchFields.firstMatch.replaceText("git")
+        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
+        app.row("GitHub").click()
+        XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
+        try app.auditAccessibility("browser, search and entry selected")
         app.element("search.clear").click()
         XCTAssertTrue(app.element("search.summary").waitForNonExistence(timeout: 5))
 
