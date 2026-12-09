@@ -51,7 +51,7 @@ struct BrowserView: View {
     @State private var recentSortOrder = BrowserLogic.recentlyModifiedOrder
     /// Which columns the entry table shows (the Modified column is hidden
     /// at first), kept with the window.
-    @SceneStorage("entryColumns") private var columns: TableColumnCustomization<EntryRow>
+    @SceneStorage("entryColumns") private var columnCustomization: TableColumnCustomization<EntryRow>
     /// The entry editor, the group name prompt or an entry's history; one at a time.
     @State private var sheet: BrowserSheet?
     @State private var confirmDeletion: BrowserItem?
@@ -69,8 +69,8 @@ struct BrowserView: View {
                     }
                     Divider()
                 }
-                EntryTable(sections: sections, index: index, selection: $entrySelection,
-                           sortOrder: sortOrderBinding, columns: $columns, document: document, actions: actions) { id in
+                EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
+                           columnCustomization: $columnCustomization, document: document, actions: actions) { id in
                     if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
                 }
             }
@@ -480,7 +480,7 @@ private struct EntryTable: View {
     let index: SnapshotIndex
     @Binding var selection: ItemID?
     @Binding var sortOrder: [KeyPathComparator<EntryRow>]
-    @Binding var columns: TableColumnCustomization<EntryRow>
+    @Binding var columnCustomization: TableColumnCustomization<EntryRow>
     let document: DatabaseDocument
     let actions: BrowserActions
     let onOpen: (ItemID) -> Void
@@ -505,7 +505,7 @@ private struct EntryTable: View {
     }
 
     private var table: some View {
-        Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
+        Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             columns
         } rows: {
             if sections.count == 1, sections[0].title == nil {
