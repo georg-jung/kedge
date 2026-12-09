@@ -20,7 +20,7 @@ enum CustomIconImage {
     /// The image pasted or dropped: an image file, or image data. A file
     /// copied in the Finder also brings the Finder's icon for it as image
     /// data, so a file comes first, and one that isn't an image gives nil.
-    static func image(from providers: [NSItemProvider]) async -> NSImage? {
+    @MainActor static func image(from providers: [NSItemProvider]) async -> NSImage? {
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 let url: URL? = await withCheckedContinuation { continuation in

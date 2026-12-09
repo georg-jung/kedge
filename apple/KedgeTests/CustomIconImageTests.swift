@@ -38,7 +38,7 @@ func redImage(width: CGFloat, height: CGFloat) -> NSImage {
 
     /// A file copied in the Finder comes with the Finder's icon for it as
     /// image data: the file's own image is pasted, not that icon.
-    @Test func aPastedFileIsUsedRatherThanItsFinderIcon() async throws {
+    @Test @MainActor func aPastedFileIsUsedRatherThanItsFinderIcon() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
         defer { try? FileManager.default.removeItem(at: url) }
         try #require(CustomIconImage.icon(from: redImage(width: 20, height: 20))).png.write(to: url) // 64×64
