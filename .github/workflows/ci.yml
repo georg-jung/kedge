@@ -17,6 +17,8 @@ permissions:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_NOLOGO: "1"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
   # Cheap and fast: engine + KeePassLib oracle tests, Linux AOT build, and the
@@ -70,22 +72,36 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - name: Engine library (osx-arm64)
+        id: engine
+        uses: ./.github/actions/macos-engine
+      # Cache the Native AOT test binary across runs whose engine sources and
+      # tests haven't changed; the binary still runs every time.
+      - name: Restore engine tests (Native AOT, macOS)
+        id: engine-tests
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            build/tests-aot
+            !build/tests-aot/TestResults
+          key: engine-tests-osx-arm64-${{ hashFiles('engine/**', 'scripts/build-engine.sh') }}
       - uses: actions/setup-dotnet@v6
+        if: steps.engine.outputs.cache-hit == 'true' && steps.engine-tests.outputs.cache-hit != 'true'
         with:
           dotnet-version: 10.0.x
-      - name: Toolchain
-        run: |
-          brew install xcodegen
-          xcodebuild -version
-          sw_vers
-          swift --version
-          dotnet --version
-      - name: Build engine library (osx-arm64, Native AOT)
-        run: scripts/build-engine.sh osx-arm64
+      - name: Build engine tests (Native AOT, macOS)
+        if: steps.engine-tests.outputs.cache-hit != 'true'
+        run: dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r osx-arm64 -p:PublishAot=true -o build/tests-aot
+      - name: Save engine tests (Native AOT, macOS)
+        if: steps.engine-tests.outcome == 'success' && steps.engine-tests.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            build/tests-aot
+            !build/tests-aot/TestResults
+          key: ${{ steps.engine-tests.outputs.cache-primary-key }}
       - name: Engine tests (Native AOT, macOS)
-        run: |
-          dotnet publish engine/tests/Kedge.Engine.Tests -c Release -r osx-arm64 -p:PublishAot=true -o build/tests-aot
-          build/tests-aot/Kedge.Engine.Tests
+        run: build/tests-aot/Kedge.Engine.Tests
       - name: Argon2 benchmark (native vs managed, informational)
         continue-on-error: true
         run: |
@@ -93,8 +109,29 @@ jobs:
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/argon2.md"
       - name: KedgeKit tests against the AOT dylib
         run: cd apple/KedgeKit && swift test
-      - name: Generate Xcode project
-        run: cd apple && xcodegen generate
+      - name: Toolchain and Xcode project
+        run: |
+          brew install xcodegen
+          xcodebuild -version
+          sw_vers
+          swift --version
+          if command -v dotnet >/dev/null; then dotnet --version; fi
+          cd apple && xcodegen generate
+          echo "XCODE_ID=$(xcodebuild -version | shasum | cut -c1-12)" >> "$GITHUB_ENV"
+      # Xcode's compilation cache (COMPILATION_CACHE_ENABLE_CACHING) lives in
+      # the derived data and is keyed by content, so a partial match from an
+      # earlier commit reuses unchanged modules. Logs and coverage ProfileData
+      # stay out of the cache.
+      - name: Restore derived data (app)
+        id: derived-app
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apple/build
+            !apple/build/Logs
+            !apple/build/Build/ProfileData
+          key: derived-app-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig', 'engine/include/kedge_engine.h') }}
+          restore-keys: derived-app-${{ env.XCODE_ID }}-
       - name: Build app and run its tests
         run: |
           set -o pipefail
@@ -103,9 +140,18 @@ jobs:
             -derivedDataPath apple/build -destination 'platform=macOS,arch=arm64' \
             -resultBundlePath build/app.xcresult -enableCodeCoverage YES \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/xcodebuild.log \
+            CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES test 2>&1 | tee build/xcodebuild.log \
             | grep -E "error:|warning:|✔|✘|Test run|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild.log
+      - name: Save derived data (app)
+        if: ${{ !cancelled() && steps.derived-app.outcome == 'success' && steps.derived-app.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            apple/build
+            !apple/build/Logs
+            !apple/build/Build/ProfileData
+          key: ${{ steps.derived-app.outputs.cache-primary-key }}
       - name: Coverage summary (app)
         continue-on-error: true
         run: |
@@ -134,6 +180,16 @@ jobs:
           # The app icon (Kedge/AppIcon.icon) is compiled, not copied as a folder.
           test ! -e "$APP/Contents/Resources/AppIcon.icon"
           du -sh "$APP"
+      - name: Restore derived data (UI tests)
+        id: derived-ui
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apple/build-ui
+            !apple/build-ui/Logs
+            !apple/build-ui/Build/ProfileData
+          key: derived-ui-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig', 'engine/include/kedge_engine.h') }}
+          restore-keys: derived-ui-${{ env.XCODE_ID }}-
       # End-to-end UI tests. The app is ad-hoc signed without the sandbox (an
       # ad-hoc build with a new signature would ask for access to its own
       # container every time), so sandbox access isn't covered here. Without a
@@ -148,9 +204,19 @@ jobs:
             -derivedDataPath apple/build-ui -destination 'platform=macOS,arch=arm64' \
             -resultBundlePath build/ui.xcresult -enableCodeCoverage YES \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test 2>&1 | tee build/xcodebuild-ui.log \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES test 2>&1 | tee build/xcodebuild-ui.log \
             | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild-ui.log
+      - name: Save derived data (UI tests)
+        if: ${{ !cancelled() && steps.derived-ui.outcome == 'success' && steps.derived-ui.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            apple/build-ui
+            !apple/build-ui/Logs
+            !apple/build-ui/Build/ProfileData
+          key: ${{ steps.derived-ui.outputs.cache-primary-key }}
       - name: Coverage summary (UI tests)
         if: always()
         continue-on-error: true
