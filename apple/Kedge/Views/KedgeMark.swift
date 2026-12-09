@@ -31,8 +31,11 @@ struct KedgeMark: Shape {
         let scale = side / Self.grid
         let fit = CGAffineTransform(translationX: rect.midX - side / 2, y: rect.midY - side / 2)
             .scaledBy(x: scale, y: scale)
-        return lines
-            .strokedPath(StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round, lineJoin: .round))
-            .applying(fit)
+        // Stroked by Core Graphics into a plain outline, so that what is filled is
+        // exactly what the path reports: SwiftUI's `strokedPath` may keep the stroke
+        // as a description whose bounds are looser than the outline.
+        let outline = lines.cgPath.copy(strokingWithWidth: Self.lineWidth, lineCap: .round,
+                                        lineJoin: .round, miterLimit: 10)
+        return Path(outline).applying(fit)
     }
 }
