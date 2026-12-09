@@ -308,8 +308,10 @@ final class KedgeUITests: XCTestCase {
         let bar = app.element("banner")
         let allEntries = app.element("sidebar").staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch
         XCTAssertTrue(allEntries.exists)
-        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, bar.frame.maxY, "sidebar below the banner")
-        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, bar.frame.maxY, "entry list below the banner")
+        // Within 2 points: the entry list's frame reaches 1 point under the
+        // bar's bottom line. Covered, the rows were 20 points and more under it.
+        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, bar.frame.maxY - 2, "sidebar below the banner")
+        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, bar.frame.maxY - 2, "entry list below the banner")
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
     }
 }
