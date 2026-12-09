@@ -12,6 +12,7 @@ import Testing
 struct SnapshotBuilder {
     private var groups: [[String: Any]] = []
     private var entries: [[String: Any]] = []
+    private var customIcons: [[String: Any]] = []
     private(set) var root = "R".padded
     var recycleBin: String?
     var recycleBinEnabled = true
@@ -39,7 +40,8 @@ struct SnapshotBuilder {
     @discardableResult
     mutating func addEntry(_ title: String, in group: String? = nil, userName: String = "", notes: String = "",
                            tags: [String] = [], attachments: [String] = [], password: String = "secret",
-                           expires: Bool = false, expiry: String = "2026-01-01T00:00:00Z") -> String {
+                           expires: Bool = false, expiry: String = "2026-01-01T00:00:00Z",
+                           modified: String = "2026-01-01T00:00:00Z") -> String {
         let id = ("E" + title).padded
         let groupID = group ?? root
         let fields: [[String: Any]] = [
@@ -52,10 +54,16 @@ struct SnapshotBuilder {
         let attachmentRecords: [[String: Any]] = attachments.map { ["name": $0, "size": 10] }
         let date = "2026-01-01T00:00:00Z"
         entries.append(["uuid": id, "group": groupID, "icon": 0, "tags": tags,
-                        "times": ["created": date, "modified": date, "expires": expires, "expiry": expiry],
+                        "times": ["created": date, "modified": modified, "expires": expires, "expiry": expiry],
                         "fields": fields, "attachments": attachmentRecords, "historyCount": 0])
         let index = groups.firstIndex { $0["uuid"] as? String == groupID }!
         groups[index]["entries"] = (groups[index]["entries"] as! [String]) + [id]
+        return id
+    }
+
+    mutating func addCustomIcon(_ name: String, png: Data) -> String {
+        let id = ("I" + name).padded
+        customIcons.append(["uuid": id, "name": name, "png": png.base64EncodedString()])
         return id
     }
 
@@ -64,7 +72,7 @@ struct SnapshotBuilder {
                                        "recycleBinEnabled": recycleBinEnabled, "cipher": "AES", "kdf": ["kind": "argon2d"]]
         if let recycleBin { database["recycleBinGroup"] = recycleBin }
         let json: [String: Any] = ["database": database, "rootGroup": root, "groups": groups,
-                                   "entries": entries, "customIcons": [Any]()]
+                                   "entries": entries, "customIcons": customIcons]
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json))
@@ -310,6 +318,47 @@ private struct Fixture {
         #expect(expired(expiry.addingTimeInterval(-1)).isEmpty)
         #expect(expired(expiry) == ["Expiring"])
         #expect(expired(.distantFuture) == ["Expiring"])
+    }
+
+    @Test func recentlyModifiedListsEverythingOutsideTheRecycleBinLastModifiedFirst() throws {
+        var b = SnapshotBuilder()
+        let bin = b.addGroup("Recycle Bin")
+        b.recycleBin = bin
+        let work = b.addGroup("Work")
+        b.addEntry("Old", modified: "2026-01-01T00:00:00Z")
+        b.addEntry("New", in: work, modified: "2026-03-01T00:00:00Z")
+        b.addEntry("Middle", modified: "2026-02-01T00:00:00Z")
+        b.addEntry("Trashed", in: bin, modified: "2026-04-01T00:00:00Z")
+        let index = SnapshotIndex(try b.build())
+        func titles(_ search: String) -> [[String]] {
+            BrowserLogic.sections(index: index, search: search, selection: .recentlyModified,
+                                  sortOrder: BrowserLogic.recentlyModifiedOrder).map { $0.rows.map(\.title) }
+        }
+        #expect(titles("") == [["New", "Middle", "Old"]])
+        // Searching there covers the whole database, in the same order.
+        #expect(titles("d") == [["Middle", "Old"]])
+        #expect(BrowserLogic.searchGroupName(index: index, selection: .recentlyModified) == nil)
+        #expect(BrowserLogic.targetGroupForNewItem(index: index, selection: .recentlyModified) == b.root)
+    }
+
+    /// The editor's icon popover offers them in the database's order; one
+    /// that can't be shown is left out.
+    @Test func customIconsKeepTheDatabasesOrder() throws {
+        let png = try #require(CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
+        var b = SnapshotBuilder()
+        let second = b.addCustomIcon("b", png: png)
+        _ = b.addCustomIcon("broken", png: Data([1, 2, 3]))
+        let first = b.addCustomIcon("a", png: png)
+        let index = SnapshotIndex(try b.build())
+        #expect(index.customIconOrder == [second, first])
+        #expect(Set(index.customIcons.keys) == [second, first])
+    }
+
+    @Test func aNewEntryGetsItsGroupsIconUnlessThatIsAFolder() {
+        #expect(KeePassIcon.newEntryIcon(groupIcon: 1) == 1) // World
+        #expect(KeePassIcon.newEntryIcon(groupIcon: 48) == 0) // Folder: the key
+        #expect(KeePassIcon.newEntryIcon(groupIcon: 50) == 0)
+        #expect(KeePassIcon.newEntryIcon(groupIcon: nil) == 0)
     }
 
     @Test func groupNamesAreTrimmedAndNeverEmpty() {

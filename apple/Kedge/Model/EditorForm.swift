@@ -8,6 +8,15 @@ import Foundation
 import KedgeCore
 
 struct EditorForm {
+    /// The entry's icon: its standard icon, or a custom one.
+    enum Icon: Equatable {
+        case standard
+        /// One in the database.
+        case custom(ItemID)
+        /// A new image (`CustomIconImage`).
+        case image(NewCustomIcon)
+    }
+
     struct CustomField: Identifiable {
         let id = UUID()
         /// The name as stored, for fields loaded from the entry. Kept verbatim
@@ -34,6 +43,7 @@ struct EditorForm {
     var custom: [CustomField] = []
     var expires = false
     var expiry = EditorForm.defaultExpiry()
+    var icon = Icon.standard
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
@@ -41,6 +51,7 @@ struct EditorForm {
     private var originalTags: [String]?
     private var originalExpires = false
     private var originalExpiry: Date?
+    private var originalIcon = Icon.standard
 
     init() {}
 
@@ -56,7 +67,7 @@ struct EditorForm {
     /// The date picker shows the stored expiry only if the entry expires; for
     /// one that doesn't, the stored time is meaningless (often its creation).
     static func edit(fields: [FieldRecord], values: [String: String], tags: [String],
-                     expires: Bool, expiry: Date) -> EditorForm {
+                     expires: Bool, expiry: Date, customIcon: ItemID? = nil) -> EditorForm {
         var form = EditorForm()
         for field in fields {
             form.original[field.key] = values[field.key] ?? field.value ?? ""
@@ -76,6 +87,8 @@ struct EditorForm {
         if expires { form.expiry = expiry }
         form.originalExpires = expires
         form.originalExpiry = expiry
+        form.icon = customIcon.map(Icon.custom) ?? .standard
+        form.originalIcon = form.icon
         return form
     }
 
@@ -120,6 +133,13 @@ struct EditorForm {
         if expires != originalExpires { changes.expires = expires }
         // The time only matters while expiry is on.
         if expires && expiry != originalExpiry { changes.expiry = expiry }
+        if icon != originalIcon {
+            switch icon {
+            case .standard: changes.customIcon = ""
+            case .custom(let id): changes.customIcon = id
+            case .image(let new): changes.customIconPng = new.png
+            }
+        }
         return changes
     }
 

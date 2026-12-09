@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The editor sends only what the user changed.
-import Foundation
+import AppKit
 import KedgeCore
 import Testing
 @testable import Kedge
@@ -16,12 +16,13 @@ private func field(_ key: String, _ value: String?, protected: Bool = false) -> 
 private let storedExpiry = Date(timeIntervalSince1970: 1_900_000_000)
 
 private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], tags: [String] = [],
-                    expires: Bool = false) -> EditorForm {
+                    expires: Bool = false, customIcon: ItemID? = nil) -> EditorForm {
     let fields = [field("Title", "Example"), field("UserName", "alice"), field("Password", nil, protected: true),
                   field("URL", "https://example.com"), field("Notes", "")] + custom
     var all = values
     all["Password"] = all["Password"] ?? "s3cret"
-    return EditorForm.edit(fields: fields, values: all, tags: tags, expires: expires, expiry: storedExpiry)
+    return EditorForm.edit(fields: fields, values: all, tags: tags, expires: expires, expiry: storedExpiry,
+                           customIcon: customIcon)
 }
 
 @Suite struct EditorFormTests {
@@ -111,6 +112,30 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         #expect(expiring.changes == EntryChanges(expiry: storedExpiry.addingTimeInterval(60)))
         expiring.expires = false // switching off doesn't send the time
         #expect(expiring.changes == EntryChanges(expires: false))
+    }
+
+    @Test func iconIsSentOnlyWhenChanged() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47])
+        let image = NewCustomIcon(png: png, image: NSImage())
+        var plain = loaded()
+        #expect(plain.icon == .standard)
+        plain.icon = .custom("icon-1")
+        #expect(plain.changes == EntryChanges(customIcon: "icon-1"))
+        plain.icon = .image(image)
+        #expect(plain.changes == EntryChanges(customIconPng: png))
+        plain.icon = .standard
+        #expect(plain.changes.isEmpty)
+
+        var custom = loaded(customIcon: "icon-1")
+        #expect(custom.icon == .custom("icon-1"))
+        #expect(custom.changes.isEmpty)
+        custom.icon = .standard // removing it shows the standard icon again
+        #expect(custom.changes == EntryChanges(customIcon: ""))
+
+        var new = EditorForm.new(defaultUserName: "")
+        #expect(new.changes.customIcon == nil && new.changes.customIconPng == nil)
+        new.icon = .image(image)
+        #expect(new.changes.customIconPng == png)
     }
 
     @Test func customFieldNamesMustBeValid() {

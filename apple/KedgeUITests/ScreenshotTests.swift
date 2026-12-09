@@ -92,6 +92,12 @@ final class ScreenshotTests: XCTestCase {
                 app.typeKey(.escape, modifierFlags: [])
                 _ = popover.waitForNonExistence(timeout: 5)
             }
+            app.element("editor.icon").click()
+            if shown(app.element("icon.standard"), "icon popover") {
+                take("icon-popover", window, app.popovers.firstMatch)
+                app.typeKey(.escape, modifierFlags: [])
+                _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
+            }
             let cancel = app.element("editor.cancel")
             if cancel.waitForExistence(timeout: 2) { cancel.click() }
             _ = app.element("editor.title").waitForNonExistence(timeout: 5)
@@ -177,7 +183,7 @@ final class ScreenshotTests: XCTestCase {
 
 extension TestDatabase {
     /// A small database that looks used: groups, URLs, notes, tags, an
-    /// attachment, an older version, an expired entry.
+    /// attachment, an older version, an expired entry, custom icons.
     @MainActor
     static func makeDemo() async throws -> TestDatabase {
         try await make(name: "Personal") { session, root in
@@ -207,12 +213,27 @@ extension TestDatabase {
             _ = try await entry(work, "Mail", "jane@example.com", "https://mail.example.com", tags: ["mail"])
             _ = try await entry(work, "VPN", "jane", "vpn.example.com",
                                 notes: "Ask IT for a new token when this one expires.")
-            _ = try await entry(banking, "Example Bank", "12345678", "https://bank.example.com")
+            let bank = try await entry(banking, "Example Bank", "12345678", "https://bank.example.com")
+            try await session.apply(.updateEntry(bank, changes: EntryChanges(customIconPng: iconPNG(.systemTeal))))
             let card = try await entry(banking, "Credit Card", "Jane Doe", "", notes: "PIN in the password field.")
             try await session.apply(.updateEntry(card, changes: EntryChanges(
                 expires: true, expiry: Date(timeIntervalSinceNow: -30 * 86_400))))
-            _ = try await entry(shopping, "Bookshop", "jane@example.com", "https://books.example.com")
+            let bookshop = try await entry(shopping, "Bookshop", "jane@example.com", "https://books.example.com")
+            try await session.apply(.updateEntry(bookshop, changes: EntryChanges(customIconPng: iconPNG(.systemOrange))))
             _ = try await entry(root, "Home Wi-Fi", "", "", notes: "Network: Example-5G")
         }
+    }
+
+    /// A custom icon: a filled circle, as PNG.
+    static func iconPNG(_ color: NSColor) -> Data {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                      bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        color.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 4, y: 4, width: 56, height: 56)).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap.representation(using: .png, properties: [:])!
     }
 }

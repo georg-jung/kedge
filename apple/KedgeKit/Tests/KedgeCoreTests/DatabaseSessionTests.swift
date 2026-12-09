@@ -174,6 +174,27 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await reopened.attachment("b.txt", of: entry, version: 0).utf8String() == "text")
     }
 
+    /// A new custom icon, reused by its bytes, and removed again.
+    @Test func customIcons() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+        let first = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(customIconPng: png))).created)
+        let second = try #require(try await db.apply(.addEntry(group: root)).created)
+        #expect(try await db.apply(.updateEntry(second, changes: EntryChanges(customIconPng: png))).changed)
+
+        var snap = try await DatabaseSession.open(try await db.save(), key: key).snapshot()
+        let icon = try #require(snap.customIcons.first)
+        #expect(snap.customIcons.count == 1)
+        #expect(icon.png == png)
+        #expect(snap.entries.filter { $0.customIcon == icon.uuid }.map(\.uuid).sorted() == [first, second].sorted())
+
+        #expect(try await db.apply(.updateEntry(first, changes: EntryChanges(customIcon: ""))).changed)
+        #expect(try await db.apply(.updateEntry(second, changes: EntryChanges(customIcon: icon.uuid))).changed == false)
+        snap = try await db.snapshot()
+        #expect(snap.entries.first { $0.uuid == first }?.customIcon == nil)
+    }
+
     /// Every group command and a move, across the ABI and through a save.
     @Test func groupsAndMoves() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)

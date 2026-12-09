@@ -52,7 +52,12 @@ internal static class CommandExecutor
         if (pg.IconId != PwIcon.Folder && pg.IconId != PwIcon.FolderOpen && pg.IconId != PwIcon.FolderPackage)
             pe.IconId = pg.IconId;
 
-        if (c.Changes != null) ApplyChanges(pd, pe, c.Changes);
+        if (c.Changes != null)
+        {
+            CustomIconChange? icon = ResolveCustomIcon(pd, c.Changes);
+            ApplyChanges(pd, pe, c.Changes, icon);
+            icon?.AddToDatabase(pd);
+        }
         pg.AddEntry(pe, true, true);
         return new CommandResultDto { Created = pe.Uuid.ToHexString(), Changed = true };
     }
@@ -61,8 +66,9 @@ internal static class CommandExecutor
     {
         PwEntry pe = Session.FindEntry(pd, c.Uuid);
 
+        CustomIconChange? icon = ResolveCustomIcon(pd, c.Changes);
         PwEntry edited = pe.CloneDeep();
-        ApplyChanges(pd, edited, c.Changes);
+        ApplyChanges(pd, edited, c.Changes, icon);
 
         const PwCompareOptions cmp = PwCompareOptions.NullEmptyEquivStd | PwCompareOptions.IgnoreParentGroup
             | PwCompareOptions.IgnoreHistory | PwCompareOptions.IgnoreTimes;
@@ -72,7 +78,8 @@ internal static class CommandExecutor
         // KeePass: back up the previous state into the history, modify, touch,
         // then enforce the history limits.
         pe.CreateBackup(null);
-        ApplyChanges(pd, pe, c.Changes);
+        ApplyChanges(pd, pe, c.Changes, icon);
+        icon?.AddToDatabase(pd);
         pe.Touch(true, false);
         pe.MaintainBackups(pd);
         return new CommandResultDto { Changed = true };
@@ -92,7 +99,46 @@ internal static class CommandExecutor
         return new CommandResultDto { Changed = true };
     }
 
-    private static void ApplyChanges(PwDatabase pd, PwEntry pe, EntryChangesDto ch)
+    /// <summary>
+    /// The custom icon an edit sets, worked out before anything changes. A
+    /// new icon goes into the database only with the edit that uses it.
+    /// </summary>
+    private sealed record CustomIconChange(PwUuid Uuid, PwCustomIcon? New)
+    {
+        public void AddToDatabase(PwDatabase pd)
+        {
+            if (New != null) pd.CustomIcons.Add(New);
+        }
+    }
+
+    private static ReadOnlySpan<byte> PngSignature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    private static CustomIconChange? ResolveCustomIcon(PwDatabase pd, EntryChangesDto ch)
+    {
+        if (ch.CustomIcon != null && ch.CustomIconPng != null)
+            throw new EngineException(EngineStatus.Command, "Set either a custom icon or a new one, not both.");
+        if (ch.CustomIcon == "") return new CustomIconChange(PwUuid.Zero, null);
+        if (ch.CustomIcon != null)
+        {
+            PwUuid pu = Session.ParseUuid(ch.CustomIcon);
+            if (pd.GetCustomIconIndex(pu) < 0)
+                throw new EngineException(EngineStatus.NotFound, $"Custom icon {ch.CustomIcon} not found.");
+            return new CustomIconChange(pu, null);
+        }
+        if (ch.CustomIconPng is byte[] png)
+        {
+            if (!png.AsSpan().StartsWith(PngSignature))
+                throw new EngineException(EngineStatus.Command, "A custom icon must be a PNG image.");
+            // An icon with the same bytes is reused (KeePassLib's GetCustomIconIndex).
+            int existing = pd.GetCustomIconIndex(png);
+            if (existing >= 0) return new CustomIconChange(pd.CustomIcons[existing].Uuid, null);
+            var icon = new PwCustomIcon(new PwUuid(true), png);
+            return new CustomIconChange(icon.Uuid, icon);
+        }
+        return null;
+    }
+
+    private static void ApplyChanges(PwDatabase pd, PwEntry pe, EntryChangesDto ch, CustomIconChange? icon)
     {
         if (ch.Fields != null)
         {
@@ -138,6 +184,8 @@ internal static class CommandExecutor
             StrUtil.NormalizeTags(tags);
             pe.Tags = tags;
         }
+        // The standard icon stays: it shows again when the custom icon is removed.
+        if (icon != null) pe.CustomIconUuid = icon.Uuid;
     }
 
     private static CommandResultDto DeleteEntry(PwDatabase pd, DeleteEntryCommand c)

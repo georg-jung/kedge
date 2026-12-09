@@ -47,7 +47,13 @@ struct BrowserView: View {
     @State private var entrySelection: ItemID?
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
-    @State private var sortOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
+    @State private var sortOrder = BrowserLogic.titleOrder
+    @State private var recentSortOrder = BrowserLogic.recentlyModifiedOrder
+    /// Which columns the entry table shows, kept with the window: the
+    /// Modified column is hidden at first, except in Recently Modified,
+    /// which has its own.
+    @SceneStorage("entryColumns") private var columnCustomization: TableColumnCustomization<EntryRow>
+    @SceneStorage("recentEntryColumns") private var recentColumnCustomization: TableColumnCustomization<EntryRow>
     /// The entry editor, the group name prompt or an entry's history; one at a time.
     @State private var sheet: BrowserSheet?
     @State private var confirmDeletion: BrowserItem?
@@ -65,10 +71,12 @@ struct BrowserView: View {
                     }
                     Divider()
                 }
-                EntryTable(sections: sections, index: index, selection: $entrySelection,
-                           sortOrder: $sortOrder, document: document, actions: actions) { id in
-                    if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
-                }
+                EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
+                           columnCustomization: isRecent ? $recentColumnCustomization : $columnCustomization,
+                           showsModified: isRecent, document: document, actions: actions, onOpen: edit)
+                // A table of its own for Recently Modified: the table takes
+                // its columns' default visibility only when it is made.
+                .id(isRecent)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             // Not on the same view as the editor sheet: stacked sheet-style
@@ -85,7 +93,7 @@ struct BrowserView: View {
         } detail: {
             if let id = entrySelection, let entry = index.entries[id] {
                 EntryDetailView(document: document, entry: entry, index: index,
-                                onEdit: { present(.editor(.edit(entry))) },
+                                onEdit: { edit(id) },
                                 onShowHistory: { present(.history(entry.uuid)) })
             } else {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
@@ -107,7 +115,7 @@ struct BrowserView: View {
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .editor(let request):
-                EntryEditorView(document: document, request: request) { created in
+                EntryEditorView(document: document, request: request, index: index) { created in
                     if let created { entrySelection = created }
                 }
             case .groupName(let prompt):
@@ -150,6 +158,13 @@ struct BrowserView: View {
     private func present(_ request: BrowserSheet) {
         guard sheet == nil else { return }
         sheet = request
+    }
+
+    /// Looks the entry up when asked, not when the button was made: the
+    /// toolbar's Edit button can keep an old action, and the entry in it
+    /// from before the last save.
+    private func edit(_ id: ItemID) {
+        if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
     }
 
     private func drop(_ items: [DraggedItem], onto group: ItemID) -> Bool {
@@ -222,11 +237,21 @@ struct BrowserView: View {
     }
 
     private var rowQuery: RowQuery {
-        RowQuery(version: document.snapshotVersion, search: searchText, selection: sidebarSelection, sortOrder: sortOrder)
+        RowQuery(version: document.snapshotVersion, search: searchText, selection: sidebarSelection,
+                 sortOrder: sortOrderBinding.wrappedValue)
+    }
+
+    private var isRecent: Bool { sidebarSelection == .recentlyModified }
+
+    /// Recently Modified has an order of its own, so that re-sorting there
+    /// leaves the other views alone.
+    private var sortOrderBinding: Binding<[KeyPathComparator<EntryRow>]> {
+        isRecent ? $recentSortOrder : $sortOrder
     }
 
     private func makeSections() -> [EntrySection] {
-        BrowserLogic.sections(index: index, search: searchText, selection: sidebarSelection, sortOrder: sortOrder)
+        BrowserLogic.sections(index: index, search: searchText, selection: sidebarSelection,
+                              sortOrder: sortOrderBinding.wrappedValue)
     }
 }
 
@@ -370,6 +395,8 @@ private struct SidebarView: View {
             Section {
                 Label("All Entries", systemImage: "tray.full")
                     .tag(SidebarItem.allEntries)
+                Label("Recently Modified", systemImage: "clock")
+                    .tag(SidebarItem.recentlyModified)
                 if let root = index.rootGroup, !(index.rowsByGroup[root] ?? []).isEmpty {
                     // Entries directly in the root group (the database itself).
                     Label(index.groups[root]?.name.nonEmpty ?? String(localized: "Top Level"), systemImage: "tray")
@@ -467,6 +494,9 @@ private struct EntryTable: View {
     let index: SnapshotIndex
     @Binding var selection: ItemID?
     @Binding var sortOrder: [KeyPathComparator<EntryRow>]
+    @Binding var columnCustomization: TableColumnCustomization<EntryRow>
+    /// Whether the Modified column shows until the user hides it.
+    let showsModified: Bool
     let document: DatabaseDocument
     let actions: BrowserActions
     let onOpen: (ItemID) -> Void
@@ -491,7 +521,7 @@ private struct EntryTable: View {
     }
 
     private var table: some View {
-        Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder) {
+        Table(of: EntryRow.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             columns
         } rows: {
             if sections.count == 1, sections[0].title == nil {
@@ -525,9 +555,18 @@ private struct EntryTable: View {
                 }
             }
         }
+        .customizationID("title")
+        .disabledCustomizationBehavior(.visibility)
         TableColumn("User Name", value: \.userName, comparator: .localizedStandard) { row in
             Text(row.userName).foregroundStyle(.secondary)
         }
+        .customizationID("userName")
+        TableColumn("Modified", value: \.times.modified) { row in
+            Text(row.times.modified, format: .dateTime.year().month().day().hour().minute())
+                .foregroundStyle(.secondary)
+        }
+        .customizationID("modified")
+        .defaultVisibility(showsModified ? .visible : .hidden)
     }
 }
 

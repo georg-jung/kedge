@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 3
+#define KEDGE_ABI_VERSION 4
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -129,7 +129,11 @@ int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
  * base64: {"attachments":{"name":"<base64>"},"removeAttachments":["name"]};
  * one with an existing name replaces it. Tags are normalized like KeePass
  * (trimmed, de-duplicated, sorted). Expiry: {"expires":bool,"expiry":"<ISO 8601 UTC, whole seconds>"};
- * the time is kept while "expires" is false, as in KeePass.
+ * the time is kept while "expires" is false, as in KeePass. Custom icon:
+ * {"customIcon":"<uuid of one in the database>"}, or "" for none (the
+ * standard icon shows again); or {"customIconPng":"<base64 PNG>"} for a new
+ * one, which reuses an icon in the database with the same bytes. A new icon
+ * is added to the database only if the command changes something.
  * Schemas: KedgeCore DatabaseCommand/CommandResult.
  */
 int32_t kedge_db_apply(kedge_db db, const uint8_t *command_json, int64_t length,

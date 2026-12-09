@@ -149,10 +149,16 @@ public struct EntryChanges: Codable, Sendable, Equatable {
     public var expires: Bool?
     /// Whole seconds, as KDBX stores it. Kept while `expires` is off, as in KeePass.
     public var expiry: Date?
+    /// The custom icon to show: one in the database, or "" for none (the
+    /// standard icon shows again).
+    public var customIcon: ItemID?
+    /// A new custom icon (PNG). One in the database with the same bytes is
+    /// used instead. Not with `customIcon`.
+    public var customIconPng: Data?
 
     public init(fields: [String: FieldValue]? = nil, removeFields: [String]? = nil, tags: [String]? = nil,
                 attachments: [String: Data]? = nil, removeAttachments: [String]? = nil,
-                expires: Bool? = nil, expiry: Date? = nil) {
+                expires: Bool? = nil, expiry: Date? = nil, customIcon: ItemID? = nil, customIconPng: Data? = nil) {
         self.fields = fields
         self.removeFields = removeFields
         self.tags = tags
@@ -160,6 +166,8 @@ public struct EntryChanges: Codable, Sendable, Equatable {
         self.removeAttachments = removeAttachments
         self.expires = expires
         self.expiry = expiry
+        self.customIcon = customIcon
+        self.customIconPng = customIconPng
     }
 
     public var isEmpty: Bool { self == EntryChanges() }

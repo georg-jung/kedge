@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
 import KedgeCore
 import XCTest
 
@@ -52,6 +53,29 @@ final class KedgeUITests: XCTestCase {
         app.typeKey("l", modifierFlags: .command)
         XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
         XCTAssertFalse(app.element("entries").exists)
+    }
+
+    /// Recently Modified shows when entries were modified; All Entries
+    /// doesn't, until the user shows the column.
+    func testRecentlyModifiedShowsTheModifiedColumn() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 15))
+
+        // The entry was modified this year: its date is in the table.
+        let year = String(Calendar.current.component(.year, from: Date()))
+        let date = app.element("entries").staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", year, year)).firstMatch
+        func select(_ item: String) {
+            app.element("sidebar").staticTexts
+                .matching(NSPredicate(format: "label == %@ OR value == %@", item, item)).firstMatch.click()
+        }
+        XCTAssertFalse(date.exists, "no Modified column in All Entries")
+        select("Recently Modified")
+        XCTAssertTrue(date.waitForExistence(timeout: 5), "Modified column in Recently Modified")
+        select("All Entries")
+        XCTAssertTrue(date.waitForNonExistence(timeout: 5), "no Modified column back in All Entries")
     }
 
     func testSearchFiltersAndCanBeCleared() async throws {
@@ -153,6 +177,48 @@ final class KedgeUITests: XCTestCase {
         }
         let remaining = try await db.read()
         XCTAssertEqual(remaining.entries.map(\.title), ["GitHub"])
+    }
+
+    /// An image pasted in the editor's icon popover becomes the entry's icon,
+    /// and Use Standard Icon takes it away again. (⌘V typed by the test
+    /// doesn't reach the popover on GitHub's VMs; typed by hand, it does.)
+    /// The second edit, from the toolbar, must start from the entry as saved.
+    func testAPastedImageBecomesTheEntrysIcon() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let pasteboard = NSPasteboard.general
+        // Best effort for local runs: text on the pasteboard comes back, anything else is lost.
+        let saved = pasteboard.string(forType: .string)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([try XCTUnwrap(NSImage(data: TestDatabase.iconPNG(.systemRed)))])
+        addTeardownBlock { @MainActor in
+            NSPasteboard.general.clearContents()
+            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+        }
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        app.row("GitHub").click()
+
+        for hasIcon in [true, false] {
+            app.typeKey("e", modifierFlags: .command)
+            let commit = app.element("editor.commit")
+            XCTAssertTrue(commit.waitForExistence(timeout: 10))
+            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+            while !commit.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            app.element("editor.icon").click()
+            let standard = app.element("icon.standard")
+            XCTAssertTrue(standard.waitForExistence(timeout: 5))
+            app.element(hasIcon ? "icon.paste" : "icon.standard").click()
+            XCTAssertTrue(standard.waitForNonExistence(timeout: 5), "the popover closes")
+            commit.click()
+            XCTAssertTrue(commit.waitForNonExistence(timeout: 10), "editor closes")
+            await eventually(hasIcon ? "pasted icon saved" : "standard icon saved") {
+                let snapshot = try await db.read()
+                // The icon stays in the database when no entry uses it, as in KeePass.
+                return (snapshot.entries(titled: "GitHub").first?.customIcon != nil) == hasIcon
+                    && snapshot.customIcons.count == 1
+            }
+        }
     }
 
     func testGroupsCanBeCreatedRenamedAndEntriesMovedIntoThem() async throws {
@@ -390,6 +456,12 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("editor with the password shown, generator popover")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        app.element("editor.icon").click()
+        let standardIcon = app.element("icon.standard")
+        XCTAssertTrue(standardIcon.waitForExistence(timeout: 5))
+        try app.auditAccessibility("icon popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(standardIcon.waitForNonExistence(timeout: 5))
         let cancel = app.element("editor.cancel")
         cancel.click()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))

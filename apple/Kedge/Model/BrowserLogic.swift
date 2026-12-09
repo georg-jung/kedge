@@ -17,6 +17,8 @@ struct SnapshotIndex {
     var groups: [ItemID: GroupRecord] = [:]
     var entries: [ItemID: EntryRecord] = [:]
     var customIcons: [ItemID: NSImage] = [:]
+    /// The custom icons in `customIcons`, in the database's order.
+    var customIconOrder: [ItemID] = []
     /// Child groups of the root: the root group is the database itself.
     var topLevelGroups: [GroupNode] = []
     var recycleBin: ItemID?
@@ -34,7 +36,10 @@ struct SnapshotIndex {
         groups = Dictionary(uniqueKeysWithValues: s.groups.map { ($0.uuid, $0) })
         entries = Dictionary(uniqueKeysWithValues: s.entries.map { ($0.uuid, $0) })
         for icon in s.customIcons {
-            if let image = NSImage(data: icon.png) { customIcons[icon.uuid] = image }
+            if let image = NSImage(data: icon.png) {
+                customIcons[icon.uuid] = image
+                customIconOrder.append(icon.uuid)
+            }
         }
         recycleBin = s.database.recycleBinGroup
         recycleBinEnabled = s.database.recycleBinEnabled
@@ -196,6 +201,8 @@ extension UTType {
 
 enum SidebarItem: Hashable {
     case allEntries
+    /// All entries outside the recycle bin, the last modified first.
+    case recentlyModified
     case group(ItemID)
 }
 
@@ -210,13 +217,18 @@ enum BrowserLogic {
         !searchTerms(text).isEmpty
     }
 
-    /// The selected group, if any (nil for All Entries).
+    static let titleOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
+    /// Recently Modified's own order, so that sorting there doesn't change
+    /// the other views' and the other way round.
+    static let recentlyModifiedOrder = [KeyPathComparator(\EntryRow.times.modified, order: .reverse)]
+
+    /// The selected group, if any (nil for All Entries and Recently Modified).
     static func selectedGroup(_ selection: SidebarItem?) -> ItemID? {
         if case .group(let id) = selection { id } else { nil }
     }
 
     /// Browsing: a group shows its own entries (as in KeePass); All Entries
-    /// shows everything outside the recycle bin.
+    /// and Recently Modified show everything outside the recycle bin.
     /// Searching covers the whole database outside the recycle bin; with a
     /// group selected, matches in that group (and its subgroups) come first,
     /// as "In ‹group›", then "Elsewhere".

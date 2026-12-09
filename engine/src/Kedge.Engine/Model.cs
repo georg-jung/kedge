@@ -130,6 +130,16 @@ public sealed class EntryChangesDto
     public bool? Expires { get; set; }
     /// <summary>The expiry time; KeePass keeps it while Expires is off.</summary>
     public DateTime? Expiry { get; set; }
+    /// <summary>
+    /// The custom icon to show: the UUID of one in the database, or "" for
+    /// none, which shows the standard icon again.
+    /// </summary>
+    public string? CustomIcon { get; set; }
+    /// <summary>
+    /// A new custom icon, as PNG. One in the database with the same bytes is
+    /// used instead, so the same image isn't stored twice. Not with CustomIcon.
+    /// </summary>
+    public byte[]? CustomIconPng { get; set; }
 }
 
 public sealed class FieldValueDto
@@ -254,5 +264,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 }

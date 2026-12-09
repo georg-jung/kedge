@@ -19,6 +19,8 @@ enum EditorRequest: Identifiable {
 struct EntryEditorView: View {
     let document: DatabaseDocument
     let request: EditorRequest
+    /// The database's custom icons, for the icon popover.
+    let index: SnapshotIndex
     let onDone: (ItemID?) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -26,18 +28,46 @@ struct EntryEditorView: View {
     @State private var form = EditorForm()
     @State private var showPassword = false
     @State private var showGenerator = false
+    @State private var showIconPicker = false
     @State private var loaded = false
     @State private var committing = false
 
 
     private var isNew: Bool { if case .new = request { true } else { false } }
 
+    /// Shown while there's no custom icon.
+    private var standardIcon: Int {
+        switch request {
+        case .new(let group): KeePassIcon.newEntryIcon(groupIcon: index.groups[group]?.icon)
+        case .edit(let entry): entry.icon
+        }
+    }
+
+    /// A popover is open: Escape and Return are for it, not for the sheet.
+    private var popoverOpen: Bool { showGenerator || showIconPicker }
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    TextField("Title", text: $form.title)
-                        .accessibilityIdentifier("editor.title")
+                    HStack {
+                        TextField("Title", text: $form.title)
+                            .accessibilityIdentifier("editor.title")
+                        Button { showIconPicker = true } label: {
+                            Label {
+                                Text("Change Icon")
+                            } icon: {
+                                EditorIcon(icon: form.icon, standard: standardIcon, index: index)
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Change Icon")
+                        .accessibilityIdentifier("editor.icon")
+                        .popover(isPresented: $showIconPicker) {
+                            IconPicker(icon: $form.icon, index: index) { showIconPicker = false }
+                        }
+                    }
                     TextField("User Name", text: $form.userName)
                         .accessibilityIdentifier("editor.userName")
                     HStack {
@@ -110,11 +140,16 @@ struct EntryEditorView: View {
 
             HStack {
                 Spacer()
-                // Escape and Return can reach the sheet while the generator
-                // popover is open: Escape then closes only the popover, and
-                // Return doesn't save.
+                // Escape and Return can reach the sheet while a popover is
+                // open: Escape then closes only the popover, and Return
+                // doesn't save.
                 Button("Cancel", role: .cancel) {
-                    if showGenerator { showGenerator = false } else { dismiss() }
+                    if popoverOpen {
+                        showGenerator = false
+                        showIconPicker = false
+                    } else {
+                        dismiss()
+                    }
                 }
                     .accessibilityIdentifier("editor.cancel")
                     .layoutTag("editor.cancel")
@@ -123,7 +158,7 @@ struct EntryEditorView: View {
                 // Disabled while saving (KDF + write can take seconds), so a
                 // second click or Return can't add the entry twice.
                 Button(isNew ? "Add" : "Save") { Task { await commit() } }
-                    .keyboardShortcut(showGenerator ? nil : .defaultAction)
+                    .keyboardShortcut(popoverOpen ? nil : .defaultAction)
                     .disabled(!loaded || !form.customKeysValid || committing)
                     .accessibilityIdentifier("editor.commit")
                     .layoutTag("editor.commit")
@@ -153,7 +188,7 @@ struct EntryEditorView: View {
             values[field.key] = secret.utf8String()
         }
         form = .edit(fields: entry.fields, values: values, tags: entry.tags,
-                     expires: entry.times.expires, expiry: entry.times.expiry)
+                     expires: entry.times.expires, expiry: entry.times.expiry, customIcon: entry.customIcon)
         loaded = true
     }
 
