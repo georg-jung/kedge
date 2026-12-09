@@ -587,7 +587,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         while document.editsInFlight == 0 { await Task.yield() } // waiting for the check
         await source.readGate.open()
         await reload.value
-        await edit.value
+        _ = await edit.value
         #expect(document.phase == .unlocked)
         #expect(document.hasUnsavedChanges)
         guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
@@ -627,7 +627,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(document.snapshot?.entries.isEmpty == true) // not applied yet
         await source.readGate.open()
         await reload.value
-        await edit.value
+        _ = await edit.value
         #expect(!document.hasUnsavedChanges)
         #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
         #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
@@ -662,7 +662,7 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         await document.reloadIfChanged() // reported mid-save: deferred
         source.replaceAfterNextWrite(with: theirs) // the other app saves right after us
         await source.gate.open()
-        await edit.value
+        _ = await edit.value
 
         try await waitUntil { document.snapshot?.entries.map(\.title) == ["Theirs"] }
         #expect(document.snapshot?.entries.map(\.title) == ["Theirs"])

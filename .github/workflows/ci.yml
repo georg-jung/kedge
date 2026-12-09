@@ -26,6 +26,19 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the commits to check below
+      # AGENTS.md rule 5: commits to engine/upstream/ are pristine imports or
+      # "KeePassLib patch:" commits that touch nothing else. A pull request
+      # checks its own commits; a push checks what it added (so a squash that
+      # mixed patches with Kedge code fails here).
+      - name: KeePassLib commit rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -I scripts/check-upstream-commits.py --self-test
+          python3 -I scripts/check-upstream-commits.py "$BASE..$HEAD"
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x

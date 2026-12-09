@@ -7,13 +7,13 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
 1. **Every behaviour change comes with a test** in the lowest layer that can show it (table below). A bug fix starts with a test that fails without the fix.
 2. **Never weaken the oracle.** Don't relax, skip or delete a failing round-trip, merge or interop test to get green. Find out why it fails. If the expectation itself is wrong, say so explicitly in the commit message.
 3. **Invariants** that no change may break:
-   - The engine works on **bytes, not paths**. Keys go in as raw bytes. The facade (`engine/src/Kedge.Engine`) does no file I/O.
+   - The engine works on **bytes, not paths**. Keys go in as raw bytes. The facade (`engine/src/Kedge.Engine`) does no file I/O and starts no processes (enforced by its `BannedSymbols.txt`; add what it misses).
    - **No blind overwrite.** Every write is check-then-write against the version that was read. On a conflict, read, merge, retry.
    - **Never merge across a different database** (different root group) **or a different master key.** Saving is blocked instead, and the user can save a copy or discard.
    - Secrets aren't in snapshots and aren't logged. They're fetched one field at a time and wiped (`SecureBytes`).
    - App Sandbox on. No polling: work happens on user action or a system notification.
 4. **Keep it simple.** Kedge doesn't need to handle every edge case in-app. When a rare case can be handed to KeePass or KeePassXC with a clear message, prefer that to a new flow.
-5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. A PR that contains patch commits is merged with rebase or a merge commit, so that the series survives; any other PR can be squashed.
+5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. A PR that contains patch commits is merged with rebase or a merge commit, so that the series survives; any other PR can be squashed. CI checks these rules (`scripts/check-upstream-commits.py <base>..<head>`).
 6. **The repository is public-facing.** Don't liken Kedge to commercial products or position it against them. Naming other projects as a reference or for interop is fine. No private or distribution deliberations in code, docs or commit messages.
 
 ## Test layers
@@ -44,5 +44,7 @@ To see a UI change without a Mac, take screenshots of the main screens, light an
 ## Building
 
 Requirements are in the [README](README.md). The engine dylib must be built before KedgeKit or the app: `make engine` writes `build/engine/current/`. `make xcode` generates `apple/Kedge.xcodeproj` from `apple/project.yml`; never commit the generated project.
+
+`Kedge.Engine` and its tests build with warnings as errors, Native AOT's included (also in KeePassLib code they reach); KeePassLib's own and NuGet audit warnings stay warnings.
 
 CI (`.github/workflows/ci.yml`) runs for pull requests, pushes to master and manual runs, on GitHub-hosted runners. Linux runs the engine tests (JIT and AOT, with KeePassXC) and the KedgeKit tests. macOS (Apple silicon) runs the engine tests under AOT, the KedgeKit tests, the app's unit tests and the UI tests.

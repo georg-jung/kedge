@@ -19,9 +19,3 @@ insert_final_newline = unset
 trim_trailing_whitespace = unset
 indent_style = unset
 indent_size = unset
-
-# The engine tests also run as Native AOT: trim and AOT analyzer warnings in
-# test code (e.g. a reflection-based assertion) are errors, JIT build included.
-[engine/tests/**.cs]
-dotnet_analyzer_diagnostic.category-Trimming.severity = error
-dotnet_analyzer_diagnostic.category-AOT.severity = error

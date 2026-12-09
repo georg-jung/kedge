@@ -34,8 +34,7 @@ public final class SecureBytes: @unchecked Sendable {
         // Copy straight into our buffer: no intermediate Array that would
         // outlive this call unwiped.
         self.init(count: bytes.count) { dest in
-            let copied = bytes.withContiguousStorageIfAvailable { dest.copyMemory(from: UnsafeRawBufferPointer($0)) }
-            if copied == nil {
+            if bytes.withContiguousStorageIfAvailable({ dest.copyMemory(from: UnsafeRawBufferPointer($0)) }) == nil {
                 for (i, byte) in bytes.enumerated() { dest[i] = byte }
             }
         }
