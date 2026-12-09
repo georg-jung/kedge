@@ -38,6 +38,7 @@ T:KeePassLib.Serialization.FileTransactionEx;use the stream overloads
 T:KeePassLib.Serialization.FileLock;use the stream overloads
 T:KeePassLib.Serialization.KdbxFile;use PwDatabase's stream overloads
 T:KeePassLib.Keys.KcpUserAccount;it reads and writes a key file in the user's profile
+T:KeePassLib.Utility.UrlUtil;do file I/O in Swift
 T:KeePassLib.Native.NativeLib;Kedge.Engine starts no processes (App Sandbox)
 T:KeePassLib.Native.ClipboardU;Kedge.Engine starts no processes (App Sandbox): the clipboard is Swift's
 M:KeePassLib.Serialization.IOConnectionInfo.FromPath(System.String);use the stream overloads
@@ -53,7 +54,5 @@ M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);us
 M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);use KcpKeyFile(byte[])
 M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);create key files in Swift
 M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[],System.UInt64);create key files in Swift
-M:KeePassLib.Utility.UrlUtil.GetFilePaths(System.String,System.String,System.IO.SearchOption);do file I/O in Swift
-M:KeePassLib.Utility.UrlUtil.GetTempPath;it creates a directory
 M:KeePassLib.Cryptography.CryptoUtil.HashSha256(System.String);hash the bytes
 M:KeePassLib.Utility.XmlUtilEx.LoadXmlDocument(System.String,System.Text.Encoding);load from a stream
