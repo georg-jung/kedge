@@ -43,7 +43,13 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 -I scripts/check-upstream-commits.py "$PR_BASE..$PR_HEAD"
           elif [ "$EVENT" = push ] && [ -n "$PUSH_BEFORE" ] && ! [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
-            python3 -I scripts/check-upstream-commits.py "$PUSH_BEFORE..$GITHUB_SHA"
+            if git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+              python3 -I scripts/check-upstream-commits.py "$PUSH_BEFORE..$GITHUB_SHA"
+            else
+              # After a force-push the old head may be gone from the clone.
+              echo "::warning::$PUSH_BEFORE isn't in the clone; checking only the pushed commit"
+              python3 -I scripts/check-upstream-commits.py "$GITHUB_SHA^!"
+            fi
           fi
       - uses: actions/setup-dotnet@v6
         with:

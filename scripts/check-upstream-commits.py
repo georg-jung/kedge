@@ -15,7 +15,7 @@ so that every accepted patch is replayed. A commit labelled as a patch
 (subject or trailer) must touch engine/upstream/KeePassLib/. A merge commit may
 not change engine/upstream/ beyond what merging its parents gives (a conflict
 resolution there is lost on replay: make it a patch commit). Exits 1 on a
-violation.
+violation, 2 on a usage or git error.
 """
 import os
 import re
@@ -25,7 +25,7 @@ import tempfile
 
 UPSTREAM = "engine/upstream/"
 KEEPASSLIB = "engine/upstream/KeePassLib/"
-PRISTINE = re.compile(r"^KeePassLib [0-9.]+: pristine import$")
+PRISTINE = re.compile(r"^KeePassLib [0-9]+(\.[0-9]+)+: pristine import$")
 PATCH_PREFIX = "KeePassLib patch: "
 TRAILER_KEY = "Upstream-Patch"
 TRAILER_VALUE = "KeePassLib"
@@ -33,8 +33,15 @@ TRAILER_VALUE = "KeePassLib"
 REPLAY_GREP = "^Upstream-Patch: KeePassLib"
 
 
+class GitError(Exception):
+    pass
+
+
 def git(*args, cwd=None):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise GitError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
+    return r.stdout
 
 
 def merge_problems(sha, cwd=None):
@@ -82,7 +89,7 @@ def problems(sha, cwd=None):
     if outside:
         found.append(f"a patch touches only {KEEPASSLIB}, not {', '.join(outside)}")
     if not has_trailer:
-        found.append(f'a patch needs the trailer "{TRAILER_KEY}: {TRAILER_VALUE}"')
+        found.append(f'a patch needs the trailer "{TRAILER_KEY}: {TRAILER_VALUE}" in its last paragraph')
     elif not git("log", "--no-walk", "--format=%H", f"--grep={REPLAY_GREP}", sha, cwd=cwd).strip():
         found.append(f'the trailer must read exactly "{TRAILER_KEY}: {TRAILER_VALUE}": keepasslib-update.sh'
                      f" selects the patches it replays with --grep='{REPLAY_GREP}'")
@@ -102,11 +109,19 @@ def check(revision_range, cwd=None):
 
 def main(argv):
     if argv == ["--self-test"]:
-        return self_test()
+        try:
+            return self_test()
+        except GitError as e:
+            print(f"self-test: {e}", file=sys.stderr)
+            return 2
     if len(argv) != 1 or argv[0].startswith("-"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    shas, bad = check(argv[0])
+    try:
+        shas, bad = check(argv[0])
+    except GitError as e:
+        print(e, file=sys.stderr)
+        return 2
     for sha, subject, found in bad:
         print(f"{sha[:12]} {subject}", file=sys.stderr)
         for p in found:
@@ -122,10 +137,17 @@ def main(argv):
 # ---------------------------------------------------------------- self-test
 
 def self_test():
+    # Only the scratch repository and git's defaults: no GIT_DIR inherited from
+    # a hook, and no user or system config (hooks, templates, signing).
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        del os.environ[key]
+    os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     with tempfile.TemporaryDirectory() as repo:
+        config = ["-c", "user.name=Self Test", "-c", "user.email=self-test@example.invalid",
+                  "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}"]
+
         def run(*args):
-            return git("-c", "user.name=Self Test", "-c", "user.email=self-test@example.invalid",
-                       "-c", "commit.gpgsign=false", *args, cwd=repo)
+            return git(*config, *args, cwd=repo)
 
         def commit(message, files, remove=()):
             for path in remove:
@@ -141,6 +163,13 @@ def self_test():
         run("init", "-q", "-b", "main")
         lib = KEEPASSLIB + "PwDatabase.cs"
         trailer = f"\n\n{TRAILER_KEY}: {TRAILER_VALUE}"
+        # A root commit that breaks the rules, on a branch of its own.
+        run("checkout", "-q", "--orphan", "orphan")
+        root_bad = commit("Import everything", {lib: "0", "engine/src/Kedge.Engine/Session.cs": "0"})
+        run("checkout", "-q", "--orphan", "main")
+        run("rm", "-rfq", "--cached", ".")
+        for path in (lib, "engine/src/Kedge.Engine/Session.cs"):
+            os.remove(os.path.join(repo, path))
         ok = {
             "kedge code": commit("Add the engine", {"engine/src/Kedge.Engine/Session.cs": "1"}),
             "pristine import": commit("KeePassLib 2.62: pristine import",
@@ -162,25 +191,37 @@ def self_test():
         run("merge", "-q", "--no-ff", "-m", "Merge side", "side")
         ok["clean merge"] = run("rev-parse", "HEAD").strip()
 
+        # Each invalid commit, with a part of the problem it must be rejected for.
+        mixes, subject, trailer_missing = "mixes engine/upstream/", "its subject is neither", "needs the trailer"
         bad = {
-            "mixed patch": commit("KeePassLib patch: mixed" + trailer,
-                                  {lib: "5", "engine/src/Kedge.Engine/Session.cs": "2"}),
-            "mixed pristine import": commit("KeePassLib 2.64: pristine import",
-                                            {lib: "6", "engine/src/KeePassLib/KeePassLib.csproj": "1"}),
-            "no prefix": commit("Fix a KeePassLib bug" + trailer, {lib: "7"}),
-            "no trailer": commit("KeePassLib patch: no trailer\n\nUpstream-Patch mentioned in the body only.", {lib: "8"}),
-            "wrong trailer value": commit("KeePassLib patch: wrong value\n\nUpstream-Patch: KeePass", {lib: "9"}),
-            # git parses trailer keys case-insensitively; keepasslib-update.sh's grep doesn't.
-            "trailer key in lower case": commit("KeePassLib patch: lower case\n\nupstream-patch: KeePassLib", {lib: "10"}),
-            "patch outside KeePassLib/": commit("KeePassLib patch: version" + trailer, {"engine/upstream/VERSION": "x"}),
-            "labelled patch without upstream change": commit("KeePassLib patch: nothing" + trailer,
-                                                             {"engine/src/Kedge.Engine/Exports.cs": "1"}),
-            "moved out of upstream": None,
+            "mixed patch": (commit("KeePassLib patch: mixed" + trailer,
+                                   {lib: "5", "engine/src/Kedge.Engine/Session.cs": "2"}), mixes),
+            "mixed pristine import": (commit("KeePassLib 2.64: pristine import",
+                                             {lib: "6", "engine/src/KeePassLib/KeePassLib.csproj": "1"}), mixes),
+            "pristine import without a version": (commit("KeePassLib .: pristine import", {lib: "6a"}), subject),
+            "no prefix": (commit("KeePassLib: patch the key file reader" + trailer, {lib: "7"}), subject),
+            # The exact line, but not in the trailer block (the last paragraph).
+            "trailer line in the body": (commit("KeePassLib patch: no trailer\n\nUpstream-Patch: KeePassLib\n\nMore text.",
+                                                {lib: "8"}), trailer_missing),
+            "wrong trailer value": (commit("KeePassLib patch: wrong value\n\nUpstream-Patch: KeePass", {lib: "9"}),
+                                    trailer_missing),
+            # git parses trailers leniently (key case, spacing); keepasslib-update.sh's grep doesn't.
+            "trailer key in lower case": (commit("KeePassLib patch: lower case\n\nupstream-patch: KeePassLib",
+                                                 {lib: "10"}), "must read exactly"),
+            "trailer without a space": (commit("KeePassLib patch: no space\n\nUpstream-Patch:KeePassLib", {lib: "11"}),
+                                        "must read exactly"),
+            "patch outside KeePassLib/": (commit("KeePassLib patch: version" + trailer, {"engine/upstream/VERSION": "x"}),
+                                          "touches only engine/upstream/KeePassLib/"),
+            "labelled patch without upstream change": (commit("KeePassLib patch: nothing" + trailer,
+                                                              {"engine/src/Kedge.Engine/Exports.cs": "1"}), "touches nothing"),
+            "root commit": (root_bad, mixes),
         }
+        # Kedge code taking a file out of upstream: with rename detection, it
+        # would look like a Kedge-only change.
         os.makedirs(os.path.join(repo, "engine/src/KeePassLib/Compat"), exist_ok=True)
         run("mv", KEEPASSLIB + "Keys/KcpKeyFile.cs", "engine/src/KeePassLib/Compat/KcpKeyFile.cs")
-        run("commit", "-q", "-m", "KeePassLib patch: move a file" + trailer)
-        bad["moved out of upstream"] = run("rev-parse", "HEAD").strip()
+        run("commit", "-q", "-m", "Move KcpKeyFile to Compat")
+        bad["moved out of upstream"] = (run("rev-parse", "HEAD").strip(), mixes)
 
         # Two valid patches that conflict, and a merge whose resolution is a third
         # version of the file: replaying the patches can't reproduce it.
@@ -190,27 +231,33 @@ def self_test():
         commit("KeePassLib patch: one side" + trailer, {conflict: "one\n"})
         run("checkout", "-q", "main")
         commit("KeePassLib patch: the other side" + trailer, {conflict: "two\n"})
-        subprocess.run(["git", "merge", "-q", "one"], cwd=repo, capture_output=True)  # fails: a conflict
+        subprocess.run(["git", *config, "merge", "-q", "one"], cwd=repo, capture_output=True)  # fails: a conflict
         commit("Merge one", {conflict: "three\n"})
-        bad["conflict resolved in a merge"] = run("rev-parse", "HEAD").strip()
+        bad["conflict resolved in a merge"] = (run("rev-parse", "HEAD").strip(), "beyond merging its parents")
 
         failures = []
         for name, sha in ok.items():
             if problems(sha, repo):
                 failures.append(f"valid commit '{name}' was rejected: {problems(sha, repo)}")
-        for name, sha in bad.items():
-            if not problems(sha, repo):
-                failures.append(f"invalid commit '{name}' was accepted")
-        root = run("rev-list", "--max-parents=0", "HEAD").strip()
-        shas, found = check(f"{root}..{good_head}", repo)
-        if found or len(shas) != 5:
-            failures.append(f"the valid range didn't pass: {found}")
+        for name, (sha, expected) in bad.items():
+            found = problems(sha, repo)
+            if not any(expected in p for p in found):
+                failures.append(f"invalid commit '{name}' wasn't rejected for '{expected}': {found}")
+        shas, found = check(good_head, repo)
+        if found or len(shas) != 6:
+            failures.append(f"the valid history (from its root commit) didn't pass: {found}")
         shas, found = check(f"{good_head}..{ok['clean merge']}", repo)
+        # The two side-branch commits, the patch on main and the merge.
         if found or len(shas) != 4:
             failures.append(f"the range with a clean merge didn't pass: {shas} {found}")
         shas, found = check(f"{ok['clean merge']}..HEAD", repo)
-        if {sha for sha, _, _ in found} != set(bad.values()):
+        if {sha for sha, _, _ in found} != {sha for name, (sha, _) in bad.items() if name != "root commit"}:
             failures.append("the invalid range didn't report exactly the invalid commits")
+        try:
+            check("0000000..HEAD", repo)
+            failures.append("a bad range didn't raise a git error")
+        except GitError:
+            pass
 
     for f in failures:
         print(f"self-test: {f}", file=sys.stderr)
