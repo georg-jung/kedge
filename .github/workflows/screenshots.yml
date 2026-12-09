@@ -43,33 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The engine changes rarely: reuse the dylib while its sources are the
-      # same. Saved right after the build, so a failure later still keeps it.
-      - name: Restore engine
-        id: engine
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            build/engine/osx-arm64/libKedgeEngine.dylib
-            build/engine/osx-arm64/include
-          key: engine-osx-arm64-${{ hashFiles('engine/src/**', 'engine/upstream/**', 'engine/native/**', 'engine/include/**', 'engine/Directory.Build.*', 'scripts/build-engine.sh') }}
-      - uses: actions/setup-dotnet@v6
-        if: steps.engine.outputs.cache-hit != 'true'
-        with:
-          dotnet-version: 10.0.x
-      - name: Build engine library (osx-arm64, Native AOT)
-        if: steps.engine.outputs.cache-hit != 'true'
-        run: scripts/build-engine.sh osx-arm64
-      - name: Save engine
-        if: steps.engine.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            build/engine/osx-arm64/libKedgeEngine.dylib
-            build/engine/osx-arm64/include
-          key: ${{ steps.engine.outputs.cache-primary-key }}
-      - name: Link engine
-        run: ln -sfn osx-arm64 build/engine/current && ls -l build/engine/current/
+      - name: Engine library (osx-arm64)
+        uses: ./.github/actions/macos-engine
 
       - name: Generate Xcode project
         run: |
@@ -88,7 +63,7 @@ jobs:
           path: |
             apple/build-ui
             !apple/build-ui/Logs
-          key: derived-shots-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig') }}
+          key: derived-shots-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig', 'engine/include/kedge_engine.h') }}
           restore-keys: derived-shots-${{ env.XCODE_ID }}-
 
       - name: Take screenshots
