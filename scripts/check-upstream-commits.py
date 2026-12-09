@@ -167,8 +167,8 @@ def self_test():
 
         failures = []
         for name, sha in ok.items():
-            if problems(sha, repo):
-                failures.append(f"valid commit '{name}' was rejected: {problems(sha, repo)}")
+            if found := problems(sha, repo):
+                failures.append(f"valid commit '{name}' was rejected: {found}")
         for name, (sha, expected) in bad.items():
             found = problems(sha, repo)
             if not any(expected in p for p in found):
