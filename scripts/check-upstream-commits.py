@@ -38,28 +38,41 @@ class GitError(Exception):
 
 
 def git(*args, cwd=None):
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    # surrogateescape: a path that isn't UTF-8 must not crash the check.
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                       encoding="utf-8", errors="surrogateescape")
     if r.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
 
 
-def merge_problems(sha, cwd=None):
+def merge_problems(sha, parents, cwd=None):
     """A merge's own changes to engine/upstream/: what differs from merging its parents again."""
+    found = []
+    if git("log", "--no-walk", "--format=%H", f"--grep={REPLAY_GREP}", sha, cwd=cwd).strip():
+        found.append(f'a merge has the line "{TRAILER_KEY}: {TRAILER_VALUE}", so keepasslib-update.sh would try to'
+                     " replay it; only patch commits carry it")
+    if parents > 2:
+        # git doesn't remerge-diff octopus merges: one that changes upstream can't be checked.
+        changed = git("diff", "--no-renames", "--name-only", "-z", f"{sha}^1", sha, cwd=cwd)
+        if any(p.startswith(UPSTREAM) for p in changed.split("\0")):
+            found.append(f"an octopus merge that changes {UPSTREAM} can't be checked; merge one branch at a time")
+        return found
     # --remerge-diff (git 2.36+) diffs the recorded merge against an automatic
     # merge of its parents: empty for a clean merge, the resolution otherwise.
     paths = git("show", "--remerge-diff", "--format=", "--no-renames", "--name-only", "-z", sha, cwd=cwd)
     upstream = sorted({p for p in paths.split("\0") if p.startswith(UPSTREAM)})
     if upstream:
-        return [f"the merge changes {', '.join(upstream)} beyond merging its parents (e.g. a conflict resolution);"
-                " keepasslib-update.sh replays only patch commits, so make that change a KeePassLib patch commit"]
-    return []
+        found.append(f"the merge changes {', '.join(upstream)} beyond merging its parents (e.g. a conflict resolution);"
+                     " keepasslib-update.sh replays only patch commits, so make that change a KeePassLib patch commit")
+    return found
 
 
 def problems(sha, cwd=None):
     """The rules the commit breaks, as messages (empty if none)."""
-    if len(git("rev-list", "--no-walk", "--parents", sha, cwd=cwd).split()) > 2:
-        return merge_problems(sha, cwd)
+    parents = len(git("rev-list", "--no-walk", "--parents", sha, cwd=cwd).split()) - 1
+    if parents > 1:
+        return merge_problems(sha, parents, cwd)
     subject = git("log", "-1", "--format=%s", sha, cwd=cwd).strip()
     trailers = git("log", "-1", f"--format=%(trailers:key={TRAILER_KEY},valueonly,separator=%x00)", sha, cwd=cwd)
     has_trailer = TRAILER_VALUE in [t.strip() for t in trailers.split("\0")]
@@ -160,7 +173,14 @@ def self_test():
             run("commit", "-q", "--allow-empty", "-m", message)
             return run("rev-parse", "HEAD").strip()
 
+        def commit_bytes_path(message, path):
+            with open(os.path.join(os.fsencode(repo), path), "w") as f:
+                f.write("1")
+            run("add", "-A")
+            return commit(message, {})
+
         run("init", "-q", "-b", "main")
+        run("config", "core.quotePath", "false")
         lib = KEEPASSLIB + "PwDatabase.cs"
         trailer = f"\n\n{TRAILER_KEY}: {TRAILER_VALUE}"
         # A root commit that breaks the rules, on a branch of its own.
@@ -179,6 +199,7 @@ def self_test():
                 "KeePassLib patch: another\n\nWhy.\n\nUpstream-Patch: KeePassLib\nCo-Authored-By: A <a@example.invalid>",
                 {KEEPASSLIB + "Keys/KcpKeyFile.cs": "1"}),
             "docs mentioning patches": commit("Document the KeePassLib patch series", {"docs/upstream.md": "1"}),
+            "path that isn't UTF-8": commit_bytes_path("Add a file with a Latin-1 name", b"docs/caf\xe9.md"),
             "newer pristine import": commit("KeePassLib 2.63.1: pristine import", {lib: "3", "engine/upstream/VERSION": "2.63.1"}),
         }
         good_head = run("rev-parse", "HEAD").strip()
@@ -235,6 +256,21 @@ def self_test():
         commit("Merge one", {conflict: "three\n"})
         bad["conflict resolved in a merge"] = (run("rev-parse", "HEAD").strip(), "beyond merging its parents")
 
+        # A merge that carries the trailer (the replay would pick it), clean otherwise.
+        run("checkout", "-q", "-b", "two")
+        commit("Kedge change for a merge with a trailer", {"engine/src/Kedge.Engine/Merge.cs": "1"})
+        run("checkout", "-q", "main")
+        run("merge", "-q", "--no-ff", "-m", "Merge two" + trailer, "two")
+        bad["merge with the trailer"] = (run("rev-parse", "HEAD").strip(), "only patch commits carry it")
+
+        # An octopus merge, which git can't remerge-diff, that brings in an upstream change.
+        for branch in ("o1", "o2"):
+            run("checkout", "-q", "-b", branch, "main")
+            commit(f"KeePassLib patch: on {branch}" + trailer, {KEEPASSLIB + f"{branch}.cs": "1"})
+        run("checkout", "-q", "main")
+        run("merge", "-q", "--no-ff", "-m", "Merge o1 and o2", "o1", "o2")
+        bad["octopus merge changing upstream"] = (run("rev-parse", "HEAD").strip(), "octopus")
+
         failures = []
         for name, sha in ok.items():
             if problems(sha, repo):
@@ -244,7 +280,7 @@ def self_test():
             if not any(expected in p for p in found):
                 failures.append(f"invalid commit '{name}' wasn't rejected for '{expected}': {found}")
         shas, found = check(good_head, repo)
-        if found or len(shas) != 6:
+        if found or len(shas) != len(ok) - 1:  # all but the clean merge, which comes later
             failures.append(f"the valid history (from its root commit) didn't pass: {found}")
         shas, found = check(f"{good_head}..{ok['clean merge']}", repo)
         # The two side-branch commits, the patch on main and the merge.
