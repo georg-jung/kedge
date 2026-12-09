@@ -24,6 +24,7 @@ struct PasswordGeneratorView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(password == nil)
                         .accessibilityIdentifier("generator.use")
+                        .layoutTag("generator.use")
                 }
                 .padding()
             }

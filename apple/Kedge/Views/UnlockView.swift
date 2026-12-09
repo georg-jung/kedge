@@ -25,6 +25,7 @@ struct UnlockView: View {
                     .onSubmit(unlock)
                     .disabled(unlocking)
                     .accessibilityIdentifier("unlock.password")
+                    .layoutTag("unlock.password")
 
                 HStack {
                     Image(systemName: "doc.badge.ellipsis")
@@ -44,6 +45,7 @@ struct UnlockView: View {
                     }
                 }
                 .disabled(unlocking)
+                .layoutTag("unlock.keyFile")
             }
 
             if let error = document.error {
@@ -51,6 +53,7 @@ struct UnlockView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("unlock.error")
+                    .layoutTag("unlock.error")
             }
 
             HStack {
@@ -58,6 +61,7 @@ struct UnlockView: View {
                 Button("Unlock", action: unlock)
                     .keyboardShortcut(.defaultAction)
                     .disabled(unlocking)
+                    .layoutTag("unlock.unlock")
             }
         }
         .padding(40)

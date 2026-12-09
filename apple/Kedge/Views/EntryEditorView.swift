@@ -112,6 +112,7 @@ struct EntryEditorView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .accessibilityIdentifier("editor.cancel")
+                    .layoutTag("editor.cancel")
                     .keyboardShortcut(.cancelAction)
                 if committing { ProgressView().controlSize(.small) }
                 // Disabled while saving (KDF + write can take seconds), so a
@@ -120,6 +121,7 @@ struct EntryEditorView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!loaded || !form.customKeysValid || committing)
                     .accessibilityIdentifier("editor.commit")
+                    .layoutTag("editor.commit")
             }
             .padding()
         }
