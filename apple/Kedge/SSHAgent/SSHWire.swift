@@ -19,8 +19,6 @@ struct SSHReader {
 
     init(_ data: Data) { self.init(ArraySlice(data)) }
 
-    var isAtEnd: Bool { offset == bytes.endIndex }
-
     mutating func byte() throws -> UInt8 { try self.bytes(1).first! }
 
     mutating func uint32() throws -> UInt32 {

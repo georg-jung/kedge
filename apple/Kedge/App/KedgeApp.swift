@@ -128,8 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Back from another app: check the open databases for changes made
     /// there, also where the file presenter misses them (some network and
     /// synced volumes). Cheap when nothing changed: one read and a hash.
+    /// Also offers again the SSH keys Lock All paused.
     func applicationDidBecomeActive(_ notification: Notification) {
         for document in DatabaseDocument.openDocuments.values {
+            document.sshKeysPaused = false
             Task { await document.reloadIfChanged() }
         }
     }

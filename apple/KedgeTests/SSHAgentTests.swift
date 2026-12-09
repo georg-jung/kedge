@@ -63,10 +63,11 @@ private func temporaryDirectory() throws -> URL {
 
 /// `type` and `bits` as ssh-keygen's -t and -b. Few KDF rounds: Debug builds
 /// derive the key slowly.
-private func generateKey(_ type: String, bits: Int? = nil, passphrase: String = "", in dir: URL) async throws -> GeneratedKey {
+private func generateKey(_ type: String, bits: Int? = nil, passphrase: String = "", cipher: String? = nil,
+                         in dir: URL) async throws -> GeneratedKey {
     let path = dir.appendingPathComponent(UUID().uuidString).path
     try await run("ssh-keygen", ["-q", "-t", type, "-N", passphrase, "-a", "2", "-C", "made by ssh-keygen", "-f", path]
-                  + (bits.map { ["-b", "\($0)"] } ?? []))
+                  + (bits.map { ["-b", "\($0)"] } ?? []) + (cipher.map { ["-Z", $0] } ?? []))
     let publicLine = try String(contentsOfFile: path + ".pub", encoding: .utf8).split(separator: " ").prefix(2).joined(separator: " ")
     return GeneratedKey(file: try Data(contentsOf: URL(fileURLWithPath: path)), publicLine: publicLine)
 }
@@ -96,13 +97,47 @@ private func keeAgentSettings(attachment: String, addAtOpen: Bool = true, confir
 /// Offers no keys.
 private let noKeys = DatabaseKeys(documents: { [] })
 
+/// A client of the agent's socket, one request at a time.
+private final class AgentClient: @unchecked Sendable {
+    private let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+
+    init(path: String) throws {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { throw POSIXError(.ECONNREFUSED) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    deinit { close(fd) }
+
+    /// The type of the reply, or nil if the agent closed the connection.
+    /// Waits off the main actor, where the agent prepares its replies.
+    func request(_ message: [UInt8]) async -> UInt8? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { [fd] in
+                let framed = [0, 0, 0, UInt8(message.count)] + message
+                var header = [UInt8](repeating: 0, count: 5)
+                let replied = write(fd, framed, framed.count) == framed.count
+                    && recv(fd, &header, header.count, MSG_WAITALL) == header.count
+                continuation.resume(returning: replied ? header[4] : nil)
+            }
+        }
+    }
+}
+
 @Suite(.timeLimit(.minutes(3))) struct SSHKeyTests {
     @Test(arguments: [("ed25519", nil), ("ecdsa", 256), ("ecdsa", 384), ("ecdsa", 521), ("rsa", 2048)] as [(String, Int?)])
     func keyFromSSHKeygenOpensWithItsPassphrase(type: String, bits: Int?) async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        for passphrase in ["", "secret passphrase"] {
-            let key = try await generateKey(type, bits: bits, passphrase: passphrase, in: dir)
+        // AES-256-CTR, ssh-keygen's default, and AES-256-CBC, its default before OpenSSH 7.6.
+        for (passphrase, cipher) in [("", nil), ("secret passphrase", nil), ("secret passphrase", "aes256-cbc")] {
+            let key = try await generateKey(type, bits: bits, passphrase: passphrase, cipher: cipher, in: dir)
             // The public key is readable without the passphrase.
             #expect(try OpenSSHKey.publicKey(of: key.file) == key.publicKey)
             let privateKey = try OpenSSHKey.privateKey(of: key.file, passphrase: SecureBytes(passphrase))
@@ -150,6 +185,20 @@ private let noKeys = DatabaseKeys(documents: { [] })
         #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "k", confirm: true).utf8)) == nil)
         #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "k", selectedType: "file").utf8)) == nil)
         #expect(KeeAgentSettings.keyAttachment(Data("garbage".utf8)) == nil)
+        // The name exactly as written, as KeePassXC looks it up.
+        #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "id_key ").utf8)) == "id_key ")
+    }
+
+    /// Turning the agent off ends the connections that are open too.
+    @Test func stoppedAgentAnswersNoMore() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("agent.sock").path
+        let socket = try SSHAgentSocket(path: path, agent: SSHAgent(keys: noKeys))
+        let client = try AgentClient(path: path)
+        #expect(await client.request([SSHAgent.Message.requestIdentities]) == SSHAgent.Message.identitiesAnswer)
+        socket.stop()
+        #expect(await client.request([SSHAgent.Message.requestIdentities]) == nil)
     }
 
     @Test func otherRequestsFail() async throws {
@@ -231,10 +280,25 @@ private let noKeys = DatabaseKeys(documents: { [] })
             }
         }
 
-        document.lock()
-        await #expect(throws: ToolFailed.self, "a locked database offers no keys") {
+        // Lock All while an entry editor is open: the document locks once
+        // the editor closes, and offers no keys meanwhile.
+        let key = try #require(await document.sshKeys().first)
+        document.editorOpened()
+        DatabaseDocument.lockAll([document])
+        #expect(document.phase == .unlocked)
+        await #expect(throws: ToolFailed.self, "no keys while the lock waits") {
             try await run("ssh-add", ["-L"], socket: socketPath) // fails: "The agent has no identities."
         }
+        document.editorClosed()
+        #expect(document.phase == .locked)
+        await #expect(throws: ToolFailed.self, "a locked database offers no keys") {
+            try await run("ssh-add", ["-L"], socket: socketPath)
+        }
+        // A key read before a lock isn't signed with after it, also not
+        // once the database is unlocked again.
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(!document.offers(key))
+        #expect(await document.sshKeyMaterial(key) == nil)
     }
 
     /// The setting starts the agent at its socket and stops it, removing the

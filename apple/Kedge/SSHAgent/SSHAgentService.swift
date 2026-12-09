@@ -72,7 +72,10 @@ struct DatabaseKeys: Sendable {
         else { throw SSHKeyError.unsupported("a key Kedge doesn't offer") }
         // Off the main actor: decrypting can take a moment (bcrypt_pbkdf).
         let privateKey = try material.file.withData { try OpenSSHKey.privateKey(of: $0, passphrase: material.passphrase) }
-        return try privateKey.signature(for: data, flags: flags)
+        let signature = try privateKey.signature(for: data, flags: flags)
+        // Locked meanwhile: no signature.
+        guard await offered.document.offers(offered.key) else { throw SSHKeyError.unsupported("a key Kedge doesn't offer") }
+        return signature
     }
 
     @MainActor

@@ -6,7 +6,7 @@
 // It holds no keys: each request asks the unlocked databases, and a private
 // key is decrypted only for the signature it makes.
 import Foundation
-import OSLog
+import os
 
 /// The agent protocol: one reply for each request.
 struct SSHAgent: Sendable {
@@ -69,30 +69,34 @@ enum KeeAgentSettings {
         guard let root = try? XMLDocument(data: xml, options: [.nodeLoadExternalEntitiesNever]).rootElement(),
               root.name == "EntrySettings"
         else { return nil }
-        func value(_ path: String) -> String? {
-            (try? root.nodes(forXPath: path))?.first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        func value(_ path: String) -> String? { (try? root.nodes(forXPath: path))?.first?.stringValue }
         // As KeePassXC reads them.
-        func isTrue(_ path: String) -> Bool { value(path)?.lowercased().hasPrefix("t") ?? false }
+        func isTrue(_ path: String) -> Bool {
+            value(path)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("t") ?? false
+        }
         guard isTrue("AllowUseOfSshKey"), isTrue("AddAtDatabaseOpen"),
               !isTrue("UseConfirmConstraintWhenAdding"), !isTrue("UseLifetimeConstraintWhenAdding"),
-              value("Location/SelectedType") == "attachment",
-              let name = value("Location/AttachmentName"), !name.isEmpty
+              value("Location/SelectedType")?.trimmingCharacters(in: .whitespacesAndNewlines) == "attachment",
+              let name = value("Location/AttachmentName"), !name.isEmpty // exactly as written, as KeePassXC looks it up
         else { return nil }
         return name
     }
 }
 
 /// Listens on a Unix domain socket and answers each connection's requests,
-/// one after the other. It replaces a socket file left at the path, but not
-/// one another app (another Kedge) is listening on, and removes it when
-/// stopped.
-final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the rest is immutable
+/// one after the other. One app at a time serves the path: a second copy of
+/// Kedge leaves it alone. Stopping removes the socket and ends the
+/// connections that are open.
+final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are set once
     /// Longer requests close the connection (OpenSSH's own agent has the same limit).
     static let maxRequestLength = 256 * 1024
 
     let path: String
     private let listener: DispatchSourceRead
+    /// Held (flock) while this app serves the path.
+    private let lock: Int32
+    /// Set by `stop()`: open connections answer no more requests.
+    private let stopped: OSAllocatedUnfairLock<Bool>
 
     init(path: String, agent: SSHAgent) throws {
         var address = sockaddr_un()
@@ -100,27 +104,32 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
         address.sun_family = sa_family_t(AF_UNIX)
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) } // zero-terminated: zeroed before
-        func withAddress<R>(_ body: (UnsafePointer<sockaddr>, socklen_t) -> R) -> R {
-            withUnsafePointer(to: &address) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-            }
+        let lock = open(path + ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { throw Self.posixError() }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            close(lock)
+            throw POSIXError(.EADDRINUSE)
         }
-        // Another Kedge listening there (a second copy of the app) keeps it.
-        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
-        let inUse = probe >= 0 && withAddress { connect(probe, $0, $1) } == 0
-        if probe >= 0 { close(probe) }
-        guard !inUse else { throw POSIXError(.EADDRINUSE) }
+        unlink(path) // left by a run that ended without removing it
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw Self.posixError() }
-        unlink(path)
+        var bound = false
+        if fd >= 0 {
+            bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            } == 0
+        }
         // Only this user may connect.
-        guard withAddress({ bind(fd, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(fd, 16) == 0 else {
+        guard bound, chmod(path, 0o600) == 0, listen(fd, 16) == 0 else {
             let error = Self.posixError()
-            close(fd)
-            unlink(path)
+            if fd >= 0 { close(fd) }
+            if bound { unlink(path) }
+            close(lock)
             throw error
         }
         self.path = path
+        self.lock = lock
+        let stopped = OSAllocatedUnfairLock(initialState: false)
+        self.stopped = stopped
         listener = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "Kedge.SSHAgent"))
         listener.setEventHandler {
             let client = accept(fd, nil, nil)
@@ -128,16 +137,18 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
             // A client that goes away before its reply must not kill Kedge with SIGPIPE.
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-            Connection(fd: client, agent: agent).start()
+            Connection(fd: client, agent: agent, stopped: stopped).start()
         }
         listener.setCancelHandler { close(fd) }
         listener.resume()
     }
 
-    /// Stops listening. Connections already open are answered until they close.
+    /// Call once.
     func stop() {
+        stopped.withLock { $0 = true }
         listener.cancel()
         unlink(path)
+        close(lock)
     }
 
     fileprivate static func posixError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -149,11 +160,13 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
         private let agent: SSHAgent
         private let queue = DispatchQueue(label: "Kedge.SSHAgent.connection")
         private let source: DispatchSourceRead
+        private let stopped: OSAllocatedUnfairLock<Bool>
         private var buffer = Data()
 
-        init(fd: Int32, agent: SSHAgent) {
+        init(fd: Int32, agent: SSHAgent, stopped: OSAllocatedUnfairLock<Bool>) {
             self.fd = fd
             self.agent = agent
+            self.stopped = stopped
             source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         }
 
@@ -176,6 +189,10 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
         }
 
         private func answerNext() {
+            guard !stopped.withLock({ $0 }) else {
+                source.cancel()
+                return
+            }
             guard buffer.count >= 4 else { return }
             let length = buffer.prefix(4).reduce(0) { $0 << 8 | Int($1) }
             guard length <= SSHAgentSocket.maxRequestLength else {
@@ -189,9 +206,9 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
             Task {
                 let reply = await agent.reply(to: request)
                 queue.async {
-                    self.send(reply)
+                    if !self.stopped.withLock({ $0 }) { self.send(reply) }
                     self.source.resume()
-                    self.answerNext()
+                    self.answerNext() // ends the connection once stopped
                 }
             }
         }

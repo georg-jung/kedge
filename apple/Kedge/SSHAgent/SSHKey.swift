@@ -267,7 +267,9 @@ enum SSHPrivateKey {
         }
         let attributes = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary
         var error: Unmanaged<CFError>?
-        // Without a copy that couldn't be wiped.
+        // Without a copy that couldn't be wiped. Security copies the key
+        // into its own storage (if it didn't, the RSA tests would fail: the
+        // bytes are wiped before signing).
         let key = der.withUnsafeBufferPointer { der in
             CFDataCreateWithBytesNoCopy(nil, der.baseAddress, der.count, kCFAllocatorNull)
                 .flatMap { SecKeyCreateWithData($0, attributes, &error) }
