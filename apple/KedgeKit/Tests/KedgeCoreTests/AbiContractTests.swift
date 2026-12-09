@@ -341,7 +341,8 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
                 for (uuid, history) in histories {
                     let raw = try output { out, err in kedge_db_history(db, uuid, out, err) }
                     #expect(try canonical(raw) == canonical(Self.encoder.encode(history)), "the history loses nothing in Swift")
-                    try collectKeys(raw, as: "[EntryRecord]", into: &keys)
+                    // Keys apart from the snapshot's: a member missing only from the history counts.
+                    try collectKeys(raw, as: "[EntryRecord]", prefix: "history ", into: &keys)
                 }
             }
         }
@@ -349,11 +350,14 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         // Every stored property of the Swift model occurs in the engine's JSON.
         let snapshot = snapshots[0]
         let entry = try #require(snapshot.entries.first { $0.customIcon != nil && $0.field("Plain") != nil })
+        let attachment = try #require(entry.attachments.first)
         let types: [(String, Any)] = [
             ("Snapshot", snapshot), ("DatabaseInfo", snapshot.database), ("KdfInfo", snapshot.database.kdf),
             ("GroupRecord", snapshot.groups[0]), ("EntryRecord", entry), ("Times", entry.times),
-            ("FieldRecord", entry.fields[0]), ("AttachmentRecord", try #require(entry.attachments.first)),
+            ("FieldRecord", entry.fields[0]), ("AttachmentRecord", attachment),
             ("CustomIconRecord", try #require(snapshot.customIcons.first)),
+            ("history EntryRecord", entry), ("history Times", entry.times),
+            ("history FieldRecord", entry.fields[0]), ("history AttachmentRecord", attachment),
         ]
         // No command sets a group's custom icon, so a database made through the ABI has none.
         let notProducible: [String: Set<String>] = ["GroupRecord": ["customIcon"]]
@@ -361,6 +365,32 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             let members = Set(Mirror(reflecting: value).children.compactMap(\.label))
             #expect(members.subtracting(notProducible[name] ?? []) == keys[name, default: []].subtracting(notProducible[name] ?? []),
                     "\(name): Swift members vs. keys in the engine's JSON")
+        }
+
+        // The history versions carry what each version had: the first none of the icon, the second the icon.
+        let history = try await DatabaseSession.open(files[0], key: key).history(of: entry.uuid)
+        #expect(history.count == 3)
+        #expect(history.first?.customIcon == nil)
+        #expect(history.dropFirst().first?.customIcon == snapshot.customIcons.first?.uuid)
+    }
+
+    /// kedge_db_apply's result (CommandResult) and the error JSON (ErrorPayload) lose nothing in Swift,
+    /// in both shapes of the result: with a created UUID, and without.
+    @Test func commandResultAndErrorParity() throws {
+        try withDatabase { db in
+            let root = try rootGroup(db)
+            for command in [#"{"op":"addGroup","parent":"\#(root)","name":"x"}"#, #"{"op":"renameGroup","uuid":"\#(root)","name":"ABI"}"#] {
+                let raw = try apply(db, command)
+                let result = try JSONDecoder().decode(CommandResult.self, from: raw)
+                #expect(try canonical(raw) == canonical(JSONEncoder().encode(result)), "\(command)")
+            }
+            var out = kedge_buffer(data: nil, length: 0)
+            var err = kedge_buffer(data: nil, length: 0)
+            defer { kedge_buffer_free(&err) }
+            #expect(kedge_db_history(db, "xyz", &out, &err) == status(KEDGE_E_ARGUMENT))
+            let error = Data(bytes: try #require(err.data), count: Int(err.length))
+            let keys = try #require(try JSONSerialization.jsonObject(with: error) as? [String: Any]).keys
+            #expect(Set(keys) == ["code", "message"], "ErrorPayload's members")
         }
     }
 
@@ -392,7 +422,7 @@ private func canonical(_ json: Data) throws -> String {
 }
 
 /// The keys of each object in the engine's JSON, by the Swift type that decodes it.
-private func collectKeys(_ json: Data, as type: String, into keys: inout [String: Set<String>]) throws {
+private func collectKeys(_ json: Data, as type: String, prefix: String = "", into keys: inout [String: Set<String>]) throws {
     func visit(_ value: Any, _ type: String) {
         if let array = value as? [Any] {
             let element = type.hasPrefix("[") ? String(type.dropFirst().dropLast()) : type
@@ -400,7 +430,7 @@ private func collectKeys(_ json: Data, as type: String, into keys: inout [String
             return
         }
         guard let object = value as? [String: Any] else { return }
-        keys[type, default: []].formUnion(object.keys)
+        keys[prefix + type, default: []].formUnion(object.keys)
         let children: [String: String] = switch type {
         case "Snapshot": ["database": "DatabaseInfo", "groups": "GroupRecord", "entries": "EntryRecord", "customIcons": "CustomIconRecord"]
         case "DatabaseInfo": ["kdf": "KdfInfo"]
