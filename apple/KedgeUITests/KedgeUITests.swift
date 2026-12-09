@@ -161,8 +161,13 @@ final class KedgeUITests: XCTestCase {
     func testAPastedImageBecomesTheEntrysIcon() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let pasteboard = NSPasteboard.general
+        let saved = pasteboard.string(forType: .string)
         pasteboard.clearContents()
         pasteboard.writeObjects([try XCTUnwrap(NSImage(data: TestDatabase.iconPNG(.systemRed)))])
+        addTeardownBlock { @MainActor in
+            NSPasteboard.general.clearContents()
+            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+        }
         let app = launchUnlocked(db)
         defer { app.terminate() }
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))

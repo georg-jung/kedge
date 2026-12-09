@@ -54,7 +54,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Multi-word search across non-secret fields, tags, group names and attachment names (⌘F). Done in Swift on the snapshot (engine-side regex/field search and search tokens are intentionally out of scope).
 
 ## M3b: Quick browsing and custom icons
-- Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`). Done: the view keeps a sort order of its own, so re-sorting there leaves the other views alone; the columns shown are kept with the window.
+- Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`). Done: the view has a sort order of its own, so re-sorting there leaves the other views alone, and starts with the last modified first each time it is selected; the columns shown are kept with the window.
 - Custom icons (offline): pick an existing custom icon from the database, choose or paste an image (scaled to 64×64 PNG in Swift, deduplicated by bytes in `kedge_db_apply`), or reset to the standard icon from a popover in the entry editor. No separate icon-manager UI. Done: choosing an icon is part of the entry's edit (history backup and touch, as in KeePass's entry dialog); a new icon is added to the database only with the edit that uses it, without a name or modification time, so the file stays KDBX 4.0. Unused icons stay in the database, as in KeePass; removing them is left to KeePass or KeePassXC.
 
 ## M4: Touch ID and quick unlock

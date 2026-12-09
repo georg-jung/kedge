@@ -132,6 +132,11 @@ struct BrowserView: View {
             }
             sections = makeSections()
         }
+        // Recently Modified starts with the last modified first, whatever
+        // it was re-sorted by the last time.
+        .onChange(of: sidebarSelection) { _, selection in
+            if selection == .recentlyModified { recentSortOrder = BrowserLogic.recentlyModifiedOrder }
+        }
         .onChange(of: document.newEntryRequests) { newEntry() }
         .onChange(of: document.newGroupRequests) { newGroup() }
         .onChange(of: document.searchRequests) { if sheet == nil { searchFocused = true } }
@@ -230,7 +235,8 @@ struct BrowserView: View {
                  sortOrder: sortOrderBinding.wrappedValue)
     }
 
-    /// Recently Modified keeps an order of its own: the last modified first.
+    /// Recently Modified has an order of its own, so that re-sorting there
+    /// leaves the other views alone.
     private var sortOrderBinding: Binding<[KeyPathComparator<EntryRow>]> {
         sidebarSelection == .recentlyModified ? $recentSortOrder : $sortOrder
     }
