@@ -334,6 +334,20 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
 
         let (listed, commands) = try jsonMembers()
         let entry = try #require(snapshot.entries.first { $0.customIcon != nil })
+        // On the wire too: the history, with a version that has the custom icon, and
+        // kedge_db_apply's result for a command that creates and for a no-op.
+        let history = try await session.history(of: entry.uuid)
+        #expect(history.contains { $0.customIcon != nil })
+        try withDatabase(file) { db in
+            let raw = try output { out, err in kedge_db_history(db, entry.uuid, out, err) }
+            #expect(try canonical(raw) == canonical(Self.encoder.encode(history)), "the history loses nothing in Swift")
+            let created = try #require(try JSONSerialization.jsonObject(
+                with: apply(db, #"{"op":"addGroup","parent":"\#(snapshot.rootGroup)","name":"x"}"#)) as? [String: Any])
+            #expect(Set(created.keys) == ["created", "changed"] && created["created"] is String && created["changed"] as? Bool == true)
+            let noOp = try #require(try JSONSerialization.jsonObject(
+                with: apply(db, #"{"op":"updateEntry","uuid":"\#(entry.uuid)","changes":{"fields":{"Title":{"value":"\#(entry.title)"}}}}"#)) as? [String: Any])
+            #expect(Set(noOp.keys) == ["changed"] && noOp["changed"] as? Bool == false)
+        }
         var group = snapshot.groups[1]
         group.customIcon = "icon"
         let changes = EntryChanges(fields: ["F": FieldValue("", protected: true)], removeFields: [], tags: [], attachments: [:],
