@@ -49,6 +49,8 @@ final class DatabaseDocument {
     var newEntryRequests = 0
     /// Bumped by the New Group command; the browser asks for a name.
     var newGroupRequests = 0
+    /// Bumped by Find (⌘F); the browser focuses the search field.
+    var searchRequests = 0
     /// Identifies this window's database in drags (BrowserLogic.DraggedItem).
     let dragID = UUID()
     /// The last error from an edit or reveal, for an alert; cleared by the UI.

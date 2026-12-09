@@ -88,6 +88,11 @@ struct KedgeCommands: Commands {
             Button("Lock All") { DatabaseDocument.lockAll() }
                 .keyboardShortcut("l")
         }
+        CommandGroup(after: .pasteboard) {
+            Button("Find…") { database?.searchRequests += 1 }
+                .keyboardShortcut("f")
+                .disabled(database?.canAddEntry != true)
+        }
     }
 }
 

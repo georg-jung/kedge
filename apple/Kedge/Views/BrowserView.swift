@@ -46,6 +46,7 @@ struct BrowserView: View {
     @State private var sidebarSelection: SidebarItem? = .allEntries
     @State private var entrySelection: ItemID?
     @State private var searchText = ""
+    @FocusState private var searchFocused: Bool
     @State private var sortOrder = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard)]
     /// The entry editor, the group name prompt or an entry's history; one at a time.
     @State private var sheet: BrowserSheet?
@@ -91,6 +92,7 @@ struct BrowserView: View {
             }
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
+        .searchFocused($searchFocused)
         .toolbar {
             ToolbarItemGroup {
                 Button { newGroup() } label: { Label("New Group", systemImage: "folder.badge.plus") }
@@ -128,6 +130,7 @@ struct BrowserView: View {
         }
         .onChange(of: document.newEntryRequests) { newEntry() }
         .onChange(of: document.newGroupRequests) { newGroup() }
+        .onChange(of: document.searchRequests) { if sheet == nil { searchFocused = true } }
     }
 
     private var actions: BrowserActions {
