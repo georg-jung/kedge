@@ -59,6 +59,17 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
+        let remove = app.element("detail.removeAttachment")
+        if shown(remove, "remove attachment button") {
+            remove.click()
+            let confirm = app.buttons.matching(identifier: "Remove").firstMatch
+            if shown(confirm, "remove attachment dialog") {
+                take("remove-attachment", window)
+                app.typeKey(.escape, modifierFlags: []) // cancels: the history below needs the attachment
+                _ = confirm.waitForNonExistence(timeout: 5)
+            }
+        }
+
         let history = app.element("detail.history")
         if shown(history, "History link") {
             history.click()
