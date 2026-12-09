@@ -325,6 +325,17 @@ struct LayoutTests {
         }
     }
 
+    // MARK: Attachment preview
+
+    /// Text longer than the popover scrolls, and its Copy bar is below it, not over it.
+    @Test func textPreviewCopyBarIsBelowTheText() async throws {
+        let text = (1...200).map { "line \($0)" }.joined(separator: "\n")
+        // The popover's size in the entry detail.
+        let hosted = await HostedView(InlinePreviewView(preview: .text(text)), size: .fixed(CGSize(width: 560, height: 440)))
+        defer { hosted.close() }
+        try expectBelowTheForm(["preview.copy"], in: hosted)
+    }
+
     // MARK: Unlock
 
     @Test(arguments: [false, true])

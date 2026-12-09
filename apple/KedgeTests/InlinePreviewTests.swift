@@ -20,17 +20,35 @@ private let png: Data = {
 }()
 
 struct InlinePreviewTests {
-    /// The type is decided by the extension: text, image or PDF, or nil for Quick Look.
+    /// Plain text is shown by Kedge whatever its name, key files without a
+    /// text type too; formatted text goes to Quick Look.
     @Test(arguments: [("notes.txt", true), ("README.md", true), ("codes.csv", true), ("data.json", true),
-                      ("page.html", false), ("letter.rtf", false), ("key", false), ("archive.zip", false)])
-    func decidedByExtension(name: String, inKedge: Bool) {
-        #expect((preview(name, Data("hello".utf8)) != nil) == inKedge)
+                      ("key", true), ("id_ed25519", true), ("id_ed25519.pub", true), ("cert.pem", true),
+                      ("server.key", true), ("vpn.ovpn", true), ("app.conf", true),
+                      ("page.html", false), ("letter.rtf", false)])
+    func plainTextWhateverTheName(name: String, inKedge: Bool) {
+        let text = "-----BEGIN OPENSSH PRIVATE KEY-----\r\nb3Blbn\tNzaC1r\n-----END OPENSSH PRIVATE KEY-----\n"
+        let shown: String?
+        if case .text(let shownText)? = preview(name, Data(text.utf8)) { shown = shownText } else { shown = nil }
+        #expect(shown == (inKedge ? text : nil))
+    }
+
+    /// Binary content goes to Quick Look, whatever the name.
+    @Test(arguments: ["archive.zip", "id_ed25519", "notes.txt", "slides.key"])
+    func binaryGoesToQuickLook(name: String) {
+        let zip = Data([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]) + Data("mimetype".utf8)
+        #expect(preview(name, zip) == nil)
+        for control: UInt8 in [0x00, 0x01, 0x08, 0x0b, 0x0c, 0x0e, 0x1f, 0x7f] {
+            #expect(preview(name, Data([0x61, control, 0x62])) == nil, "byte \(control)")
+        }
     }
 
     @Test func textMustBeUTF8AndNotLong() {
-        #expect(preview("a.txt", Data([0xff, 0xfe, 0x00])) == nil)
+        #expect(preview("a.txt", Data([0xff, 0xfe, 0x41])) == nil)
+        #expect(preview("id_rsa", Data([0x41, 0xc3, 0x28])) == nil)
         #expect(preview("a.txt", Data(repeating: 0x61, count: 100_000)) != nil)
         #expect(preview("a.txt", Data(repeating: 0x61, count: 100_001)) == nil)
+        #expect(preview("id_rsa", Data(repeating: 0x61, count: 100_001)) == nil)
     }
 
     @Test @MainActor func imagesAndPDFsIfTheyLoad() throws {

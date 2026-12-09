@@ -13,19 +13,33 @@ enum InlinePreview {
     case image(NSImage)
     case pdf(PDFDocument)
 
-    /// By the name's extension, if the content can be read as that type.
-    /// Other types (zip, office files…) aren't copied here.
+    /// PDFs and images by the name's extension, if they load. Anything else
+    /// that is short plain UTF-8 is shown as text, whatever its name: key
+    /// files (`id_ed25519`, `.pem`, `.key`) are text but have no text type.
+    /// Formatted text (HTML, RTF) and binary files (zip, office files…) go
+    /// to Quick Look, and aren't copied here.
     static func make(name: String, bytes: SecureBytes) -> InlinePreview? {
-        guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else { return nil }
-        let data = { bytes.withUnsafeBytes { Data($0) } }
-        // A locked PDF would show nothing here; Quick Look asks for the password.
-        if type.conforms(to: .pdf) { return PDFDocument(data: data()).flatMap { $0.isLocked ? nil : InlinePreview.pdf($0) } }
-        if type.conforms(to: .image) { return NSImage(data: data()).map(InlinePreview.image) }
-        // Formatted text (HTML, RTF) is better in Quick Look; long text is slow here.
-        if type.conforms(to: .text), !type.conforms(to: .html), !type.conforms(to: .rtf), bytes.count <= 100_000 {
-            return bytes.withUnsafeBytes { String(bytes: $0, encoding: .utf8) }.map(InlinePreview.text)
+        if let type = UTType(filenameExtension: (name as NSString).pathExtension) {
+            let data = { bytes.withUnsafeBytes { Data($0) } }
+            // A locked PDF would show nothing here; Quick Look asks for the password.
+            if type.conforms(to: .pdf) { return PDFDocument(data: data()).flatMap { $0.isLocked ? nil : InlinePreview.pdf($0) } }
+            if type.conforms(to: .image) { return NSImage(data: data()).map(InlinePreview.image) }
+            if type.conforms(to: .html) || type.conforms(to: .rtf) { return nil }
         }
-        return nil
+        // Long text is slow here.
+        guard bytes.count <= 100_000 else { return nil }
+        return bytes.withUnsafeBytes { raw in
+            raw.contains(where: isBinary) ? nil : String(bytes: raw, encoding: .utf8)
+        }.map(InlinePreview.text)
+    }
+
+    /// Control characters other than tab and line breaks: not plain text.
+    private static func isBinary(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x09, 0x0A, 0x0D: false
+        case 0x00...0x1F, 0x7F: true
+        default: false
+        }
     }
 }
 
@@ -35,12 +49,24 @@ struct InlinePreviewView: View {
     var body: some View {
         switch preview {
         case .text(let text):
-            ScrollView {
-                Text(text)
-                    .font(.body.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
+            VStack(spacing: 0) {
+                ScrollView {
+                    Text(text)
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                Divider()
+                HStack {
+                    Spacer()
+                    // Copied as a secret: such text is often a private key or recovery codes.
+                    Button { Pasteboard.copy(text, secret: true) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .help("Copy")
+                        .accessibilityIdentifier("preview.copy")
+                        .layoutTag("preview.copy")
+                }
+                .padding(8)
             }
         case .image(let image):
             // Small images at their size, not scaled up.
