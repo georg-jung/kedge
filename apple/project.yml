@@ -79,7 +79,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "$(KEDGE_BUNDLE_ID_PREFIX).Kedge"
         PRODUCT_NAME: Kedge
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        # Kedge/Assets.xcassets. The icon's PNGs are rendered from design/
+        # (scripts/render-app-icon.sh).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     scheme:
       testTargets:
         - KedgeTests

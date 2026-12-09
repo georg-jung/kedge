@@ -33,6 +33,7 @@ apple/                  Swift side
   Shared/               code in both the app and the extension (AutoFill cache, entry list)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
+design/                 app icon sources (SVG); scripts/render-app-icon.sh renders the PNGs
 scripts/                build and maintenance scripts
 ```
 

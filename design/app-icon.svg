@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Kedge app icon. macOS icon grid: an 824 px plate on a 1024 px canvas.
+       The mark is one ring and one shank, read as an anchor on the left and
+       as a key on the right. Render with scripts/render-app-icon.sh. -->
+  <defs>
+    <linearGradient id="plate" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#4AA9FF"/>
+      <stop offset="1" stop-color="#0A55DE"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".45"/>
+      <stop offset=".5" stop-color="#FFFFFF" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="138" x2="0" y2="844">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3EEFF"/>
+    </linearGradient>
+    <filter id="plateShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity=".3"/>
+    </filter>
+    <filter id="markShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#001B4D" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#plate)" filter="url(#plateShadow)"/>
+  <rect x="103" y="103" width="818" height="818" rx="182.4" fill="none" stroke="url(#rim)" stroke-width="6"/>
+  <g transform="translate(512 512) scale(.72) translate(-486 -491)" filter="url(#markShadow)">
+    <g fill="none" stroke="url(#mark)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="512" cy="258" r="88"/>
+      <path d="M512 346V812"/>
+      <path d="M300 596A212 212 0 0 0 512 812"/>
+      <path d="M246 652L300 588L364 640"/>
+      <path d="M512 812H662"/>
+      <path d="M512 704H622"/>
+    </g>
+  </g>
+</svg>

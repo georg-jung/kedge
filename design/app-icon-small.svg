@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Kedge app icon for 16 and 32 px: the same mark, larger and with a
+       heavier stroke, without the rim and the mark's shadow. -->
+  <defs>
+    <linearGradient id="plate" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#4AA9FF"/>
+      <stop offset="1" stop-color="#0A55DE"/>
+    </linearGradient>
+    <filter id="plateShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity=".3"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#plate)" filter="url(#plateShadow)"/>
+  <g transform="translate(512 512) scale(.78) translate(-486 -491)">
+    <g fill="none" stroke="#FFFFFF" stroke-width="96" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="512" cy="258" r="88"/>
+      <path d="M512 346V812"/>
+      <path d="M300 596A212 212 0 0 0 512 812"/>
+      <path d="M246 652L300 588L364 640"/>
+      <path d="M512 812H662"/>
+      <path d="M512 704H622"/>
+    </g>
+  </g>
+</svg>
