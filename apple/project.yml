@@ -18,6 +18,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
     CODE_SIGN_STYLE: Automatic
     SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
 # End-to-end UI tests have their own scheme: they take over the mouse and
 # keyboard, so ⌘U on the Kedge scheme shouldn't start them. Run them with
 # `make ui-test`, which builds the app as CI does (ad-hoc, no sandbox): in a
