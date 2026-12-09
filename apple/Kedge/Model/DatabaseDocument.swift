@@ -321,7 +321,7 @@ final class DatabaseDocument {
     /// Set by Lock All (also on sleep and screen lock) while this document
     /// can't lock (an entry editor is open, or a save failed): its SSH keys
     /// aren't offered until it locks or Kedge becomes active again.
-    var sshKeysPaused = false
+    @ObservationIgnored var sshKeysPaused = false
 
     /// The SSH keys the agent offers while the database is unlocked: those
     /// of entries outside the recycle bin whose KeeAgent settings offer one
@@ -357,9 +357,9 @@ final class DatabaseDocument {
     }
 
     /// Whether the key is still offered: not locked (or locked and unlocked
-    /// again) since it was read. Checked again once a signature is made.
+    /// again) since it was read (`lock()` moves `generation` on). Checked again once a signature is made.
     func offers(_ key: SSHKey) -> Bool {
-        key.generation == generation && session != nil && !sshKeysPaused
+        key.generation == generation && !sshKeysPaused
     }
 
     // MARK: - Editing

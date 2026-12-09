@@ -121,10 +121,13 @@ private final class AgentClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async { [fd] in
                 let framed = [0, 0, 0, UInt8(message.count)] + message
-                var header = [UInt8](repeating: 0, count: 5)
-                let replied = write(fd, framed, framed.count) == framed.count
-                    && recv(fd, &header, header.count, MSG_WAITALL) == header.count
-                continuation.resume(returning: replied ? header[4] : nil)
+                var length = [UInt8](repeating: 0, count: 4)
+                guard write(fd, framed, framed.count) == framed.count,
+                      recv(fd, &length, 4, MSG_WAITALL) == 4
+                else { return continuation.resume(returning: nil) }
+                var reply = [UInt8](repeating: 0, count: length.reduce(0) { $0 << 8 | Int($1) })
+                let complete = !reply.isEmpty && recv(fd, &reply, reply.count, MSG_WAITALL) == reply.count
+                continuation.resume(returning: complete ? reply[0] : nil)
             }
         }
     }
@@ -189,7 +192,7 @@ private final class AgentClient: @unchecked Sendable {
         #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "id_key ").utf8)) == "id_key ")
     }
 
-    /// Turning the agent off ends the connections that are open too.
+    /// Once the agent is off, connections that are open get no more answers.
     @Test func stoppedAgentAnswersNoMore() async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -329,6 +332,10 @@ private final class AgentClient: @unchecked Sendable {
         service.update(defaults: defaults)
         #expect(service.socket == nil)
         #expect(!FileManager.default.fileExists(atPath: url.path))
+        // Once the first stops, the second may serve the path.
+        second.update(defaults: defaults)
+        #expect(second.socket != nil)
+        second.stop()
 
         defaults.set(true, forKey: SSHAgentService.enabledKey)
         let tooLong = SSHAgentService(socketURL: dir.appendingPathComponent(String(repeating: "x", count: 110)), keys: noKeys)

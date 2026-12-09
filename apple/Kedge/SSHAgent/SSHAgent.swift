@@ -85,8 +85,8 @@ enum KeeAgentSettings {
 
 /// Listens on a Unix domain socket and answers each connection's requests,
 /// one after the other. One app at a time serves the path: a second copy of
-/// Kedge leaves it alone. Stopping removes the socket and ends the
-/// connections that are open.
+/// Kedge leaves it alone. Stopping removes the socket, and connections
+/// that are open get no more answers.
 final class SSHAgentSocket: @unchecked Sendable { // `listener` and `lock` are set once
     /// Longer requests close the connection (OpenSSH's own agent has the same limit).
     static let maxRequestLength = 256 * 1024
