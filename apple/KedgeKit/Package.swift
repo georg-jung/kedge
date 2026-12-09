@@ -25,11 +25,13 @@ let package = Package(
         .target(
             name: "KedgeCore",
             dependencies: ["KedgeEngineC"],
+            swiftSettings: [.unsafeFlags(["-warnings-as-errors"])],
             linkerSettings: [.unsafeFlags(["-L\(engineDir)"])]
         ),
         .testTarget(
             name: "KedgeCoreTests",
             dependencies: ["KedgeCore"],
+            swiftSettings: [.unsafeFlags(["-warnings-as-errors"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", engineDir])]
         ),
     ]
