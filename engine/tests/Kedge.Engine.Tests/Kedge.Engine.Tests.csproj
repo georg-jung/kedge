@@ -19,6 +19,5 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../fixtures/**/*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../include/json-members.txt" Link="json-members.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

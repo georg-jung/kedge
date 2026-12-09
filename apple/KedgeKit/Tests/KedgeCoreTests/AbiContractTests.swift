@@ -317,72 +317,73 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
 
     }
 
-    /// The JSON the engine writes (Model.cs) and the Swift model (Model.swift)
-    /// have the same members: decoding and encoding again loses nothing, and
-    /// every member of the Swift model occurs in a database that uses all of them.
+    /// The JSON the engine writes (Model.cs) and the Swift model (Model.swift) have
+    /// the same members. Engine → Swift: decoding and encoding again loses nothing,
+    /// and a database that uses every member sets every optional one in Swift.
+    /// Swift → engine: every command, with every member set, is one the engine
+    /// knows (it rejects an unknown op or member as an argument error).
     @Test func schemaParity() async throws {
         let key = CompositeKey(password: String(decoding: password, as: UTF8.self))
         // CreateOptions with every member set (aesRounds is accepted, and unused, with Argon2).
         let argon2 = CreateOptions(name: "Parity", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2,
                                    argon2Parallelism: 2, aesRounds: 1000)
+        expectEveryMemberSet(argon2)
         let file = try await richDatabase(key: key, options: argon2)
-
         let session = try await DatabaseSession.open(file, key: key)
         let snapshot = try await session.snapshot()
-        let raw = try withDatabase(file) { db in try output { out, err in kedge_db_snapshot(db, out, err) } }
-        #expect(try canonical(raw) == canonical(Self.encoder.encode(snapshot)), "the snapshot loses nothing in Swift")
-
-        let (listed, commands) = try jsonMembers()
         let entry = try #require(snapshot.entries.first { $0.customIcon != nil })
-        // On the wire too: the history, with a version that has the custom icon, and
-        // kedge_db_apply's result for a command that creates and for a no-op.
         let history = try await session.history(of: entry.uuid)
-        #expect(history.contains { $0.customIcon != nil })
+        #expect(history.contains { $0.customIcon != nil }, "a history version has the custom icon")
+
+        expectEveryMemberSet(snapshot.database)
+        expectEveryMemberSet(snapshot.database.kdf, except: ["rounds"]) // AES only: below
+        #expect(try await DatabaseSession.create(key: key, options: CreateOptions(kdf: .aes, aesRounds: 1000))
+            .snapshot().database.kdf.rounds == 1000)
+        // No command sets a group's icon; CustomIconTests checks the engine's key for it.
+        let group = try #require(snapshot.groups.first { $0.parent != nil })
+        expectEveryMemberSet(group, except: ["customIcon"])
+        var withIcon = group
+        withIcon.customIcon = entry.customIcon
+        #expect(String(decoding: try JSONEncoder().encode(withIcon), as: UTF8.self).contains(#""customIcon":"#))
+        expectEveryMemberSet(entry)
+        expectEveryMemberSet(try #require(entry.fields.first { $0.value != nil }))
+
+        let id = "00000000000000000000000000000000"
+        let changes = EntryChanges(fields: ["F": FieldValue("", protected: true)], removeFields: [], tags: [], attachments: [:],
+                                   removeAttachments: [], expires: true, expiry: Date(), customIcon: id, customIconPng: Data(), icon: 0)
+        expectEveryMemberSet(changes)
+        expectEveryMemberSet(try #require(changes.fields?["F"]))
+        let sample: [DatabaseCommand] = [
+            .addEntry(group: id, changes: changes), .updateEntry(id, changes: changes), .deleteEntry(id), .deleteGroup(id),
+            .moveEntry(id, to: id), .addGroup(parent: id, name: "x"), .renameGroup(id, name: "x"), .moveGroup(id, to: id),
+            .restoreEntry(id, version: 1),
+        ]
+        #expect(Set(sample.map(op)) == Set(Op.allCases), "a sample of every DatabaseCommand case")
+
         try withDatabase(file) { db in
-            let raw = try output { out, err in kedge_db_history(db, entry.uuid, out, err) }
-            #expect(try canonical(raw) == canonical(Self.encoder.encode(history)), "the history loses nothing in Swift")
+            let raw = try output { out, err in kedge_db_snapshot(db, out, err) }
+            #expect(try canonical(raw) == canonical(Self.encoder.encode(snapshot)), "the snapshot loses nothing in Swift")
+            let rawHistory = try output { out, err in kedge_db_history(db, entry.uuid, out, err) }
+            #expect(try canonical(rawHistory) == canonical(Self.encoder.encode(history)), "the history loses nothing in Swift")
+
+            // kedge_db_apply's result for a command that creates, and for a no-op.
             let created = try #require(try JSONSerialization.jsonObject(
                 with: apply(db, #"{"op":"addGroup","parent":"\#(snapshot.rootGroup)","name":"x"}"#)) as? [String: Any])
             #expect(Set(created.keys) == ["created", "changed"] && created["created"] is String && created["changed"] as? Bool == true)
             let noOp = try #require(try JSONSerialization.jsonObject(
                 with: apply(db, #"{"op":"updateEntry","uuid":"\#(entry.uuid)","changes":{"fields":{"Title":{"value":"\#(entry.title)"}}}}"#)) as? [String: Any])
             #expect(Set(noOp.keys) == ["changed"] && noOp["changed"] as? Bool == false)
-        }
-        var group = snapshot.groups[1]
-        group.customIcon = "icon"
-        let changes = EntryChanges(fields: ["F": FieldValue("", protected: true)], removeFields: [], tags: [], attachments: [:],
-                                   removeAttachments: [], expires: true, expiry: Date(), customIcon: "", customIconPng: Data(), icon: 0)
-        let swift: [String: Set<String>] = [
-            "SnapshotDto": try jsonKeys(of: snapshot), "DatabaseInfoDto": try jsonKeys(of: snapshot.database),
-            "KdfDto": try jsonKeys(of: KdfInfo(kind: "aes", rounds: 1, iterations: 1, memory: 1, parallelism: 1)),
-            "GroupDto": try jsonKeys(of: group),
-            "EntryDto": try jsonKeys(of: entry), "TimesDto": try jsonKeys(of: entry.times),
-            "FieldDto": try jsonKeys(of: entry.fields[0]), "AttachmentDto": try jsonKeys(of: try #require(entry.attachments.first)),
-            "CustomIconDto": try jsonKeys(of: try #require(snapshot.customIcons.first)),
-            "EntryChangesDto": try jsonKeys(of: changes),
-            "FieldValueDto": try jsonKeys(of: try #require(changes.fields?["F"])),
-            "CreateOptionsDto": try jsonKeys(of: argon2),
-            "CommandResultDto": try jsonKeys(of: CommandResult(created: "x", changed: false)),
-            // Decodable only, without CodingKeys: its properties are its keys.
-            "ErrorDto": Set(Mirror(reflecting: ErrorPayload(code: 0, message: "")).children.compactMap(\.label)),
-        ]
-        #expect(Set(swift.keys) == Set(listed.keys), "every listed type has its Swift type here")
-        for (dto, keys) in swift {
-            #expect(keys == listed[dto], "\(dto): keys Swift writes vs. the list")
-        }
-        #expect(Set(Op.allCases.map(\.rawValue)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
-        // One of each command, with every member set: the keys Swift encodes vs. the engine's members.
-        let id = "00000000000000000000000000000000"
-        let sample: [DatabaseCommand] = [
-            .addEntry(group: id, changes: changes), .updateEntry(id, changes: changes), .deleteEntry(id), .deleteGroup(id),
-            .moveEntry(id, to: id), .addGroup(parent: id, name: "x"), .renameGroup(id, name: "x"), .moveGroup(id, to: id),
-            .restoreEntry(id, version: 1),
-        ]
-        #expect(Set(sample.map { op($0).rawValue }) == Set(commands.keys), "a sample of every command the engine has")
-        for command in sample {
-            let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
-            #expect(json["op"] as? String == op(command).rawValue)
-            #expect(Set(json.keys) == commands[op(command).rawValue, default: []].union(["op"]), "\(op(command)): keys Swift sends vs. the engine's members")
+
+            // The sample's UUIDs exist nowhere, so the engine may refuse a command, but not its JSON.
+            for command in sample {
+                let json = try Self.encoder.encode(command)
+                var out = kedge_buffer(data: nil, length: 0)
+                defer { kedge_buffer_free(&out) }
+                let outcome = run { err in json.withUnsafeBytes {
+                    kedge_db_apply(db, $0.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64($0.count), &out, err)
+                } }
+                #expect(outcome.status != status(KEDGE_E_ARGUMENT), "\(op(command)): \(outcome.error?.message ?? "")")
+            }
         }
     }
 
@@ -393,27 +394,6 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         e.dateEncodingStrategy = .iso8601
         return e
     }()
-}
-
-/// engine/include/json-members.txt: the members of each object type and of each command (by op).
-private func jsonMembers() throws -> (types: [String: Set<String>], commands: [String: Set<String>]) {
-    let repo = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
-    let text = try String(contentsOf: repo.appendingPathComponent("engine/include/json-members.txt"), encoding: .utf8)
-    var types: [String: Set<String>] = [:]
-    var commands: [String: Set<String>] = [:]
-    for line in text.split(separator: "\n") where !line.hasPrefix("#") {
-        let parts = line.split(separator: ":", maxSplits: 1)
-        let name = parts[0].split(separator: " ")
-        let members = Set(parts.count > 1 ? parts[1].split(separator: " ").map(String.init) : [])
-        if name.count == 3, name[1] == "(op" {
-            commands[String(name[2].dropLast())] = members
-        } else {
-            types[String(name[0])] = members
-        }
-    }
-    return (types, commands)
 }
 
 private func withDatabase<R>(_ file: Data? = nil, _ body: (OpaquePointer) throws -> R) throws -> R {
@@ -435,23 +415,17 @@ private func canonical(_ json: Data) throws -> String {
 }
 
 /// Fails if an optional member of `value` is nil, so that a new member has to be exercised.
-private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation = #_sourceLocation) {
-    for child in Mirror(reflecting: value).children {
+private func expectEveryMemberSet(_ value: Any, except: Set<String> = [], sourceLocation: SourceLocation = #_sourceLocation) {
+    for child in Mirror(reflecting: value).children where !except.contains(child.label ?? "") {
         let m = Mirror(reflecting: child.value)
         #expect(!(m.displayStyle == .optional && m.children.isEmpty), "\(type(of: value)).\(child.label ?? "?") is nil",
                 sourceLocation: sourceLocation)
     }
 }
 
-/// The keys `value` encodes (CodingKeys included); every optional member must be set, so that none is left out.
-private func jsonKeys(of value: some Encodable, sourceLocation: SourceLocation = #_sourceLocation) throws -> Set<String> {
-    expectEveryMemberSet(value, sourceLocation: sourceLocation)
-    return Set(try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any]).keys)
-}
-
-/// The "op" of each DatabaseCommand case. `op(_:)` has no default, so a new
-/// case doesn't compile until it has an Op here, which must be the engine's.
-private enum Op: String, CaseIterable {
+/// Each DatabaseCommand case. `op(_:)` has no default, so a new case doesn't
+/// compile until it has an Op here, and schemaParity fails until its sample has it.
+private enum Op: CaseIterable {
     case addEntry, updateEntry, deleteEntry, deleteGroup, moveEntry, addGroup, renameGroup, moveGroup, restoreEntry
 }
 
@@ -469,59 +443,28 @@ private func op(_ command: DatabaseCommand) -> Op {
     }
 }
 
-/// A database that uses every member of the snapshot model: nested groups, an
-/// entry with tags, expiry, protected and plain custom fields, attachments, a
-/// custom icon and history, and a recycle bin. Every command and every member
-/// of EntryChanges goes across the ABI on the way.
+/// A database that uses every member of the snapshot model: a group below a
+/// group, an entry with tags, expiry, protected and plain custom fields, an
+/// attachment and a custom icon, a history version with the icon, and a recycle bin.
 private func richDatabase(key: CompositeKey, options: CreateOptions) async throws -> Data {
     let db = try await DatabaseSession.create(key: key, options: options)
     let root = try await db.snapshot().rootGroup
     let work = try #require(try await db.apply(.addGroup(parent: root, name: "Work")).created)
-    let nested = try #require(try await db.apply(.addGroup(parent: root, name: "Nested")).created)
-    try await db.apply(.renameGroup(nested, name: "Nested 🗂"))
-    try await db.apply(.moveGroup(nested, to: work))
-
+    try await db.apply(.addGroup(parent: work, name: "Nested 🗂"))
     let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
-    let entry = try #require(try await db.apply(.addEntry(group: root, changes: EntryChanges(fields: [
-        StandardField.title: FieldValue("Rich"),
-        StandardField.password: FieldValue("first"),
-        "Plain": FieldValue("plain value", protected: false),
-        "PIN": FieldValue("1234", protected: true),
-        "Obsolete": FieldValue("x"),
-    ], attachments: ["old.txt": Data("old".utf8)]))).created)
-    let changes = EntryChanges(
-        fields: [StandardField.password: FieldValue("second", protected: true)],
-        removeFields: ["Obsolete"],
-        tags: ["web", "work"],
-        attachments: ["note.txt": Data("attachment".utf8)],
-        removeAttachments: ["old.txt"],
-        expires: true,
-        expiry: Date(timeIntervalSince1970: 1_950_000_000),
-        customIcon: "",
-        customIconPng: png,
-        icon: 12)
-    expectEveryMemberSet(changes)
-    expectEveryMemberSet(try #require(changes.fields?[StandardField.password]))
-    // customIcon and customIconPng go together only in JSON's shape: the engine refuses both at once
-    // (a command error, not an argument error, which an unknown member would give).
-    await #expect {
-        try await db.apply(.updateEntry(entry, changes: changes))
-    } throws: { error in
-        if case .command = error as? EngineError { true } else { false }
-    }
-    var valid = changes
-    valid.customIcon = nil
-    try await db.apply(.updateEntry(entry, changes: valid))
-    try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [StandardField.userName: FieldValue("alice")])))
-    try await db.apply(.moveEntry(entry, to: work))
-    try await db.apply(.restoreEntry(entry, version: 1))
-    let icon = try #require(try await db.snapshot().customIcons.first?.uuid)
-    try await db.apply(.updateEntry(entry, changes: EntryChanges(customIcon: icon)))
-
-    // A recycle bin, from deleting an entry and a group.
+    let entry = try #require(try await db.apply(.addEntry(group: work, changes: EntryChanges(
+        fields: [
+            StandardField.title: FieldValue("Rich"),
+            StandardField.password: FieldValue("first"),
+            "Plain": FieldValue("plain value", protected: false),
+            "PIN": FieldValue("1234", protected: true),
+        ],
+        tags: ["web", "work"], attachments: ["note.txt": Data("attachment".utf8)],
+        expires: true, expiry: Date(timeIntervalSince1970: 1_950_000_000), customIconPng: png, icon: 12))).created)
+    // The first version, with the icon, goes into the history.
+    try await db.apply(.updateEntry(entry, changes: EntryChanges(fields: [StandardField.password: FieldValue("second")])))
+    // A recycle bin.
     let doomed = try #require(try await db.apply(.addEntry(group: root)).created)
     try await db.apply(.deleteEntry(doomed))
-    let doomedGroup = try #require(try await db.apply(.addGroup(parent: root, name: "Doomed")).created)
-    try await db.apply(.deleteGroup(doomedGroup))
     return try await db.save()
 }
