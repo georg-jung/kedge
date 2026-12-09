@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The editor sends only what the user changed.
-import Foundation
+import AppKit
 import KedgeCore
 import Testing
 @testable import Kedge
@@ -116,11 +116,12 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
 
     @Test func iconIsSentOnlyWhenChanged() {
         let png = Data([0x89, 0x50, 0x4E, 0x47])
+        let image = NewCustomIcon(png: png, image: NSImage())
         var plain = loaded()
         #expect(plain.icon == .standard)
         plain.icon = .custom("icon-1")
         #expect(plain.changes == EntryChanges(customIcon: "icon-1"))
-        plain.icon = .image(png)
+        plain.icon = .image(image)
         #expect(plain.changes == EntryChanges(customIconPng: png))
         plain.icon = .standard
         #expect(plain.changes.isEmpty)
@@ -133,7 +134,7 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
 
         var new = EditorForm.new(defaultUserName: "")
         #expect(new.changes.customIcon == nil && new.changes.customIconPng == nil)
-        new.icon = .image(png)
+        new.icon = .image(image)
         #expect(new.changes.customIconPng == png)
     }
 

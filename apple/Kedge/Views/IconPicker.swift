@@ -15,10 +15,8 @@ struct EditorIcon: View {
         switch icon {
         case .standard: Image(systemName: KeePassIcon.symbol(standard))
         case .custom(let id): ItemIcon(icon: standard, customIcon: id, customIcons: index.customIcons)
-        case .image(let png):
-            if let image = NSImage(data: png) {
-                Image(nsImage: image).resizable().interpolation(.high).frame(width: 16, height: 16)
-            }
+        case .image(let new):
+            Image(nsImage: new.image).resizable().interpolation(.high).frame(width: 16, height: 16)
         }
     }
 }
@@ -34,8 +32,8 @@ struct IconPicker: View {
     @State private var failed = false
 
     private static let cell: CGFloat = 28
-    private static let spacing: CGFloat = 4
-    private static let columns = 8
+    private static let spacing: CGFloat = 6
+    private static let columns = 10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -77,7 +75,7 @@ struct IconPicker: View {
                     .layoutTag("icon.standard")
             }
         }
-        .frame(width: 340)
+        .frame(width: gridWidth)
         .padding()
     }
 
@@ -113,11 +111,11 @@ struct IconPicker: View {
     }
 
     private func use(_ image: NSImage?) {
-        guard let png = image.flatMap(CustomIconImage.png(from:)) else {
+        guard let new = image.flatMap(CustomIconImage.icon(from:)) else {
             failed = true
             return
         }
-        choose(.image(png))
+        choose(.image(new))
     }
 
     private func chooseImage() {

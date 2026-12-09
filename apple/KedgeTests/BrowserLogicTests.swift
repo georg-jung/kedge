@@ -344,7 +344,7 @@ private struct Fixture {
     /// The editor's icon popover offers them in the database's order; one
     /// that can't be shown is left out.
     @Test func customIconsKeepTheDatabasesOrder() throws {
-        let png = try #require(CustomIconImage.png(from: redImage(width: 16, height: 16)))
+        let png = try #require(CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
         var b = SnapshotBuilder()
         let second = b.addCustomIcon("b", png: png)
         _ = b.addCustomIcon("broken", png: Data([1, 2, 3]))

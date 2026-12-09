@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
 
+/// A new custom icon: the PNG for the database, and the image to show it,
+/// made once.
+struct NewCustomIcon: Equatable {
+    let png: Data
+    let image: NSImage
+
+    static func == (a: Self, b: Self) -> Bool { a.png == b.png }
+}
+
 /// Turns a chosen or pasted image into a custom icon.
 enum CustomIconImage {
     /// Icons are drawn at 16 pt, and larger in the entry's details: 64
@@ -11,12 +20,12 @@ enum CustomIconImage {
     /// kept and transparent around it, as PNG. The same image gives the same
     /// bytes, so the engine stores it only once. nil for an image that can't
     /// be drawn.
-    static func png(from image: NSImage) -> Data? {
+    static func icon(from image: NSImage) -> NewCustomIcon? {
         let size = image.size
         guard size.width > 0, size.height > 0,
               let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                                            colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0),
               let context = NSGraphicsContext(bitmapImageRep: bitmap)
         else { return nil }
         let square = CGFloat(side)
@@ -29,6 +38,9 @@ enum CustomIconImage {
         context.imageInterpolation = .high
         image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
-        return bitmap.representation(using: .png, properties: [:])
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
+        let shown = NSImage(size: CGSize(width: side, height: side))
+        shown.addRepresentation(bitmap)
+        return NewCustomIcon(png: png, image: shown)
     }
 }

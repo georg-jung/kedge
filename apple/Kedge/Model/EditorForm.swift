@@ -13,8 +13,8 @@ struct EditorForm {
         case standard
         /// One in the database.
         case custom(ItemID)
-        /// A new image, as PNG (`CustomIconImage`).
-        case image(Data)
+        /// A new image (`CustomIconImage`).
+        case image(NewCustomIcon)
     }
 
     struct CustomField: Identifiable {
@@ -137,7 +137,7 @@ struct EditorForm {
             switch icon {
             case .standard: changes.customIcon = ""
             case .custom(let id): changes.customIcon = id
-            case .image(let png): changes.customIconPng = png
+            case .image(let new): changes.customIconPng = new.png
             }
         }
         return changes

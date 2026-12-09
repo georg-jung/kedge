@@ -49,9 +49,11 @@ struct BrowserView: View {
     @FocusState private var searchFocused: Bool
     @State private var sortOrder = BrowserLogic.titleOrder
     @State private var recentSortOrder = BrowserLogic.recentlyModifiedOrder
-    /// Which columns the entry table shows (the Modified column is hidden
-    /// at first), kept with the window.
+    /// Which columns the entry table shows, kept with the window: the
+    /// Modified column is hidden at first, except in Recently Modified,
+    /// which has its own.
     @SceneStorage("entryColumns") private var columnCustomization: TableColumnCustomization<EntryRow>
+    @SceneStorage("recentEntryColumns") private var recentColumnCustomization: TableColumnCustomization<EntryRow>
     /// The entry editor, the group name prompt or an entry's history; one at a time.
     @State private var sheet: BrowserSheet?
     @State private var confirmDeletion: BrowserItem?
@@ -70,7 +72,8 @@ struct BrowserView: View {
                     Divider()
                 }
                 EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
-                           columnCustomization: $columnCustomization, document: document, actions: actions) { id in
+                           columnCustomization: isRecent ? $recentColumnCustomization : $columnCustomization,
+                           showsModified: isRecent, document: document, actions: actions) { id in
                     if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
                 }
             }
@@ -131,11 +134,6 @@ struct BrowserView: View {
                 if case .group(let id) = sidebarSelection, index.groups[id] == nil { sidebarSelection = .allEntries }
             }
             sections = makeSections()
-        }
-        // Recently Modified starts with the last modified first, whatever
-        // it was re-sorted by the last time.
-        .onChange(of: sidebarSelection) { _, selection in
-            if selection == .recentlyModified { recentSortOrder = BrowserLogic.recentlyModifiedOrder }
         }
         .onChange(of: document.newEntryRequests) { newEntry() }
         .onChange(of: document.newGroupRequests) { newGroup() }
@@ -235,10 +233,12 @@ struct BrowserView: View {
                  sortOrder: sortOrderBinding.wrappedValue)
     }
 
+    private var isRecent: Bool { sidebarSelection == .recentlyModified }
+
     /// Recently Modified has an order of its own, so that re-sorting there
     /// leaves the other views alone.
     private var sortOrderBinding: Binding<[KeyPathComparator<EntryRow>]> {
-        sidebarSelection == .recentlyModified ? $recentSortOrder : $sortOrder
+        isRecent ? $recentSortOrder : $sortOrder
     }
 
     private func makeSections() -> [EntrySection] {
@@ -487,6 +487,8 @@ private struct EntryTable: View {
     @Binding var selection: ItemID?
     @Binding var sortOrder: [KeyPathComparator<EntryRow>]
     @Binding var columnCustomization: TableColumnCustomization<EntryRow>
+    /// Whether the Modified column shows until the user hides it.
+    let showsModified: Bool
     let document: DatabaseDocument
     let actions: BrowserActions
     let onOpen: (ItemID) -> Void
@@ -556,7 +558,7 @@ private struct EntryTable: View {
                 .foregroundStyle(.secondary)
         }
         .customizationID("modified")
-        .defaultVisibility(.hidden)
+        .defaultVisibility(showsModified ? .visible : .hidden)
     }
 }
 

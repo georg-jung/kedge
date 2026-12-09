@@ -16,7 +16,10 @@ func redImage(width: CGFloat, height: CGFloat) -> NSImage {
 
 @Suite struct CustomIconImageTests {
     @Test func anImageIsFittedIntoASquareKeepingItsShape() throws {
-        let png = try #require(CustomIconImage.png(from: redImage(width: 200, height: 100)))
+        let icon = try #require(CustomIconImage.icon(from: redImage(width: 200, height: 100)))
+        let png = icon.png
+        // The image shown in the editor is the one stored.
+        #expect(icon.image.size == CGSize(width: CustomIconImage.side, height: CustomIconImage.side))
         #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         let bitmap = try #require(NSBitmapImageRep(data: png))
         #expect(bitmap.pixelsWide == CustomIconImage.side && bitmap.pixelsHigh == CustomIconImage.side)
@@ -28,12 +31,12 @@ func redImage(width: CGFloat, height: CGFloat) -> NSImage {
 
     /// So that the engine finds an icon it has already and doesn't store it again.
     @Test func theSameImageGivesTheSameBytes() {
-        let first = CustomIconImage.png(from: redImage(width: 16, height: 16))
+        let first = CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png
         #expect(first != nil)
-        #expect(first == CustomIconImage.png(from: redImage(width: 16, height: 16)))
+        #expect(first == CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
     }
 
     @Test func anEmptyImageIsRefused() {
-        #expect(CustomIconImage.png(from: NSImage()) == nil)
+        #expect(CustomIconImage.icon(from: NSImage()) == nil)
     }
 }

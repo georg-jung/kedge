@@ -299,7 +299,7 @@ struct LayoutTests {
     /// the popover's buttons are inside and apart, below the grid.
     @Test(arguments: [0, 3, 100])
     func iconPickerButtonsAreInsideAndApart(icons: Int) async throws {
-        let png = try #require(CustomIconImage.png(from: redImage(width: 16, height: 16)))
+        let png = try #require(CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
         var builder = SnapshotBuilder()
         for i in 0..<icons { _ = builder.addCustomIcon("icon \(i)", png: png) }
         let index = SnapshotIndex(try builder.build())
