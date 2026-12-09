@@ -66,3 +66,7 @@ On a Mac, `make app-test` runs the app's unit tests and `make ui-test` the end-t
 ## License
 
 Kedge is free software under the **GNU General Public License, version 2 or later** (see [LICENSE](LICENSE)), the same terms as KeePassLib (© Dominik Reichl), which it embeds.
+
+### Name and logo
+
+The name "Kedge" and the Kedge logo and app icon identify this project. The GPL covers the code and grants no rights to them as marks. You may use them to refer to Kedge and to distribute unmodified builds. If you distribute a modified version, give it a different name and a different icon, so that nobody mistakes it for Kedge.
