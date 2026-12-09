@@ -59,9 +59,9 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
 
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.replaceText("git")
+        XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 15))
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("git octo")
 
         let summary = app.element("search.summary")
         XCTAssertTrue(summary.waitForExistence(timeout: 5))

@@ -34,7 +34,7 @@ The rule: **.NET owns the bytes and the semantics of a KeePass database. Swift o
 | Composite key processing (password, key file formats) | File access: sandbox, security-scoped bookmarks, `NSFileCoordinator`/`NSFilePresenter` |
 | Mutation semantics: history backups, touch/modification times, recycle bin, deleted-objects list | Version tokens, conflict detection, the retry loop |
 | `PwDatabase.MergeIn(…, Synchronize)` | Keychain, Touch ID, quick-unlock expiry policy |
-| (later) KeePass search semantics, password generator profiles, OTP | AutoFill extension, OneDrive networking (Graph), clipboard, locking |
+| (later) password generator profiles, OTP | AutoFill extension, OneDrive networking (Graph), clipboard, locking |
 
 Why the line is here:
 - Anything that affects what ends up in the file stays in KeePassLib. That includes when a history entry gets created and which timestamps get touched. If those rules moved to Swift we would drift from KeePass.

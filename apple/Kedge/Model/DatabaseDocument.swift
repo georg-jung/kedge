@@ -49,6 +49,8 @@ final class DatabaseDocument {
     var newEntryRequests = 0
     /// Bumped by the New Group command; the browser asks for a name.
     var newGroupRequests = 0
+    /// Bumped by Find (⌘F); the browser focuses the search field.
+    var searchRequests = 0
     /// Identifies this window's database in drags (BrowserLogic.DraggedItem).
     let dragID = UUID()
     /// The last error from an edit or reveal, for an alert; cleared by the UI.
@@ -56,6 +58,9 @@ final class DatabaseDocument {
     /// Set while a sheet that shows `error` itself is up (the history): the
     /// window's alert would be under it. One alert at a time.
     var errorsShownInSheet = false
+    /// Set while a browser sheet (editor, group name, history) is presented:
+    /// browser menu commands (New Entry, New Group, Find) are disabled then.
+    var hasSheet = false
     /// Status line after a save that had to merge.
     private(set) var lastMergeNote: String?
 
@@ -99,7 +104,8 @@ final class DatabaseDocument {
     }
     var displayName: String { snapshot?.database.name.nonEmpty ?? location?.name ?? fallbackName }
     // Menu commands (KedgeCommands).
-    var canAddEntry: Bool { phase == .unlocked }
+    var canAddEntry: Bool { phase == .unlocked && !hasSheet }
+    var canSearch: Bool { phase == .unlocked && !hasSheet }
     /// Save needs unsaved changes and a file it may write to.
     var canSave: Bool { hasUnsavedChanges && saveBlock == nil }
     /// Lock only when it loses nothing: locking drops unsaved changes. For
@@ -249,6 +255,7 @@ final class DatabaseDocument {
         editsInFlight = 0
         lockRequested = false
         editorOpen = false // the editor goes away with the unlocked window
+        hasSheet = false
         error = nil // shown on the lock screen otherwise, as if unlocking had failed
         lastMergeNote = nil
         changeCount = 0

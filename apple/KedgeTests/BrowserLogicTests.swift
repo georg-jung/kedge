@@ -38,8 +38,8 @@ struct SnapshotBuilder {
 
     @discardableResult
     mutating func addEntry(_ title: String, in group: String? = nil, userName: String = "", notes: String = "",
-                           tags: [String] = [], password: String = "secret", expires: Bool = false,
-                           expiry: String = "2026-01-01T00:00:00Z") -> String {
+                           tags: [String] = [], attachments: [String] = [], password: String = "secret",
+                           expires: Bool = false, expiry: String = "2026-01-01T00:00:00Z") -> String {
         let id = ("E" + title).padded
         let groupID = group ?? root
         let fields: [[String: Any]] = [
@@ -49,10 +49,11 @@ struct SnapshotBuilder {
             ["key": "URL", "protected": false, "value": "", "length": 0],
             ["key": "Notes", "protected": false, "value": notes, "length": notes.count],
         ]
+        let attachmentRecords: [[String: Any]] = attachments.map { ["name": $0, "size": 10] }
         let date = "2026-01-01T00:00:00Z"
         entries.append(["uuid": id, "group": groupID, "icon": 0, "tags": tags,
                         "times": ["created": date, "modified": date, "expires": expires, "expiry": expiry],
-                        "fields": fields, "attachments": [Any](), "historyCount": 0])
+                        "fields": fields, "attachments": attachmentRecords, "historyCount": 0])
         let index = groups.firstIndex { $0["uuid"] as? String == groupID }!
         groups[index]["entries"] = (groups[index]["entries"] as! [String]) + [id]
         return id
@@ -104,7 +105,7 @@ private struct Fixture {
         b.addEntry("GitHub", in: internet, userName: "alice")
         b.addEntry("Mail Login", in: internet)
         b.addEntry("Mastodon", in: social, tags: ["social"])
-        b.addEntry("Bank", in: banking, notes: "mail me")
+        b.addEntry("Bank", in: banking, notes: "mail me", attachments: ["recovery.pdf"])
         b.addEntry("Café", in: banking)
         b.addEntry("Old Mail", in: recycleBin)
         b.addEntry("Older Mail", in: trashed)
@@ -145,6 +146,23 @@ private struct Fixture {
         #expect(f.titles(search: "CAFE") == [["Café"]])
         #expect(f.titles(search: "social") == [["Mastodon"]])
         #expect(f.titles(search: "  alice  ") == [["GitHub"]])
+    }
+
+    @Test func searchMatchesMultipleWordsAcrossFieldsGroupAndAttachments() throws {
+        let f = try Fixture()
+        #expect(f.titles(search: "github alice") == [["GitHub"]])
+        #expect(f.titles(search: "alice github") == [["GitHub"]])
+        #expect(f.titles(search: "mastodon social") == [["Mastodon"]])
+        // Both direct and ancestor group names match (except the root group).
+        #expect(f.titles(search: "banking cafe") == [["Café"]])
+        #expect(f.titles(search: "internet mastodon") == [["Mastodon"]])
+        #expect(f.titles(search: "banking recovery") == [["Bank"]])
+        #expect(f.titles(search: "banking mail") == [["Bank"]])
+        #expect(f.titles(search: "github banking") == [[]]) // one section, no rows
+        // The root group (the database name) isn't matched as a group name.
+        #expect(f.titles(search: "database") == [[]])
+        // Any whitespace-only query, including newlines, is not an active search.
+        #expect(!BrowserLogic.isSearching(" \n\t "))
     }
 
     @Test func searchInAGroupListsItsSubtreeFirstThenElsewhere() throws {
