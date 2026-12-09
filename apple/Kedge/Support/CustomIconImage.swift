@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
+import UniformTypeIdentifiers
 
 /// A new custom icon: the PNG for the database, and the image to show it,
 /// made once.
@@ -15,6 +16,27 @@ enum CustomIconImage {
     /// Icons are drawn at 16 pt, and larger in the entry's details: 64
     /// pixels is sharp at every size Kedge shows them, and small in the file.
     static let side = 64
+
+    /// The image pasted or dropped: an image file, or image data. A file
+    /// copied in the Finder also brings the Finder's icon for it as image
+    /// data, so a file comes first, and one that isn't an image gives nil.
+    static func image(from providers: [NSItemProvider]) async -> NSImage? {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                let url: URL? = await withCheckedContinuation { continuation in
+                    _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in continuation.resume(returning: url) }
+                }
+                return url.flatMap { NSImage(contentsOf: $0) }
+            }
+            if let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }) {
+                let data: Data? = await withCheckedContinuation { continuation in
+                    _ = provider.loadDataRepresentation(for: type) { @Sendable data, _ in continuation.resume(returning: data) }
+                }
+                return data.flatMap { NSImage(data: $0) }
+            }
+        }
+        return nil
+    }
 
     /// The image fitted into a square of `side` pixels, its aspect ratio
     /// kept and transparent around it, as PNG. The same image gives the same

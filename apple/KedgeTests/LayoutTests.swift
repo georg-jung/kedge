@@ -316,6 +316,13 @@ struct LayoutTests {
                 #expect(button.maxY <= grid.minY + 1, "\(key) \(button) isn't below the grid \(grid)")
             }
         }
+        // Not cut short: as wide as on their own.
+        for (key, title) in [("icon.choose", "Choose Image…"), ("icon.standard", "Use Standard Icon")] {
+            let alone = await HostedView(Button(title) {}.layoutTag(key), size: .minimumHeight)
+            defer { alone.close() }
+            guard let full = alone.frame(of: key), let shown = hosted.frame(of: key) else { continue } // recorded by expectApart
+            #expect(shown.width >= full.width - 1, "\(key) is cut short: \(shown.width) of \(full.width)")
+        }
     }
 
     // MARK: Unlock

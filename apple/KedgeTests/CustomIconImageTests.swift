@@ -36,6 +36,24 @@ func redImage(width: CGFloat, height: CGFloat) -> NSImage {
         #expect(first == CustomIconImage.icon(from: redImage(width: 16, height: 16))?.png)
     }
 
+    /// A file copied in the Finder comes with the Finder's icon for it as
+    /// image data: the file's own image is pasted, not that icon.
+    @Test func aPastedFileIsUsedRatherThanItsFinderIcon() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try #require(CustomIconImage.icon(from: redImage(width: 20, height: 20))).png.write(to: url) // 64×64
+        let finderIcon = try #require(redImage(width: 10, height: 30).tiffRepresentation)
+        func withFinderIcon(_ provider: NSItemProvider) -> NSItemProvider {
+            provider.registerDataRepresentation(for: .tiff) { @Sendable load in load(finderIcon, nil); return nil }
+            return provider
+        }
+
+        let file = await CustomIconImage.image(from: [withFinderIcon(NSItemProvider(object: url as NSURL))])
+        #expect(file?.size == CGSize(width: 64, height: 64))
+        let imageOnly = await CustomIconImage.image(from: [withFinderIcon(NSItemProvider())])
+        #expect(imageOnly?.size == CGSize(width: 10, height: 30))
+    }
+
     @Test func anEmptyImageIsRefused() {
         #expect(CustomIconImage.icon(from: NSImage()) == nil)
     }

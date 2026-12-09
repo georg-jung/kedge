@@ -83,7 +83,7 @@ struct IconPicker: View {
                     .layoutTag("icon.standard")
             }
         }
-        .frame(width: gridWidth)
+        .fixedSize() // as wide as the grid or the buttons, whichever is wider
         .padding()
         .onPasteCommand(of: Self.imageTypes) { paste($0) }
         .onDrop(of: Self.imageTypes, isTargeted: nil) { paste($0); return true }
@@ -134,26 +134,7 @@ struct IconPicker: View {
     }
 
     private func paste(_ providers: [NSItemProvider]) {
-        Task { use(await Self.image(from: providers)) }
-    }
-
-    /// The image pasted or dropped: image data, or an image file.
-    private static func image(from providers: [NSItemProvider]) async -> NSImage? {
-        for provider in providers {
-            if let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }) {
-                let data: Data? = await withCheckedContinuation { continuation in
-                    _ = provider.loadDataRepresentation(for: type) { @Sendable data, _ in continuation.resume(returning: data) }
-                }
-                return data.flatMap { NSImage(data: $0) }
-            }
-            if provider.canLoadObject(ofClass: URL.self) {
-                let url: URL? = await withCheckedContinuation { continuation in
-                    _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in continuation.resume(returning: url) }
-                }
-                return url.flatMap { $0.isFileURL ? NSImage(contentsOf: $0) : nil }
-            }
-        }
-        return nil
+        Task { use(await CustomIconImage.image(from: providers)) }
     }
 
     private func chooseImage() {

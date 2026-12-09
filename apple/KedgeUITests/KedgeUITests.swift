@@ -179,9 +179,10 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(remaining.entries.map(\.title), ["GitHub"])
     }
 
-    /// An image pasted (⌘V) in the editor's icon popover becomes the entry's
-    /// icon, and Use Standard Icon takes it away again. (SwiftUI's Paste
-    /// button didn't take the UI test's click.)
+    /// An image pasted in the editor's icon popover becomes the entry's icon,
+    /// and Use Standard Icon takes it away again. (⌘V typed by the test
+    /// doesn't reach the popover on GitHub's VMs; typed by hand, it does.)
+    /// The second edit, from the toolbar, must start from the entry as saved.
     func testAPastedImageBecomesTheEntrysIcon() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let pasteboard = NSPasteboard.general
@@ -207,7 +208,7 @@ final class KedgeUITests: XCTestCase {
             app.element("editor.icon").click()
             let standard = app.element("icon.standard")
             XCTAssertTrue(standard.waitForExistence(timeout: 5))
-            if hasIcon { app.typeKey("v", modifierFlags: .command) } else { standard.click() }
+            app.element(hasIcon ? "icon.paste" : "icon.standard").click()
             XCTAssertTrue(standard.waitForNonExistence(timeout: 5), "the popover closes")
             commit.click()
             XCTAssertTrue(commit.waitForNonExistence(timeout: 10), "editor closes")
