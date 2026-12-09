@@ -24,7 +24,18 @@
     <EventSourceSupport>false</EventSourceSupport>
     <UseNativeHttpHandler>false</UseNativeHttpHandler>
     <DebuggerSupport>false</DebuggerSupport>
+
+    <!-- Kedge's own code builds without warnings (KeePassLib is exempt).
+         RS0030: an API from BannedSymbols.txt is used. The engine works on
+         bytes, not paths (AGENTS.md); file I/O happens in Swift. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../KeePassLib/KeePassLib.csproj" />

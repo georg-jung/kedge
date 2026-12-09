@@ -1,0 +1,35 @@
+# Kedge.Engine works on bytes, not paths (AGENTS.md, invariants): file access
+# happens in Swift (sandbox, bookmarks, NSFileCoordinator). These APIs reach the
+# file system and are errors here (RS0030, see Kedge.Engine.csproj).
+# Format: documentation comment ID;message
+T:System.IO.File;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.FileInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.FileStream;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.FileSystemInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.Directory;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.DirectoryInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.DriveInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.Path;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.FileSystemWatcher;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.RandomAccess;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.MemoryMappedFiles.MemoryMappedFile;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+P:System.Environment.CurrentDirectory;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder,System.Environment.SpecialFolderOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+
+# KeePassLib's own path and URL based I/O. Use the stream overloads
+# (PwDatabase.Open(Stream, ...), Save(Stream, ...)) and KcpKeyFile(byte[]).
+T:KeePassLib.Serialization.IOConnection;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+T:KeePassLib.Serialization.FileTransactionEx;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+T:KeePassLib.Serialization.FileLock;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:KeePassLib.Serialization.IOConnectionInfo.FromPath(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:KeePassLib.PwDatabase.Open(KeePassLib.Serialization.IOConnectionInfo,KeePassLib.Keys.CompositeKey,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Open(Stream, ...)
+M:KeePassLib.PwDatabase.Save(KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Save(Stream, ...)
+M:KeePassLib.PwDatabase.SaveAs(KeePassLib.Serialization.IOConnectionInfo,System.Boolean,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Save(Stream, ...)
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);Kedge.Engine works on bytes, not paths (AGENTS.md): create key files in Swift

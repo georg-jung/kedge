@@ -10,6 +10,7 @@
     <IsAotCompatible>true</IsAotCompatible>
     <!-- Trim/AOT analyzer warnings in test code are errors: see .editorconfig. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.90.0" />
