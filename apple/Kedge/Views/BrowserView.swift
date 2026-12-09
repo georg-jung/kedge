@@ -73,9 +73,7 @@ struct BrowserView: View {
                 }
                 EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
                            columnCustomization: isRecent ? $recentColumnCustomization : $columnCustomization,
-                           showsModified: isRecent, document: document, actions: actions) { id in
-                    if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
-                }
+                           showsModified: isRecent, document: document, actions: actions, onOpen: edit)
                 // A table of its own for Recently Modified: the table takes
                 // its columns' default visibility only when it is made.
                 .id(isRecent)
@@ -95,7 +93,7 @@ struct BrowserView: View {
         } detail: {
             if let id = entrySelection, let entry = index.entries[id] {
                 EntryDetailView(document: document, entry: entry, index: index,
-                                onEdit: { present(.editor(.edit(entry))) },
+                                onEdit: { edit(id) },
                                 onShowHistory: { present(.history(entry.uuid)) })
             } else {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
@@ -160,6 +158,13 @@ struct BrowserView: View {
     private func present(_ request: BrowserSheet) {
         guard sheet == nil else { return }
         sheet = request
+    }
+
+    /// Looks the entry up when asked, not when the button was made: the
+    /// toolbar's Edit button can keep an old action, and the entry in it
+    /// from before the last save.
+    private func edit(_ id: ItemID) {
+        if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
     }
 
     private func drop(_ items: [DraggedItem], onto group: ItemID) -> Bool {
