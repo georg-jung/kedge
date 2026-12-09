@@ -488,6 +488,13 @@ final class KedgeUITests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
 
+        app.typeKey(",", modifierFlags: .command)
+        let sshAgent = app.element("settings.sshAgent")
+        XCTAssertTrue(sshAgent.waitForExistence(timeout: 5))
+        try app.auditAccessibility("settings")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(sshAgent.waitForNonExistence(timeout: 5))
+
         app.typeKey("n", modifierFlags: [.command, .option])
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
         XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))

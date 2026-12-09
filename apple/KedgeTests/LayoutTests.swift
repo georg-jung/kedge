@@ -347,4 +347,26 @@ struct LayoutTests {
         defer { hosted.close() }
         expectApart(keys, in: hosted)
     }
+
+    // MARK: Settings
+
+    /// With the agent on, the configuration to copy shows without scrolling,
+    /// its Copy button inside the window and beside it.
+    @Test func settingsShowTheAgentsConfigurationWithoutScrolling() async throws {
+        let name = "KedgeLayoutTests-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(true, forKey: SSHAgentService.enabledKey)
+        // A long path, as a user's is.
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Group Containers \(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let service = SSHAgentService(socketURL: dir.appendingPathComponent("ssh-agent.sock"))
+        service.update(defaults: store)
+        defer { service.stop() }
+        try #require(service.socket != nil, "\(service.error ?? "")")
+        let hosted = await HostedView(SettingsView(service: service).defaultAppStorage(store), size: .minimumHeight)
+        defer { hosted.close() }
+        expectFormFits(hosted, "settings")
+        expectApart(["settings.configuration", "settings.copyConfiguration"], in: hosted)
+    }
 }

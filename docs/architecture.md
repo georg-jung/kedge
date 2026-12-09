@@ -34,7 +34,7 @@ The rule: **.NET owns the bytes and the semantics of a KeePass database. Swift o
 | Composite key processing (password, key file formats) | File access: sandbox, security-scoped bookmarks, `NSFileCoordinator`/`NSFilePresenter` |
 | Mutation semantics: history backups, touch/modification times, recycle bin, deleted-objects list | Version tokens, conflict detection, the retry loop |
 | `PwDatabase.MergeIn(…, Synchronize)` | Keychain, Touch ID, quick-unlock expiry policy |
-| (later) password generator profiles, OTP | AutoFill extension, OneDrive networking (Graph), clipboard, locking |
+| (later) password generator profiles, OTP | AutoFill extension, SSH agent, OneDrive networking (Graph), clipboard, locking |
 
 Why the line is here:
 - Anything that affects what ends up in the file stays in KeePassLib. That includes when a history entry gets created and which timestamps get touched. If those rules moved to Swift we would drift from KeePass.
@@ -161,6 +161,7 @@ Guards around it:
   - `KedgeEngineC`: the C module (header and module map).
   - `KedgeCore`: `Engine`/`DatabaseSession` (an actor around a handle), the `Codable` snapshot model, `DatabaseCommand`, `SecureBytes`, errors, and the `PasswordGenerator`.
 - **Kedge.app** is SwiftUI (`NavigationSplitView`: groups, entries, detail) with AppKit where it's needed: `NSOpenPanel`, pasteboard, and `NSFilePresenter` (M3). Each open database gets its own window, and native window tabs replace KeePass's tab strip. A recent-databases list is kept with **security-scoped bookmarks**, because the sandbox requires it.
+- **SSH agent (M6)** (`Kedge/SSHAgent`). The app serves a Unix domain socket in the app group container while the agent is turned on in Settings. OpenSSH key files and signatures are Swift (CryptoKit, CommonCrypto, Security, and bcrypt_pbkdf), not engine: they are not KeePass semantics. The agent keeps no state: each request asks the unlocked `DatabaseDocument`s for their keys (`KeeAgent.settings` as KeePassXC and KeeAgent write it), and a sign request fetches the key attachment and the entry's password from the engine, decrypts, signs and lets go. A quick-unlocked, read-only session (M4) can serve keys the same way.
 - **Autosave vs. explicit save.** macOS convention is autosave, while KeePass users expect ⌘S. The plan is for ⌘S to always work, and for autosave after each committed edit to be the default. That fits macOS, and our merge-on-write keeps it safe.
 - **Sandbox and app group from day one.** The app group is `$(TeamID).app.kedge` (open: final identifiers).
 

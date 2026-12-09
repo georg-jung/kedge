@@ -110,13 +110,13 @@ extension XCUIApplication {
         NSPredicate(format: "label == %@ OR value == %@ OR title == %@", text, text, text)
     }
 
-    static func kedge() -> XCUIApplication {
+    static func kedge(sshAgent: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         // Don't restore windows from earlier runs; keep the recents list
         // of the developer's own Kedge untouched, and ignore their generator
-        // settings.
+        // and SSH agent settings.
         app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-KedgeUITesting", "YES",
-                                "-passwordGenerator", ""]
+                                "-passwordGenerator", "", "-sshAgent", sshAgent ? "YES" : "NO"]
         return app
     }
 

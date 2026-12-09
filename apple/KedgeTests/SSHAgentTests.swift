@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The SSH agent with OpenSSH as the oracle: keys made by ssh-keygen, stored
+// in a database as KeePassXC and KeeAgent store them, listed through the
+// agent's socket by ssh-add, and signatures made through it checked by
+// ssh-keygen -Y verify.
+import Foundation
+import KedgeCore
+import Testing
+@testable import Kedge
+
+private let password = "correct horse"
+private let fastKdf = CreateOptions(name: "Keys", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2)
+
+private struct ToolFailed: Error, CustomStringConvertible {
+    var description: String
+}
+
+/// Runs /usr/bin/`tool` on a thread of its own: the agent it talks to may
+/// need the main actor meanwhile.
+@discardableResult
+private func run(_ tool: String, _ arguments: [String], socket: String? = nil, input: URL? = nil) async throws -> String {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global().async {
+            continuation.resume(with: Result {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/\(tool)")
+                process.arguments = arguments
+                var environment = ProcessInfo.processInfo.environment
+                environment["SSH_AUTH_SOCK"] = socket
+                process.environment = environment
+                let output = Pipe(), errors = Pipe()
+                process.standardOutput = output
+                process.standardError = errors
+                process.standardInput = try input.map(FileHandle.init(forReadingFrom:)) ?? FileHandle.nullDevice
+                try process.run()
+                let out = output.fileHandleForReading.readDataToEndOfFile()
+                let err = errors.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                guard process.terminationStatus == 0 else {
+                    throw ToolFailed(description: "\(tool) \(arguments): \(String(decoding: err, as: UTF8.self))")
+                }
+                return String(decoding: out, as: UTF8.self)
+            })
+        }
+    }
+}
+
+/// A key made by ssh-keygen.
+private struct GeneratedKey {
+    var file: Data
+    /// The line of `.pub` without the comment: "type base64".
+    var publicLine: String
+    var publicKey: Data { Data(base64Encoded: String(publicLine.split(separator: " ")[1]))! }
+}
+
+private func temporaryDirectory() throws -> URL {
+    // Short: a socket's path has at most 103 bytes.
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(String(UUID().uuidString.prefix(8)))
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+/// `type` and `bits` as ssh-keygen's -t and -b. Few KDF rounds: Debug builds
+/// derive the key slowly.
+private func generateKey(_ type: String, bits: Int? = nil, passphrase: String = "", in dir: URL) async throws -> GeneratedKey {
+    let path = dir.appendingPathComponent(UUID().uuidString).path
+    try await run("ssh-keygen", ["-q", "-t", type, "-N", passphrase, "-a", "2", "-C", "made by ssh-keygen", "-f", path]
+                  + (bits.map { ["-b", "\($0)"] } ?? []))
+    let publicLine = try String(contentsOfFile: path + ".pub", encoding: .utf8).split(separator: " ").prefix(2).joined(separator: " ")
+    return GeneratedKey(file: try Data(contentsOf: URL(fileURLWithPath: path)), publicLine: publicLine)
+}
+
+/// KeeAgent's settings as KeePassXC writes them.
+private func keeAgentSettings(attachment: String, addAtOpen: Bool = true, confirm: Bool = false,
+                              selectedType: String = "attachment") -> String {
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <EntrySettings xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <AllowUseOfSshKey>true</AllowUseOfSshKey>
+      <AddAtDatabaseOpen>\(addAtOpen)</AddAtDatabaseOpen>
+      <RemoveAtDatabaseClose>true</RemoveAtDatabaseClose>
+      <UseConfirmConstraintWhenAdding>\(confirm)</UseConfirmConstraintWhenAdding>
+      <UseLifetimeConstraintWhenAdding>false</UseLifetimeConstraintWhenAdding>
+      <LifetimeConstraintDuration>600</LifetimeConstraintDuration>
+      <Location>
+        <SelectedType>\(selectedType)</SelectedType>
+        <AttachmentName>\(attachment)</AttachmentName>
+        <SaveAttachmentToTempFile>false</SaveAttachmentToTempFile>
+        <FileName />
+      </Location>
+    </EntrySettings>
+    """
+}
+
+/// Lists one key; signs with nothing (the protocol tests don't sign).
+private struct OneKey: SSHKeyProvider {
+    func identities() async -> [SSHIdentity] { [SSHIdentity(publicKey: Data([1, 2, 3]), comment: "test")] }
+    func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data { throw SSHKeyError.format }
+}
+
+@Suite(.timeLimit(.minutes(3))) struct SSHKeyTests {
+    @Test(arguments: [("ed25519", nil), ("ecdsa", 256), ("ecdsa", 384), ("ecdsa", 521), ("rsa", 2048)] as [(String, Int?)])
+    func keyFromSSHKeygenOpensWithItsPassphrase(type: String, bits: Int?) async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for passphrase in ["", "secret passphrase"] {
+            let key = try await generateKey(type, bits: bits, passphrase: passphrase, in: dir)
+            let file = try OpenSSHKeyFile(key.file)
+            // The public key is readable without the passphrase.
+            #expect(file.publicKey == key.publicKey)
+            #expect(file.isEncrypted == !passphrase.isEmpty)
+            let privateKey = try file.privateKey(passphrase: SecureBytes(passphrase))
+            #expect(privateKey.publicKey == key.publicKey)
+            if !passphrase.isEmpty {
+                #expect(throws: SSHKeyError.passphrase) { try file.privateKey(passphrase: SecureBytes("wrong")) }
+                #expect(throws: SSHKeyError.passphrase) { try file.privateKey(passphrase: nil) }
+            }
+        }
+    }
+
+    /// The hash of an RSA signature follows the request's flags.
+    @Test func rsaSignatureAlgorithmFollowsTheFlags() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = try OpenSSHKeyFile(try await generateKey("rsa", bits: 2048, in: dir).file).privateKey(passphrase: nil)
+        for (flags, name) in [(0, "ssh-rsa"), (SSHPrivateKey.rsaSHA256, "rsa-sha2-256"), (SSHPrivateKey.rsaSHA512, "rsa-sha2-512")] {
+            var r = SSHReader(try key.signature(for: Data("data".utf8), flags: UInt32(flags)))
+            #expect(try r.text() == name)
+            #expect(try r.string().count == 256)
+        }
+    }
+
+    @Test func otherFilesAreNotKeys() throws {
+        #expect(throws: SSHKeyError.format) { try OpenSSHKeyFile(Data("not a key".utf8)) }
+        #expect(throws: SSHKeyError.format) {
+            try OpenSSHKeyFile(Data("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n".utf8))
+        }
+    }
+
+    @Test func remainderOfLargeNumbers() {
+        // 2^64 + 5 mod 2^32 + 15 = 220, and a number smaller than the modulus stays.
+        #expect(BigEndian.trimmed(BigEndian.remainder([1, 0, 0, 0, 0, 0, 0, 0, 5], [1, 0, 0, 0, 15])) == [220])
+        #expect(BigEndian.trimmed(BigEndian.remainder([0x7F, 0xFF], [0x80, 0x00])) == [0x7F, 0xFF])
+    }
+
+    @Test func keeAgentSettingsAsKeePassXCAndKeeAgentWriteThem() {
+        let enabled = keeAgentSettings(attachment: "id_ed25519")
+        #expect(KeeAgentSettings.keyAttachment(Data(enabled.utf8)) == "id_ed25519")
+        // KeeAgent writes UTF-16 with a byte order mark.
+        let utf16 = enabled.replacingOccurrences(of: "UTF-8", with: "utf-16").data(using: .utf16)!
+        #expect(KeeAgentSettings.keyAttachment(utf16) == "id_ed25519")
+        // Not added when the database opens, confirmed on use, or in a file.
+        #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "k", addAtOpen: false).utf8)) == nil)
+        #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "k", confirm: true).utf8)) == nil)
+        #expect(KeeAgentSettings.keyAttachment(Data(keeAgentSettings(attachment: "k", selectedType: "file").utf8)) == nil)
+        #expect(KeeAgentSettings.keyAttachment(Data("garbage".utf8)) == nil)
+    }
+
+    @Test func otherRequestsFail() async {
+        let agent = SSHAgent(keys: OneKey())
+        var listed = SSHReader(await agent.reply(to: Data([SSHAgent.Message.requestIdentities])))
+        #expect(try listed.byte() == SSHAgent.Message.identitiesAnswer)
+        #expect(try listed.uint32() == 1)
+        let failure = Data([SSHAgent.Message.failure])
+        #expect(await agent.reply(to: Data()) == failure)
+        #expect(await agent.reply(to: Data([17])) == failure) // add identity
+        #expect(await agent.reply(to: Data([27, 0, 0, 0, 0])) == failure) // an extension
+        #expect(await agent.reply(to: Data([SSHAgent.Message.signRequest, 0, 0])) == failure) // truncated
+    }
+}
+
+@MainActor @Suite(.timeLimit(.minutes(3))) struct SSHAgentTests {
+    /// Every kind of key, through the socket: ssh-add lists the keys the
+    /// unlocked database offers (and no others), ssh-keygen signs with each
+    /// through the agent and verifies the signature, and once the database
+    /// is locked the agent offers nothing.
+    @Test func agentServesTheUnlockedDatabasesKeysToOpenSSH() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let passphrase = "entry password"
+        let offered: [(String, GeneratedKey)] = [
+            ("Ed25519", try await generateKey("ed25519", passphrase: passphrase, in: dir)),
+            ("ECDSA 256", try await generateKey("ecdsa", bits: 256, in: dir)),
+            ("ECDSA 384", try await generateKey("ecdsa", bits: 384, passphrase: passphrase, in: dir)),
+            ("ECDSA 521", try await generateKey("ecdsa", bits: 521, in: dir)),
+            ("RSA", try await generateKey("rsa", bits: 2048, passphrase: passphrase, in: dir)),
+        ]
+        let notOffered = try await generateKey("ed25519", in: dir)
+
+        let session = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf)
+        let root = try await session.snapshot().rootGroup
+        @discardableResult
+        func add(_ title: String, _ key: GeneratedKey, settings: String?) async throws -> ItemID {
+            var attachments = ["id_key": key.file]
+            if let settings { attachments[KeeAgentSettings.attachmentName] = Data(settings.utf8) }
+            let result = try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+                StandardField.title: FieldValue(title),
+                StandardField.password: FieldValue(passphrase, protected: true),
+            ], attachments: attachments)))
+            return try #require(result.created)
+        }
+        for (title, key) in offered { try await add(title, key, settings: keeAgentSettings(attachment: "id_key")) }
+        try await add("No settings", notOffered, settings: nil)
+        try await add("Confirm each use", notOffered, settings: keeAgentSettings(attachment: "id_key", confirm: true))
+        try await add("Not at open", notOffered, settings: keeAgentSettings(attachment: "id_key", addAtOpen: false))
+        try await add("Missing attachment", notOffered, settings: keeAgentSettings(attachment: "other"))
+        let recycled = try await add("Recycled", notOffered, settings: keeAgentSettings(attachment: "id_key"))
+        try await session.apply(.deleteEntry(recycled))
+
+        let document = DatabaseDocument(source: MemorySource(try await session.save()), name: "Keys")
+        await document.unlock(password: password, keyFileURL: nil)
+        try #require(document.phase == .unlocked)
+        let socketPath = dir.appendingPathComponent("agent.sock").path
+        let socket = try SSHAgentSocket(path: socketPath, agent: SSHAgent(keys: DatabaseKeys(documents: { [document] })))
+        defer { socket.stop() }
+
+        let listed = try await run("ssh-add", ["-L"], socket: socketPath)
+        #expect(Set(listed.split(separator: "\n").map(String.init))
+                == Set(offered.map { "\($1.publicLine) \($0)" }))
+
+        let message = dir.appendingPathComponent("message")
+        try Data("signed through Kedge".utf8).write(to: message)
+        for (title, key) in offered {
+            let publicKey = dir.appendingPathComponent("signer.pub")
+            try (key.publicLine + "\n").write(to: publicKey, atomically: true, encoding: .utf8)
+            let signature = dir.appendingPathComponent("message.sig")
+            try? FileManager.default.removeItem(at: signature)
+            // With a public key, ssh-keygen asks the agent to sign.
+            try await run("ssh-keygen", ["-Y", "sign", "-f", publicKey.path, "-n", "file", message.path], socket: socketPath)
+            let allowed = dir.appendingPathComponent("allowed_signers")
+            try "kedge@test \(key.publicLine)\n".write(to: allowed, atomically: true, encoding: .utf8)
+            await #expect(throws: Never.self, "\(title)") {
+                try await run("ssh-keygen", ["-Y", "verify", "-f", allowed.path, "-I", "kedge@test", "-n", "file",
+                                             "-s", signature.path], input: message)
+            }
+        }
+
+        document.lock()
+        await #expect(throws: ToolFailed.self, "a locked database offers no keys") {
+            try await run("ssh-add", ["-L"], socket: socketPath) // fails: "The agent has no identities."
+        }
+    }
+
+    /// The setting starts the agent at its socket and stops it, removing the
+    /// socket; a path too long for a socket is reported.
+    @Test func settingStartsAndStopsTheAgent() throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let name = "SSHAgentTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let url = dir.appendingPathComponent("Agent/agent.sock")
+        let service = SSHAgentService(socketURL: url, keys: OneKey())
+        service.update(defaults: defaults)
+        #expect(service.socket == nil)
+
+        defaults.set(true, forKey: SSHAgentService.enabledKey)
+        service.update(defaults: defaults)
+        #expect(service.socket?.path == url.path)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+
+        defaults.set(false, forKey: SSHAgentService.enabledKey)
+        service.update(defaults: defaults)
+        #expect(service.socket == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+
+        defaults.set(true, forKey: SSHAgentService.enabledKey)
+        let tooLong = SSHAgentService(socketURL: dir.appendingPathComponent(String(repeating: "x", count: 110)), keys: OneKey())
+        tooLong.update(defaults: defaults)
+        #expect(tooLong.socket == nil)
+        #expect(tooLong.error != nil)
+    }
+}

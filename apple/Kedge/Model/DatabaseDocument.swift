@@ -302,6 +302,52 @@ final class DatabaseDocument {
         }
     }
 
+    // MARK: - SSH agent
+
+    /// An SSH key this database offers the agent.
+    struct SSHKey: Sendable, Equatable {
+        var publicKey: Data
+        /// The entry's title: an encrypted key's own comment can't be read
+        /// without its passphrase.
+        var comment: String
+        var entry: ItemID
+        var attachment: String
+    }
+
+    /// The SSH keys the agent offers while the database is unlocked: those
+    /// of entries outside the recycle bin whose KeeAgent settings offer one
+    /// (`KeeAgentSettings`), in an OpenSSH private key file. Read anew for
+    /// every request, so they follow edits, reloads and locking.
+    func sshKeys() async -> [SSHKey] {
+        guard let snapshot, let session else { return [] }
+        let gen = generation
+        let recycled = AutoFillCandidates.recycledGroups(snapshot)
+        var keys: [SSHKey] = []
+        for entry in snapshot.entries where !recycled.contains(entry.group)
+            && entry.attachments.contains(where: { $0.name == KeeAgentSettings.attachmentName }) {
+            guard let settings = try? await session.attachment(KeeAgentSettings.attachmentName, of: entry.uuid),
+                  let name = settings.withData(KeeAgentSettings.keyAttachment),
+                  entry.attachments.contains(where: { $0.name == name }),
+                  let file = try? await session.attachment(name, of: entry.uuid),
+                  let publicKey = try? file.withData({ try OpenSSHKeyFile($0).publicKey })
+            else { continue }
+            keys.append(SSHKey(publicKey: publicKey, comment: entry.title, entry: entry.uuid, attachment: name))
+        }
+        return gen == generation ? keys : []
+    }
+
+    /// The key's file and its passphrase (the entry's password), to sign
+    /// with; nil once the database is locked.
+    func sshKeyMaterial(_ key: SSHKey) async -> (file: SecureBytes, passphrase: SecureBytes)? {
+        guard let session else { return nil }
+        let gen = generation
+        guard let file = try? await session.attachment(key.attachment, of: key.entry),
+              let passphrase = try? await session.field(StandardField.password, of: key.entry),
+              gen == generation
+        else { return nil }
+        return (file, passphrase)
+    }
+
     // MARK: - Editing
 
     /// Applies one edit and saves right away (macOS convention). This is
