@@ -53,6 +53,10 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Auto-lock on sleep, screen lock and idle (notification-driven); lock all (⌘L). Done except idle: sleep, screen lock and switching users lock every database, as does ⌘L. What loses nothing is locked at once; unsaved changes are saved first, and a database whose changes can't be saved stays unlocked rather than lose them. An open entry editor delays its database's lock until it closes, and a copied secret is cleared. Locking when idle needs a setting and comes later.
 - KeePass-style search options (fields, regex) in the engine; tokens in the search field.
 
+## M3b: Quick browsing and custom icons
+- Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`).
+- Custom icons (offline): pick an existing custom icon from the database, choose or paste an image (scaled to 64×64 PNG in Swift, deduplicated by bytes in `kedge_db_apply`), or reset to the standard icon from a popover in the entry editor. No separate icon-manager UI.
+
 ## M4: Touch ID and quick unlock
 - Keychain-cached `transformed` key (never the master password / composite key), keyed by the KDF salt hash. `.biometryCurrentSet`, `ThisDeviceOnly`, shared keychain access group so AutoFill opens without running Argon2 (avoiding the 1–2 s KDF delay and Argon2 memory spike). Expiry enforced by Kedge (timeout, reboot, manual lock).
 - Read-only until full unlock: quick-unlocked sessions can browse, copy, AutoFill and serve SSH keys, with zero unsaved state in memory. Any editing action prompts for the master key *before* opening the editor or applying a mutation, upgrading the session to full read/write saving with normal fresh KDF salts.
@@ -76,7 +80,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Later backends on the same `DatabaseSource` abstraction as needed: Google Drive, Dropbox.
 
 ## M8: Polish and distribution
-- Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`).
 - Signing, notarization, packaging.
 - Localization (accessibility audit is already in CI).
+- Optional: explicit "Download Favicon" button in the entry editor (on-demand only, directly from the entry's domain via `URLSessionConfiguration.ephemeral`, once `com.apple.security.network.client` is enabled for M7).
 - Intentionally out of scope (handled by KeePass / KeePassXC): CSV/XML import/export, printing, triggers, plugins, Auto-Type (replaced by AutoFill).
