@@ -21,8 +21,8 @@ struct EditorIcon: View {
     }
 }
 
-/// The popover behind the editor's icon: one of the database's custom icons,
-/// one of KeePass's standard icons, or a new custom icon from an image file,
+/// The popover behind the editor's icon: one of KeePass's standard icons,
+/// one of the database's custom icons, or a new custom icon from an image file,
 /// the pasteboard (Paste button or ⌘V) or a drop. Custom icons are managed
 /// nowhere else; a new one is added with the edit, and only once (the engine
 /// reuses an icon with the same bytes).
@@ -44,20 +44,20 @@ struct IconPicker: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(spacing: 12) {
+                    grid("Standard Icons", identifier: "icon.standardIcons") {
+                        ForEach(KeePassIcon.symbols.indices, id: \.self) { id in
+                            iconButton(.standard(id), name: "Standard Icon \(id + 1)", identifier: "icon.standard.\(id)") {
+                                Image(systemName: KeePassIcon.symbols[id])
+                            }
+                        }
+                    }
                     if !index.customIconOrder.isEmpty {
+                        Divider()
                         grid("Custom Icons", identifier: "icon.customIcons") {
                             ForEach(Array(index.customIconOrder.enumerated()), id: \.element) { position, id in
                                 iconButton(.custom(id), name: "Custom Icon \(position + 1)", identifier: "icon.custom.\(position)") {
                                     ItemIcon(icon: 0, customIcon: id, customIcons: index.customIcons)
                                 }
-                            }
-                        }
-                        Divider()
-                    }
-                    grid("Standard Icons", identifier: "icon.standardIcons") {
-                        ForEach(KeePassIcon.symbols.indices, id: \.self) { id in
-                            iconButton(.standard(id), name: "Standard Icon \(id + 1)", identifier: "icon.standard.\(id)") {
-                                Image(systemName: KeePassIcon.symbols[id])
                             }
                         }
                     }
@@ -98,12 +98,17 @@ struct IconPicker: View {
         CGFloat(Self.columns) * Self.cell + CGFloat(Self.columns - 1) * Self.spacing
     }
 
-    /// The standard icons' seven rows, and two more with custom icons above
-    /// them; the rest scrolls.
+    /// The standard icons' seven rows, and up to two rows of custom icons
+    /// below them; with many custom icons (favicons for every entry), the
+    /// rest scrolls, and the standard icons are in view first.
     private var scrollHeight: CGFloat {
-        let rows = CGFloat(index.customIconOrder.isEmpty ? 7 : 9)
-        return rows * Self.cell + (rows - 1) * Self.spacing
+        let customRows = (index.customIconOrder.count + Self.columns - 1) / Self.columns
+        guard customRows > 0 else { return rowsHeight(7) }
+        // A third row shows in part, so that it's clear there are more.
+        return rowsHeight(7) + 25 + rowsHeight(customRows > 2 ? 2.5 : CGFloat(customRows)) // 25: divider and spacing
     }
+
+    private func rowsHeight(_ rows: CGFloat) -> CGFloat { rows * Self.cell + (rows - 1) * Self.spacing }
 
     private func grid(_ name: LocalizedStringKey, identifier: String, @ViewBuilder icons: () -> some View) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: Self.spacing), count: Self.columns),
