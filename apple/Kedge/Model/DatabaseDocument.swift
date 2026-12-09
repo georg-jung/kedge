@@ -328,7 +328,7 @@ final class DatabaseDocument {
     /// and locking. With `publicKey`, only the first key that has it.
     func sshKeys(matching publicKey: Data? = nil) async -> [SSHKey] {
         guard let snapshot, let session, !sshKeysPaused else { return [] }
-        let gen = generation
+        let gen = generation, version = snapshotVersion
         let recycled = AutoFillCandidates.recycledGroups(snapshot)
         var keys: [SSHKey] = []
         for entry in snapshot.entries where !recycled.contains(entry.group)
@@ -343,18 +343,18 @@ final class DatabaseDocument {
             keys.append(SSHKey(publicKey: key, comment: entry.title, entry: entry.uuid, attachment: name))
             if publicKey != nil { break }
         }
-        return gen == generation ? keys : []
+        // Locked, paused, edited or reloaded meanwhile: what was read may be out of date.
+        return gen == generation && version == snapshotVersion && !sshKeysPaused ? keys : []
     }
 
-    /// The key's file and its passphrase (the entry's password), to sign
-    /// with; nil once the database is locked.
-    func sshKeyMaterial(_ key: SSHKey) async -> (file: SecureBytes, passphrase: SecureBytes)? {
+    /// The key's file and its passphrase (the entry's password, if it has
+    /// one), to sign with; nil once the database is locked or paused.
+    func sshKeyMaterial(_ key: SSHKey) async -> (file: SecureBytes, passphrase: SecureBytes?)? {
         guard let session else { return nil }
         let gen = generation
-        guard let file = try? await session.attachment(key.attachment, of: key.entry),
-              let passphrase = try? await session.field(StandardField.password, of: key.entry),
-              gen == generation
-        else { return nil }
+        guard let file = try? await session.attachment(key.attachment, of: key.entry) else { return nil }
+        let passphrase = try? await session.field(StandardField.password, of: key.entry) // none for an unencrypted key
+        guard gen == generation, !sshKeysPaused else { return nil }
         return (file, passphrase)
     }
 

@@ -77,6 +77,7 @@ enum OpenSSHKey {
                 guard kdf == "bcrypt" else { throw SSHKeyError.unsupported(kdf) }
                 salt = try options.string()
                 rounds = Int(try options.uint32())
+                guard !salt.isEmpty else { throw SSHKeyError.format }
                 // ssh-keygen's default is 16. Many more would keep a signature
                 // waiting for minutes: a file made to stall Kedge.
                 guard (1...1024).contains(rounds) else { throw SSHKeyError.unsupported("\(rounds) KDF rounds") }
@@ -84,7 +85,8 @@ enum OpenSSHKey {
             guard try r.uint32() == 1 else { throw SSHKeyError.unsupported("several keys in one file") }
             publicKey = try r.string()
             privateSection = try r.string()
-            guard mode == nil || privateSection.count % kCCBlockSizeAES128 == 0 else { throw SSHKeyError.format }
+            guard privateSection.count >= 8, mode == nil || privateSection.count % kCCBlockSizeAES128 == 0
+            else { throw SSHKeyError.format }
         }
     }
 
@@ -106,7 +108,14 @@ enum OpenSSHKey {
         var r = SSHReader(section)
         // Two equal random numbers: a wrong passphrase decrypts to garbage.
         guard try r.uint32() == r.uint32() else { throw encrypted ? SSHKeyError.passphrase : SSHKeyError.format }
-        return try SSHPrivateKey(reading: &r)
+        let key = try SSHPrivateKey(reading: &r)
+        _ = try r.string() // the comment
+        // Padded to the cipher's block size with 1, 2, 3, … (as OpenSSH checks).
+        let padding = r.rest()
+        guard padding.count < (encrypted ? kCCBlockSizeAES128 : 8),
+              padding.elementsEqual((0..<padding.count).map { UInt8($0 + 1) })
+        else { throw SSHKeyError.format }
+        return key
     }
 
     private static func decrypt(_ container: Container, passphrase: SecureBytes?) throws -> [UInt8] {
@@ -235,7 +244,7 @@ enum SSHPrivateKey {
                 : ("ssh-rsa", .rsaSignatureMessagePKCS1v15SHA1)
             var error: Unmanaged<CFError>?
             guard let signature = SecKeyCreateSignature(key, algorithm, data as CFData, &error) as Data? else {
-                throw error!.takeRetainedValue() as Error
+                throw error.map { $0.takeRetainedValue() as Error } ?? SSHKeyError.format
             }
             w.string(name)
             w.string(signature)
@@ -265,6 +274,10 @@ enum SSHPrivateKey {
     /// takes PKCS #1, which also has d mod (p−1) and d mod (q−1).
     private static func rsaKey(n: ArraySlice<UInt8>, e: ArraySlice<UInt8>, d: ArraySlice<UInt8>,
                                p: ArraySlice<UInt8>, q: ArraySlice<UInt8>, iqmp: ArraySlice<UInt8>) throws -> SecKey {
+        // Odd primes above 1, so that minusOne needs no borrow.
+        for prime in [p, q] {
+            guard prime.last.map({ $0 & 1 == 1 }) == true, BigEndian.trimmed(prime) != [1] else { throw SSHKeyError.format }
+        }
         var pMinusOne = BigEndian.minusOne(p), qMinusOne = BigEndian.minusOne(q)
         var dp = BigEndian.remainder(d, pMinusOne), dq = BigEndian.remainder(d, qMinusOne)
         var parts = [[0], n, e, d, p, q, dp[...], dq[...], iqmp].map(DER.integer)

@@ -19,6 +19,12 @@ struct SSHReader {
 
     init(_ data: Data) { self.init(ArraySlice(data)) }
 
+    /// The bytes not read yet.
+    mutating func rest() -> ArraySlice<UInt8> {
+        defer { offset = bytes.endIndex }
+        return bytes[offset...]
+    }
+
     mutating func byte() throws -> UInt8 { try self.bytes(1).first! }
 
     mutating func uint32() throws -> UInt32 {
@@ -69,15 +75,16 @@ enum BigEndian {
         return (bytes.first ?? 0) & 0x80 != 0 ? [0] + bytes : bytes
     }
 
-    /// value − 1, for an odd value (an RSA prime).
+    /// value − 1, for an odd value above 1 (an RSA prime): no borrow.
     static func minusOne(_ value: ArraySlice<UInt8>) -> [UInt8] {
         var result = Array(value)
         if let last = result.indices.last { result[last] &-= 1 }
         return result
     }
 
-    /// a mod m, by binary long division. Branch-free in the bits of `a`
-    /// (a private exponent).
+    /// a mod m, by binary long division. It doesn't branch on the bits of
+    /// `a` (a private exponent) itself, though the compiler promises no
+    /// constant time.
     static func remainder<C: Collection<UInt8>>(_ a: C, _ m: [UInt8]) -> [UInt8] {
         // r < m before each shift, so r < 2m after it: one byte more than m.
         var modulus = [0] + m

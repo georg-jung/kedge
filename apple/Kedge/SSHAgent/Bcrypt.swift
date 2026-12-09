@@ -6,6 +6,7 @@
 import CryptoKit
 
 func bcryptPBKDF(password: UnsafeRawBufferPointer, salt: [UInt8], rounds: Int, count: Int) -> [UInt8] {
+    precondition((1...1024).contains(count))
     var sha2pass = Array(SHA512.hash(data: password))
     defer { sha2pass.wipe() }
     // The output is spread over the blocks: byte i of block b goes to i * step + b - 1.
@@ -16,22 +17,24 @@ func bcryptPBKDF(password: UnsafeRawBufferPointer, salt: [UInt8], rounds: Int, c
     var remaining = count
     while remaining > 0 {
         let counter = withUnsafeBytes(of: UInt32(block).bigEndian) { Array($0) }
-        var hash = bcryptHash(sha2pass, Array(SHA512.hash(data: salt + counter)))
-        var out = hash
-        for _ in 1..<max(rounds, 1) {
-            var digest = Array(SHA512.hash(data: hash))
-            hash.wipe()
-            hash = bcryptHash(sha2pass, digest)
+        // Each round hashes the digest of the round before; the rounds' hashes are XORed.
+        var out = [UInt8](repeating: 0, count: 32)
+        var digest = Array(SHA512.hash(data: salt + counter))
+        for _ in 0..<max(rounds, 1) {
+            var hash = bcryptHash(sha2pass, digest)
             digest.wipe()
             for i in out.indices { out[i] ^= hash[i] }
+            digest = Array(SHA512.hash(data: hash))
+            hash.wipe()
         }
-        let n = min(perBlock, remaining)
-        for i in 0..<n where i * step + block - 1 < count {
-            key[i * step + block - 1] = out[i]
+        digest.wipe()
+        var written = 0
+        while written < min(perBlock, remaining), written * step + block - 1 < count {
+            key[written * step + block - 1] = out[written]
+            written += 1
         }
-        hash.wipe()
         out.wipe()
-        remaining -= n
+        remaining -= written
         block += 1
     }
     return key

@@ -47,11 +47,12 @@ final class SSHAgentService {
 
     /// In the app group container, whose path is short and stays the same;
     /// in builds without an app group (no team), the app's own container.
+    /// Not its Application Support: with a long user name that is too long
+    /// for a socket.
     nonisolated static func defaultSocketURL() -> URL? {
         let directory = AutoFillCache.appGroupContainer()
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("Kedge", isDirectory: true)
-        return directory?.appendingPathComponent("ssh-agent.sock")
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Kedge", isDirectory: true)
+        return directory.appendingPathComponent("ssh-agent.sock")
     }
 }
 

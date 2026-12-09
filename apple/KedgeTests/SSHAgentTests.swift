@@ -183,6 +183,31 @@ private final class AgentClient: @unchecked Sendable {
         }
     }
 
+    /// As OpenBSD's bcrypt_pbkdf (values from pyca/bcrypt), also for a
+    /// length that leaves the last block short.
+    @Test func bcryptPBKDFAsOpenBSD() {
+        func kdf(_ count: Int) -> String {
+            Array("pw".utf8).withUnsafeBytes { bcryptPBKDF(password: $0, salt: Array("salt".utf8), rounds: 2, count: count) }
+                .map { String(format: "%02x", $0) }.joined()
+        }
+        #expect(kdf(48) == "110cfb1da4e8c56f3c71d08b332ecad302536eaa2824719bf42e8221fe4f1d26cc7df3c410acacab2d6c1547857eb666")
+        #expect(kdf(67) == "110c63fb1df1a4e82ac56f613c7111d08b33332e6bcad3fe0253e56eaaba282423719bb6f42edf8221c2fe4fc01d26d4cc7df4f3c4da10ac0facab482d6cf01547c485")
+    }
+
+    /// Padding other than OpenSSH's (1, 2, 3, …) is a damaged file.
+    @Test func damagedPaddingIsNoKey() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = try await generateKey("ed25519", in: dir) // 3 bytes of padding
+        #expect(throws: Never.self) { try OpenSSHKey.privateKey(of: key.file, passphrase: nil) }
+        let lines = String(decoding: key.file, as: UTF8.self).split(separator: "\n")
+        var raw = try #require(Data(base64Encoded: lines.dropFirst().dropLast().joined()))
+        #expect(raw.suffix(3) == Data([1, 2, 3]))
+        raw[raw.index(before: raw.endIndex)] = 4
+        let damaged = "\(lines.first!)\n\(raw.base64EncodedString(options: .lineLength64Characters))\n\(lines.last!)\n"
+        #expect(throws: SSHKeyError.format) { try OpenSSHKey.privateKey(of: Data(damaged.utf8), passphrase: nil) }
+    }
+
     /// A key Kedge couldn't decrypt isn't listed either.
     @Test func keyOfAnotherCipherIsNoKey() async throws {
         let dir = try temporaryDirectory()
@@ -265,6 +290,7 @@ private final class AgentClient: @unchecked Sendable {
             ("ECDSA 384", try await generateKey("ecdsa", bits: 384, passphrase: passphrase, in: dir)),
             ("ECDSA 521", try await generateKey("ecdsa", bits: 521, in: dir)),
             ("RSA", try await generateKey("rsa", bits: 2048, passphrase: passphrase, in: dir)),
+            ("No password", try await generateKey("ed25519", in: dir)),
         ]
         let notOffered = try await generateKey("ed25519", in: dir)
 
@@ -274,10 +300,10 @@ private final class AgentClient: @unchecked Sendable {
         func add(_ title: String, _ key: GeneratedKey, settings: String?) async throws -> ItemID {
             var attachments = ["id_key": key.file]
             if let settings { attachments[KeeAgentSettings.attachmentName] = Data(settings.utf8) }
-            let result = try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [
-                StandardField.title: FieldValue(title),
-                StandardField.password: FieldValue(passphrase, protected: true),
-            ], attachments: attachments)))
+            var fields = [StandardField.title: FieldValue(title)]
+            // An unencrypted key's entry may have no password at all.
+            if title != "No password" { fields[StandardField.password] = FieldValue(passphrase, protected: true) }
+            let result = try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: fields, attachments: attachments)))
             return try #require(result.created)
         }
         var offeredEntries: [ItemID] = []
