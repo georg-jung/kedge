@@ -158,9 +158,9 @@ private struct Fixture {
         #expect(f.titles(search: "internet mastodon") == [["Mastodon"]])
         #expect(f.titles(search: "banking recovery") == [["Bank"]])
         #expect(f.titles(search: "banking mail") == [["Bank"]])
-        #expect(f.titles(search: "github banking") == [])
+        #expect(f.titles(search: "github banking") == [[]]) // one section, no rows
         // The root group (the database name) isn't matched as a group name.
-        #expect(f.titles(search: "database") == [])
+        #expect(f.titles(search: "database") == [[]])
         // Any whitespace-only query, including newlines, is not an active search.
         #expect(!BrowserLogic.isSearching(" \n\t "))
     }
