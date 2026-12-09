@@ -45,9 +45,6 @@ struct EditorForm {
     var expires = false
     var expiry = EditorForm.defaultExpiry()
     var icon = Icon.standard(0)
-    /// The entry's standard icon as loaded: it stays under a custom icon,
-    /// and shows when a custom icon can't.
-    private(set) var standardIcon = 0
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
@@ -64,7 +61,8 @@ struct EditorForm {
     static func new(defaultUserName: String, icon: Int = 0) -> EditorForm {
         var form = EditorForm()
         form.userName = defaultUserName
-        form.setIcon(icon, customIcon: nil)
+        form.icon = .standard(icon)
+        form.originalIcon = form.icon
         return form
     }
 
@@ -93,14 +91,9 @@ struct EditorForm {
         if expires { form.expiry = expiry }
         form.originalExpires = expires
         form.originalExpiry = expiry
-        form.setIcon(icon, customIcon: customIcon)
+        form.icon = customIcon.map(Icon.custom) ?? .standard(icon)
+        form.originalIcon = form.icon
         return form
-    }
-
-    private mutating func setIcon(_ standard: Int, customIcon: ItemID?) {
-        standardIcon = standard
-        icon = customIcon.map(Icon.custom) ?? .standard(standard)
-        originalIcon = icon
     }
 
     /// Custom field names must be non-empty, unique, and not a standard name.

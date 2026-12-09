@@ -55,7 +55,7 @@ enum KeePassIcon {
         "info.circle",                      // 46 Info
         "shippingbox",                      // 47 Package
         "folder",                           // 48 Folder
-        "folder",                           // 49 FolderOpen
+        "folder.fill",                      // 49 FolderOpen
         "folder.badge.plus",                // 50 FolderPackage
         "lock.open",                        // 51 LockOpen
         "lock.doc",                         // 52 PaperLocked

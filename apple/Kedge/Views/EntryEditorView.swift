@@ -49,7 +49,7 @@ struct EntryEditorView: View {
                             Label {
                                 Text("Change Icon")
                             } icon: {
-                                EditorIcon(icon: form.icon, standard: form.standardIcon, index: index)
+                                EditorIcon(icon: form.icon, index: index)
                             }
                         }
                         .labelStyle(.iconOnly)

@@ -130,7 +130,7 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
 
         // A custom icon goes when a standard one is chosen, as in KeePass.
         var custom = loaded(icon: 1, customIcon: "icon-1")
-        #expect(custom.icon == .custom("icon-1") && custom.standardIcon == 1)
+        #expect(custom.icon == .custom("icon-1"))
         #expect(custom.changes.isEmpty)
         custom.icon = .standard(1)
         #expect(custom.changes == EntryChanges(customIcon: "", icon: 1))
