@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import SwiftUI
 
-/// Kedge's mark, as in the app icon (design/app-icon.svg): one ring and one
+/// Kedge's mark, as in the app icon (AppIcon.icon/Assets/mark.svg): one ring and one
 /// shank, read as an anchor on the left and as a key on the right. A shape,
 /// so it takes any size and style: `KedgeMark().fill(.tint)`.
 struct KedgeMark: Shape {

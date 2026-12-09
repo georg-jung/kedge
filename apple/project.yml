@@ -86,8 +86,8 @@ targets:
         PRODUCT_NAME: Kedge
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         # Kedge/AppIcon.icon, the layered icon with its dark, tinted and clear
-        # appearances (Xcode 26). Xcode 16 takes the PNGs of the same name in
-        # Kedge/Assets.xcassets, rendered from design/ (scripts/render-app-icon.sh).
+        # appearances. Xcode makes the icon for every size and for macOS 15
+        # from it.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     scheme:

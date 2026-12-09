@@ -28,27 +28,6 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
-  # The layered app icon (apple/Kedge/AppIcon.icon) as the system draws it, one
-  # PNG per appearance, in the app-icon artifact.
-  app-icon:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (contains(github.event.pull_request.labels.*.name, 'screenshots') &&
-       (github.event.action != 'labeled' || github.event.label.name == 'screenshots'))
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Render app icon
-        run: scripts/render-icon-previews.sh
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: app-icon
-          path: build/app-icon
-          retention-days: 14
-          if-no-files-found: ignore
-
   screenshots:
     # Pull requests: with the label, and not on another label being added.
     if: >-
@@ -142,12 +121,17 @@ jobs:
         run: |
           [ -d build/screenshots.xcresult ] || exit 0 # the tests didn't run
           python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots
+      # The app icon as the system draws it, one PNG per appearance.
+      - name: Render app icon
+        if: ${{ !cancelled() }}
+        run: scripts/render-icon-previews.sh
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: screenshots
           path: |
             build/screenshots
+            build/app-icon
             build/xcodebuild-screenshots.log
           retention-days: 14
           if-no-files-found: ignore

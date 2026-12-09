@@ -2,7 +2,7 @@
 # Renders the layered app icon (apple/Kedge/AppIcon.icon) as the system draws it,
 # one PNG per appearance, into build/app-icon. Needs Xcode 26: the renderer
 # is Icon Composer's ictool, which comes with it. CI runs this in the
-# Screenshots workflow (the app-icon artifact).
+# Screenshots workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 icon=apple/Kedge/AppIcon.icon

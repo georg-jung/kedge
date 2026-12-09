@@ -34,13 +34,12 @@ apple/                  Swift side
   Shared/               code in both the app and the extension (AutoFill cache, entry list)
   Config/               xcconfigs, entitlements, Info.plists
   project.yml           XcodeGen spec; the .xcodeproj is generated, not committed
-design/                 app icon sources (SVG); scripts/render-app-icon.sh renders the PNGs
 scripts/                build and maintenance scripts
 ```
 
 ## Building
 
-Requirements: macOS 15+ on Apple silicon, Xcode 16+, the .NET 10 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Requirements: macOS 15+ on Apple silicon, Xcode 26+, the .NET 10 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
 make engine      # Native AOT build of libKedgeEngine.dylib into build/engine/

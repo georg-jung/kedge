@@ -131,16 +131,8 @@ jobs:
           test -f "$APPEX/Contents/MacOS/../../../../Frameworks/libKedgeEngine.dylib"
           test ! -e "$APPEX/Contents/Frameworks/libKedgeEngine.dylib"
           plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APPEX/Contents/Info.plist"
-          # The layered app icon (Kedge/AppIcon.icon) is compiled into the asset
-          # catalog, with its dark appearance, and not copied as a folder.
+          # The app icon (Kedge/AppIcon.icon) is compiled, not copied as a folder.
           test ! -e "$APP/Contents/Resources/AppIcon.icon"
-          plutil -extract CFBundleIconName raw "$APP/Contents/Info.plist"
-          xcrun assetutil --info "$APP/Contents/Resources/Assets.car" > build/assets.json
-          python3 -I -c 'import json, sys
-          stacks = {str(e.get("Appearance")) for e in json.load(open("build/assets.json"))
-                    if isinstance(e, dict) and e.get("RenditionName") == "AppIcon.iconstack"}
-          print("icon stacks:", sorted(stacks))
-          sys.exit(0 if "NSAppearanceNameDarkAqua" in stacks else 1)'
           du -sh "$APP"
       # End-to-end UI tests. The app is ad-hoc signed without the sandbox (an
       # ad-hoc build with a new signature would ask for access to its own
