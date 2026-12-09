@@ -1,0 +1,58 @@
+# Kedge.Engine works on bytes, not paths (AGENTS.md, invariants): file access
+# happens in Swift (sandbox, bookmarks, NSFileCoordinator), and the engine
+# starts no processes. These APIs are build errors here (RS0030). Whole types
+# where Kedge.Engine needs none of their members: an ID that no longer resolves
+# (e.g. after a KeePassLib update) bans nothing, silently.
+T:System.IO.File;do file I/O in Swift
+T:System.IO.FileInfo;do file I/O in Swift
+T:System.IO.FileStream;do file I/O in Swift
+T:System.IO.Directory;do file I/O in Swift
+T:System.IO.DirectoryInfo;do file I/O in Swift
+T:System.IO.Path;do file I/O in Swift
+T:System.IO.FileSystemWatcher;do file I/O in Swift
+T:System.IO.MemoryMappedFiles.MemoryMappedFile;do file I/O in Swift
+T:System.IO.StreamReader;do file I/O in Swift
+T:System.IO.StreamWriter;do file I/O in Swift
+N:System.IO.Enumeration;do file I/O in Swift
+N:System.IO.IsolatedStorage;do file I/O in Swift
+T:System.IO.Compression.ZipFile;use ZipArchive on a stream
+T:System.IO.Compression.ZipFileExtensions;use ZipArchive on a stream
+T:System.Formats.Tar.TarFile;do file I/O in Swift
+P:System.Environment.CurrentDirectory;do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder);do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder,System.Environment.SpecialFolderOption);do file I/O in Swift
+T:System.Xml.XmlReader;do file I/O in Swift
+T:System.Xml.XmlWriter;do file I/O in Swift
+T:System.Xml.XmlDocument;do file I/O in Swift
+T:System.Xml.XmlTextReader;do file I/O in Swift
+T:System.Xml.XmlTextWriter;do file I/O in Swift
+N:System.Xml.Linq;do file I/O in Swift
+T:System.Diagnostics.TextWriterTraceListener;writes to a file; secrets aren't logged
+T:System.Diagnostics.Process;Kedge.Engine starts no processes (App Sandbox)
+T:System.Diagnostics.ProcessStartInfo;Kedge.Engine starts no processes (App Sandbox)
+
+# KeePassLib's own path and URL based I/O. Use the stream overloads
+# (PwDatabase.Open(Stream, ...), Save(Stream, ...)) and KcpKeyFile(byte[]).
+T:KeePassLib.Serialization.IOConnection;use the stream overloads
+T:KeePassLib.Serialization.FileTransactionEx;use the stream overloads
+T:KeePassLib.Serialization.FileLock;use the stream overloads
+T:KeePassLib.Serialization.KdbxFile;use PwDatabase's stream overloads
+T:KeePassLib.Keys.KcpUserAccount;it reads and writes a key file in the user's profile
+T:KeePassLib.Utility.UrlUtil;do file I/O in Swift
+T:KeePassLib.Native.NativeLib;Kedge.Engine starts no processes (App Sandbox)
+T:KeePassLib.Native.ClipboardU;Kedge.Engine starts no processes (App Sandbox): the clipboard is Swift's
+M:KeePassLib.Serialization.IOConnectionInfo.FromPath(System.String);use the stream overloads
+M:KeePassLib.Serialization.IOConnectionInfo.CanProbablyAccess;do file I/O in Swift
+M:KeePassLib.PwDatabase.Open(KeePassLib.Serialization.IOConnectionInfo,KeePassLib.Keys.CompositeKey,KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Open(Stream, ...)
+M:KeePassLib.PwDatabase.Save(KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Save(Stream, ...)
+M:KeePassLib.PwDatabase.SaveAs(KeePassLib.Serialization.IOConnectionInfo,System.Boolean,KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Save(Stream, ...)
+M:KeePassLib.PwDatabase.LoadHeader(KeePassLib.Serialization.IOConnectionInfo);use the stream overloads
+P:KeePassLib.PwDatabase.DetachBinaries;it writes attachments to disk
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String,System.Boolean);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);create key files in Swift
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[],System.UInt64);create key files in Swift
+M:KeePassLib.Cryptography.CryptoUtil.HashSha256(System.String);hash the bytes
+M:KeePassLib.Utility.XmlUtilEx.LoadXmlDocument(System.String,System.Text.Encoding);load from a stream

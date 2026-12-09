@@ -4,7 +4,11 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Kedge's own code builds without warnings, ILC's included (also those in
+         KeePassLib code Kedge reaches: they break at runtime under AOT).
+         KeePassLib's own and NuGet audit warnings, which appear without a change here, aren't errors. -->
+    <TreatWarningsAsErrors Condition="'$(MSBuildProjectName)' != 'KeePassLib'">true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904;NU1905</WarningsNotAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Deterministic>true</Deterministic>
     <!-- Nothing is packaged, and SourceLink rejects this repository's SHA-256
