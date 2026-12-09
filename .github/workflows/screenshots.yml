@@ -28,7 +28,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
-  # The layered app icon (design/AppIcon.icon) as the system draws it, one
+  # The layered app icon (apple/Kedge/AppIcon.icon) as the system draws it, one
   # PNG per appearance, in the app-icon artifact.
   app-icon:
     if: >-
