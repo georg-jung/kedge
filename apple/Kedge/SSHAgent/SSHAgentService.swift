@@ -77,8 +77,8 @@ struct DatabaseKeys: Sendable {
     /// paused, moved to the recycle bin or changed meanwhile).
     func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data {
         let notOffered = SSHKeyError.unsupported("a key Kedge doesn't offer")
-        guard let offered = await offered(publicKey),
-              let material = await offered.document.sshKeyMaterial(offered.key)
+        guard let found = await offered(publicKey),
+              let material = await found.document.sshKeyMaterial(found.key)
         else { throw notOffered }
         // Off the main actor: decrypting can take a moment (bcrypt_pbkdf).
         let privateKey = try material.file.withData { try OpenSSHKey.privateKey(of: $0, passphrase: material.passphrase) }
