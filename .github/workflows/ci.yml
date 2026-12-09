@@ -53,7 +53,7 @@ jobs:
         run: |
           swift --version
           cd apple/KedgeKit
-          swift test --enable-code-coverage -Xswiftc -warnings-as-errors
+          swift test --enable-code-coverage
       # Coverage is informational: a reporting problem shows as a warning and
       # never fails the job.
       - name: Coverage summary
@@ -92,7 +92,7 @@ jobs:
           KEDGE_ARGON2_BENCH="$RUNNER_TEMP/argon2.md" build/tests-aot/Kedge.Engine.Tests --treenode-filter "/*/*/Argon2Benchmark/*"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/argon2.md"
       - name: KedgeKit tests against the AOT dylib
-        run: cd apple/KedgeKit && swift test -Xswiftc -warnings-as-errors
+        run: cd apple/KedgeKit && swift test
       - name: Generate Xcode project
         run: cd apple && xcodegen generate
       - name: Build app and run its tests

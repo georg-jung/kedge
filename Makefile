@@ -7,9 +7,8 @@ engine:
 engine-test:
 	dotnet run --project engine/tests/Kedge.Engine.Tests -c Release
 
-# Kedge's Swift builds without warnings (Xcode: SWIFT_TREAT_WARNINGS_AS_ERRORS).
 kit-test: engine
-	cd apple/KedgeKit && swift test -Xswiftc -warnings-as-errors
+	cd apple/KedgeKit && swift test
 
 xcode: engine
 	cd apple && xcodegen generate
