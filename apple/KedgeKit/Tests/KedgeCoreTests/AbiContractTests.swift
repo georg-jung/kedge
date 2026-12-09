@@ -87,7 +87,7 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
 }
 
 @Suite struct AbiContractTests {
-    /// A NULL output pointer is an argument error, with or without an error buffer.
+    /// A NULL output pointer or string argument is an argument error, with or without an error buffer.
     @Test func nullOutputPointers() throws {
         let db = try createDatabase()
         defer { kedge_db_close(db) }
@@ -105,6 +105,11 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             ("get_field, no outValue", { err in kedge_db_get_field(db, entry, -1, "Password", nil, err) }),
             ("get_attachment, no outData", { err in kedge_db_get_attachment(db, entry, -1, "a", nil, err) }),
             ("history, no outJson", { err in kedge_db_history(db, entry, nil, err) }),
+            ("get_field, NULL entry", { err in var out = kedge_buffer(data: nil, length: 0); return kedge_db_get_field(db, nil, -1, "Password", &out, err) }),
+            ("get_field, NULL field", { err in var out = kedge_buffer(data: nil, length: 0); return kedge_db_get_field(db, entry, -1, nil, &out, err) }),
+            ("get_attachment, NULL entry", { err in var out = kedge_buffer(data: nil, length: 0); return kedge_db_get_attachment(db, nil, -1, "a", &out, err) }),
+            ("get_attachment, NULL name", { err in var out = kedge_buffer(data: nil, length: 0); return kedge_db_get_attachment(db, entry, -1, nil, &out, err) }),
+            ("history, NULL entry", { err in var out = kedge_buffer(data: nil, length: 0); return kedge_db_history(db, nil, &out, err) }),
             ("apply, no outResult", { err in
                 let json = Array(#"{"op":"deleteEntry","uuid":"\#(entry)"}"#.utf8)
                 return kedge_db_apply(db, json, Int64(json.count), nil, err)
@@ -182,6 +187,8 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
                     ("NULL password with a length", kedge_key(password: nil, password_length: 4, has_password: 1, key_file: nil, key_file_length: 0)),
                     ("negative password length", kedge_key(password: pw.baseAddress, password_length: -1, has_password: 1, key_file: nil, key_file_length: 0)),
                     ("negative key file length", kedge_key(password: nil, password_length: 0, has_password: 0, key_file: pw.baseAddress, key_file_length: -1)),
+                    // Not a password-only key: the caller meant to pass a key file.
+                    ("NULL key file with a length", kedge_key(password: pw.baseAddress, password_length: Int64(pw.count), has_password: 1, key_file: nil, key_file_length: 5)),
                     ("no component", kedge_key(password: nil, password_length: 0, has_password: 0, key_file: nil, key_file_length: 0)),
                 ]
                 for (what, key) in keys {
@@ -317,9 +324,10 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         let argon2 = CreateOptions(name: "Parity", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2,
                                    argon2Parallelism: 2, aesRounds: 1000)
         expectEveryMemberSet(argon2)
+        let sent = SentCommands()
         let files = [
-            try await richDatabase(key: key, options: argon2),
-            try await richDatabase(key: key, options: CreateOptions(name: "Parity", kdf: .aes, aesRounds: 1000)),
+            try await richDatabase(key: key, options: argon2, sent: sent),
+            try await richDatabase(key: key, options: CreateOptions(name: "Parity", kdf: .aes, aesRounds: 1000), sent: sent),
         ]
 
         var keys: [String: Set<String>] = [:]
@@ -359,12 +367,33 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             ("history EntryRecord", entry), ("history Times", entry.times),
             ("history FieldRecord", entry.fields[0]), ("history AttachmentRecord", attachment),
         ]
-        // No command sets a group's custom icon, so a database made through the ABI has none.
+        // No command sets a group's custom icon, so a database made through the ABI has none
+        // (the list of JSON members below covers it).
         let notProducible: [String: Set<String>] = ["GroupRecord": ["customIcon"]]
         for (name, value) in types {
             let members = Set(Mirror(reflecting: value).children.compactMap(\.label))
             #expect(members.subtracting(notProducible[name] ?? []) == keys[name, default: []].subtracting(notProducible[name] ?? []),
                     "\(name): Swift members vs. keys in the engine's JSON")
+        }
+
+        // Every member Model.cs declares, null or not, as engine/include/json-members.txt lists them
+        // (JsonMembersTests checks Model.cs against the same list).
+        let (listed, commands) = try jsonMembers()
+        let swift: [String: Any] = [
+            "SnapshotDto": snapshot, "DatabaseInfoDto": snapshot.database, "KdfDto": snapshot.database.kdf,
+            "GroupDto": snapshot.groups[0], "EntryDto": entry, "TimesDto": entry.times, "FieldDto": entry.fields[0],
+            "AttachmentDto": attachment, "CustomIconDto": try #require(snapshot.customIcons.first),
+            "EntryChangesDto": EntryChanges(), "FieldValueDto": FieldValue(""), "CreateOptionsDto": argon2,
+            "CommandResultDto": CommandResult(created: nil, changed: false), "ErrorDto": ErrorPayload(code: 0, message: ""),
+        ]
+        #expect(Set(swift.keys) == Set(listed.keys), "every listed type has its Swift type here")
+        for (dto, value) in swift {
+            #expect(Set(Mirror(reflecting: value).children.compactMap(\.label)) == listed[dto], "\(dto) vs. \(type(of: value))")
+        }
+        // Every command, with every member, as Swift encodes it.
+        #expect(Set(sent.keys.keys) == Set(commands.keys), "richDatabase sends every command the engine has")
+        for (op, members) in commands {
+            #expect(sent.keys[op] == members.union(["op"]), "\(op): keys Swift sends vs. the engine's members")
         }
 
         // The history versions carry what each version had: the first none of the icon, the second the icon.
@@ -401,6 +430,27 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         e.dateEncodingStrategy = .iso8601
         return e
     }()
+}
+
+/// engine/include/json-members.txt: the members of each object type and of each command (by op).
+private func jsonMembers() throws -> (types: [String: Set<String>], commands: [String: Set<String>]) {
+    let repo = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: repo.appendingPathComponent("engine/include/json-members.txt"), encoding: .utf8)
+    var types: [String: Set<String>] = [:]
+    var commands: [String: Set<String>] = [:]
+    for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+        let parts = line.split(separator: ":", maxSplits: 1)
+        let name = parts[0].split(separator: " ")
+        let members = Set(parts.count > 1 ? parts[1].split(separator: " ").map(String.init) : [])
+        if name.count == 3, name[1] == "(op" {
+            commands[String(name[2].dropLast())] = members
+        } else {
+            types[String(name[0])] = members
+        }
+    }
+    return (types, commands)
 }
 
 private func withDatabase<R>(_ file: Data? = nil, _ body: (OpaquePointer) throws -> R) throws -> R {
@@ -451,12 +501,34 @@ private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation =
     }
 }
 
+/// The commands richDatabase sent: the JSON keys of each op, as Swift encodes them.
+private final class SentCommands: @unchecked Sendable {
+    var keys: [String: Set<String>] = [:]
+
+    func record(_ command: DatabaseCommand) throws {
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        keys[try #require(json["op"] as? String), default: []].formUnion(json.keys)
+    }
+}
+
 /// A database that uses every member of the snapshot model: nested groups, an
 /// entry with tags, expiry, protected and plain custom fields, attachments, a
 /// custom icon and history, and a recycle bin. Every command and every member
-/// of EntryChanges goes across the ABI on the way.
-private func richDatabase(key: CompositeKey, options: CreateOptions) async throws -> Data {
-    let db = try await DatabaseSession.create(key: key, options: options)
+/// of EntryChanges goes across the ABI on the way; `sent` records them.
+private func richDatabase(key: CompositeKey, options: CreateOptions, sent: SentCommands) async throws -> Data {
+    let session = try await DatabaseSession.create(key: key, options: options)
+    struct Recording {
+        let session: DatabaseSession
+        let sent: SentCommands
+        @discardableResult
+        func apply(_ command: DatabaseCommand) async throws -> CommandResult {
+            try sent.record(command)
+            return try await session.apply(command)
+        }
+        func snapshot() async throws -> Snapshot { try await session.snapshot() }
+        func save() async throws -> Data { try await session.save() }
+    }
+    let db = Recording(session: session, sent: sent)
     let root = try await db.snapshot().rootGroup
     let work = try #require(try await db.apply(.addGroup(parent: root, name: "Work")).created)
     let nested = try #require(try await db.apply(.addGroup(parent: root, name: "Nested")).created)
@@ -483,8 +555,14 @@ private func richDatabase(key: CompositeKey, options: CreateOptions) async throw
         customIconPng: png,
         icon: 12)
     expectEveryMemberSet(changes)
-    // customIcon and customIconPng go together only in JSON's shape: the engine refuses both at once.
-    await #expect(throws: EngineError.self) { try await db.apply(.updateEntry(entry, changes: changes)) }
+    expectEveryMemberSet(try #require(changes.fields?[StandardField.password]))
+    // customIcon and customIconPng go together only in JSON's shape: the engine refuses both at once
+    // (a command error, not an argument error, which an unknown member would give).
+    await #expect {
+        try await db.apply(.updateEntry(entry, changes: changes))
+    } throws: { error in
+        if case .command = error as? EngineError { true } else { false }
+    }
     var valid = changes
     valid.customIcon = nil
     try await db.apply(.updateEntry(entry, changes: valid))
