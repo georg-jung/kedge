@@ -28,18 +28,11 @@ enum InlinePreview {
         }
         // Long text is slow here.
         guard bytes.count <= 100_000 else { return nil }
-        return bytes.withUnsafeBytes { raw in
-            raw.contains(where: isBinary) ? nil : String(bytes: raw, encoding: .utf8)
+        return bytes.withUnsafeBytes { raw -> String? in
+            // Control characters other than tab and line breaks: not plain text.
+            let binary = raw.contains { ($0 < 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D) || $0 == 0x7F }
+            return binary ? nil : String(bytes: raw, encoding: .utf8)
         }.map(InlinePreview.text)
-    }
-
-    /// Control characters other than tab and line breaks: not plain text.
-    private static func isBinary(_ byte: UInt8) -> Bool {
-        switch byte {
-        case 0x09, 0x0A, 0x0D: false
-        case 0x00...0x1F, 0x7F: true
-        default: false
-        }
     }
 }
 

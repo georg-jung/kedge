@@ -33,19 +33,13 @@ final class KedgeUITests: XCTestCase {
         return app
     }
 
-    /// Clicks a confirmation dialog's button. Looked up in sheets and
-    /// dialogs only: on Macs with a Touch Bar (GitHub's macOS VMs emulate
-    /// one) it is mirrored there, and that copy can't be clicked; and the
-    /// window can have a button of the same label (the attachment's Remove).
-    private func confirm(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let inWindow = app.windows.sheets.buttons.matching(identifier: title).firstMatch
-        let inDialog = app.dialogs.buttons.matching(identifier: title).firstMatch
-        let deadline = Date().addingTimeInterval(5)
-        while !inWindow.exists, !inDialog.exists, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        let button = inWindow.exists ? inWindow : inDialog
-        XCTAssertTrue(button.exists, "\(title) button in the confirmation dialog", file: file, line: line)
+    /// Clicks a confirmation dialog's button. Looked up in the sheet only:
+    /// on Macs with a Touch Bar (GitHub's macOS VMs emulate one) it is
+    /// mirrored there, and that copy can't be clicked; and the window can
+    /// have a button of the same label (the attachment's Remove).
+    private func confirm(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.windows.sheets.buttons.matching(identifier: title).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(title) button in the confirmation dialog", file: file, line: line)
         button.click()
     }
 
@@ -176,7 +170,7 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
-        try await confirm("Delete", in: app)
+        confirm("Delete", in: app)
         await eventually("entry deleted permanently") {
             try await db.read().entries(titled: "Bank").isEmpty
         }
@@ -322,7 +316,7 @@ final class KedgeUITests: XCTestCase {
         let remove = app.element("detail.removeAttachment")
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.click()
-        try await confirm("Remove", in: app)
+        confirm("Remove", in: app)
         await eventually("attachment removed") { try await attachments() == [] }
 
         // The history opens on the newest earlier version: the one with the attachment.

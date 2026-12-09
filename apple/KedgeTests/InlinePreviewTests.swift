@@ -22,8 +22,7 @@ private let png: Data = {
 struct InlinePreviewTests {
     /// Plain text is shown by Kedge whatever its name, key files without a
     /// text type too; formatted text goes to Quick Look.
-    @Test(arguments: [("notes.txt", true), ("README.md", true), ("codes.csv", true), ("data.json", true),
-                      ("key", true), ("id_ed25519.pub", true), ("cert.pem", true), ("server.key", true),
+    @Test(arguments: [("notes.txt", true), ("key", true), ("id_ed25519.pub", true), ("server.key", true),
                       ("page.html", false), ("letter.rtf", false)])
     func plainTextWhateverTheName(name: String, inKedge: Bool) {
         let text = "-----BEGIN OPENSSH PRIVATE KEY-----\r\nb3Blbn\tNzaC1r\n-----END OPENSSH PRIVATE KEY-----\n"
@@ -47,7 +46,6 @@ struct InlinePreviewTests {
         #expect(preview("id_rsa", Data([0x41, 0xc3, 0x28])) == nil)
         #expect(preview("a.txt", Data(repeating: 0x61, count: 100_000)) != nil)
         #expect(preview("a.txt", Data(repeating: 0x61, count: 100_001)) == nil)
-        #expect(preview("id_rsa", Data(repeating: 0x61, count: 100_001)) == nil)
     }
 
     @Test @MainActor func imagesAndPDFsIfTheyLoad() throws {

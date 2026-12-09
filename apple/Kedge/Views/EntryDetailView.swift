@@ -190,12 +190,14 @@ struct EntryDetailView: View {
         .onChange(of: document.snapshotVersion) {
             revealed.hideAll()
             inline = nil
+            removing = nil
         }
         .onDisappear {
             revealed.hideAll()
             if let preview { AttachmentFiles.removeTemporaryCopy(preview) }
             preview = nil
             inline = nil
+            removing = nil
         }
     }
 
