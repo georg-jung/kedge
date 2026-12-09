@@ -40,6 +40,11 @@ struct LocalFileSource: DatabaseSource {
         }
     }
 
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)? {
+        let presenter = FilePresenter(url: url, onChange: onChange)
+        return { presenter.stop() }
+    }
+
     /// Writes a new database file. Only for New Database, where the user
     /// chose the location (and confirmed replacing a file) in a save panel.
     func create(_ data: Data) async throws -> VersionToken {
@@ -71,4 +76,42 @@ struct LocalFileSource: DatabaseSource {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try body()
     }
+}
+
+/// Reports changes to a file through NSFilePresenter: writes by Kedge and by
+/// other apps, coordinated or not. No polling. Registered until `stop()`.
+/// It presents the path, not a moved file: the document follows moves when
+/// saving (through the bookmark) and observes the new place then.
+private final class FilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private let lock = NSLock()
+    private var registered = true
+    private let scoped: Bool
+    private let onChange: @Sendable () -> Void
+
+    init(url: URL, onChange: @escaping @Sendable () -> Void) {
+        presentedItemURL = url
+        self.onChange = onChange
+        // The sandbox only reports changes to files we may access.
+        scoped = url.startAccessingSecurityScopedResource()
+        super.init()
+        NSFileCoordinator.addFilePresenter(self)
+    }
+
+    func stop() {
+        let wasRegistered = lock.withLock {
+            defer { registered = false }
+            return registered
+        }
+        guard wasRegistered else { return }
+        NSFileCoordinator.removeFilePresenter(self)
+        if scoped { presentedItemURL?.stopAccessingSecurityScopedResource() }
+    }
+
+    func presentedItemDidChange() { onChange() }
 }

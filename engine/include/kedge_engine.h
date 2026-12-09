@@ -16,9 +16,9 @@
  * - Strings are UTF-8. Entry and group UUIDs are 32-character hex strings,
  *   KeePass's own textual form.
  * - A kedge_db handle may be used from any thread, but calls on the same
- *   handle are serialized inside the engine. kedge_db_open, kedge_db_save and
- *   kedge_db_merge run the KDF and may take seconds, so never call them on
- *   the main thread.
+ *   handle are serialized inside the engine. kedge_db_open, kedge_db_save,
+ *   kedge_db_merge and kedge_db_reload run the KDF and may take seconds, so
+ *   never call them on the main thread.
  * - The engine never touches the file system or the network. All I/O is
  *   done by the host.
  *
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 2
+#define KEDGE_ABI_VERSION 3
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -149,6 +149,16 @@ int32_t kedge_db_save(kedge_db db, kedge_buffer *out_data, kedge_buffer *out_err
  */
 int32_t kedge_db_merge(kedge_db db, const uint8_t *data, int64_t length,
                        kedge_buffer *out_error);
+
+/*
+ * Replaces the database with another version of it, opened with THIS
+ * database's key: a version saved elsewhere, while this one has no unsaved
+ * changes. Repairs duplicate UUIDs as kedge_db_open does (the snapshot then
+ * says modified). KEDGE_E_KEY and KEDGE_E_DIFFERENT_DATABASE as for
+ * kedge_db_merge. On error nothing changes.
+ */
+int32_t kedge_db_reload(kedge_db db, const uint8_t *data, int64_t length,
+                        kedge_buffer *out_error);
 
 /* Releases the session and its key material. NULL is a no-op. */
 void kedge_db_close(kedge_db db);

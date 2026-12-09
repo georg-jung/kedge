@@ -56,6 +56,7 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 | `kedge_db_apply(handle, command JSON) → result JSON` | One mutation (`addEntry`, `updateEntry`, `deleteEntry`, `moveEntry`, `addGroup`, `renameGroup`, `moveGroup`, `deleteGroup`, `restoreEntry`); a failed command changes nothing |
 | `kedge_db_save(handle) → bytes` | Serialize (encrypts with a fresh master seed, as KeePass does) |
 | `kedge_db_merge(handle, bytes)` | KeePassLib *Synchronize* of another version into this one, opened with this database's key |
+| `kedge_db_reload(handle, bytes)` | Replace the database with another version of it, opened with this database's key (live reload with no unsaved changes) |
 | `kedge_db_close(handle)` | Release the handle and its key material |
 | `kedge_buffer_free(buffer)` | Zero and free any buffer the engine returned |
 
@@ -90,7 +91,7 @@ file keys   = f(master seed in header, transformed)          cheap; master seed 
 **The catch.** Upstream KeePassLib **re-randomizes the KDF salt on every save**. You can see this at `kdf.Randomize(...)` in `KdbxFile.Write.cs`. So:
 - After *Kedge* saves, we know the composite key, because KeePassLib holds it in `PwDatabase.MasterKey`. We recompute `transformed` once (1–2 s, in the background) and replace the cache entry.
 - After *Windows KeePass* saves, the salt is new, the cache misses, and the next unlock is a full KDF.
-- If a session was unlocked with only a cached `transformed` key, it cannot run the KDF with a new salt. Saving from such a session needs one of two things. One is a small, opt-in engine patch that keeps the existing KDF parameters on save. That is cryptographically fine because the master seed, which drives the file key, is still fresh on every save. The other is the composite key.
+- If a session was unlocked with only a cached `transformed` key, it cannot run the KDF with a new salt. It can't open a version saved elsewhere either. That is no key change, so Kedge asks for the password instead of offering a copy: if the password gives the session's own transformed key (the KDF with the old salt), the session takes the composite key and merges and saves as usual. A password that doesn't, but opens the new version, is a key change elsewhere (§5.2). Saving from such a session needs one of two things. One is a small, opt-in engine patch that keeps the existing KDF parameters on save. That is cryptographically fine because the master seed, which drives the file key, is still fresh on every save. The other is the composite key.
 
 **Opt-in: storing the master key.** Caching the *composite* key, which is password-equivalent, survives salt changes and makes every unlock instant. It is a separate opt-in with its own wording, because it is equivalent to storing the master password.
 
@@ -110,7 +111,7 @@ Saving works the same way for all of them:
 2. `source.write(bytes, ifMatch: baseVersion)`
 3. On `.conflict`: `remote = source.read()`, then `engine.merge(remote)` (KeePassLib Synchronize), then go back to step 1. Cap the number of retries.
 
-- **Local file.** The version token is the SHA-256 of the bytes we last read or wrote. The check and the write happen inside one `NSFileCoordinator` coordinated write (`.forMerging`), so another coordinated writer cannot slip in between. The write itself is an atomic replace. **(M3)** An `NSFilePresenter` will report external changes, so there is still no polling. With no local edits we reload; with local edits we merge. Until then, an idle window shows the state as of its last unlock or save.
+- **Local file.** The version token is the SHA-256 of the bytes we last read or wrote. The check and the write happen inside one `NSFileCoordinator` coordinated write (`.forMerging`), so another coordinated writer cannot slip in between. The write itself is an atomic replace. An `NSFilePresenter` reports changes while the database is unlocked, and the app checks again when it becomes active (for volumes where the presenter misses writes by other apps), so there is no polling. With no unsaved changes, a new version replaces the session's (`kedge_db_reload`, with the session's key), as KeePassXC reloads: the file is the truth, and nothing is written, so two clients that reload don't write back and forth. If another app overwrote the file without merging, Kedge shows what it wrote, as it would after unlocking. Edits wait while a version is loaded. With unsaved changes, the save that is due merges instead. While an entry editor is open, the check waits until it closes. A version that can't be merged (another key, another database) locks the window when that loses nothing, and the lock screen says why.
 - **OneDrive (M6).** The version token is the Graph `eTag`. Writes use `If-Match`, and HTTP 412 is the conflict signal. Downloads use the item's content endpoint. A copy is cached in the app group container so the AutoFill extension and offline use work without the network.
 
 ### 5.2 Merge

@@ -147,5 +147,62 @@ public class MergeTests
         await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
     }
 
+    // Reload: a version saved elsewhere replaces an unchanged session (live reload).
+
+    /// <summary>The session then holds exactly what KeePassLib reads from that version, and saves with the same key.</summary>
+    [Test]
+    public async Task ReloadTakesTheOtherVersionAsIs()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+
+        PwDatabase windows = Load(baseBytes, Key());
+        windows.RootGroup.AddEntry(Entry(windows, "Added on Windows", "", "", "", ""), true);
+        PwEntry mail = windows.RootGroup.GetEntries(true).First(e => e.Strings.ReadSafe(PwDefs.TitleField) == "Mail");
+        mail.ParentGroup.Entries.Remove(mail);
+        windows.DeletedObjects.Add(new PwDeletedObject(mail.Uuid, DateTime.UtcNow));
+        byte[] windowsBytes = Save(windows);
+
+        kedge.Reload(windowsBytes);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(Xml(Load(windowsBytes, Key())));
+        await Assert.That(kedge.Snapshot().Database.Modified).IsFalse();
+        await Assert.That(Xml(Load(kedge.Save(), Key()))).IsEqualTo(Xml(Load(windowsBytes, Key())));
+    }
+
+    /// <summary>As on open, and the snapshot says so, for the app to save the repair.</summary>
+    [Test]
+    public async Task ReloadRepairsDuplicateUuids()
+    {
+        PwDatabase pd = CreateRich(Key());
+        byte[] baseBytes = Save(pd);
+        pd.RootGroup.AddEntry(pd.RootGroup.GetEntries(true).First().CloneDeep(), true);
+        byte[] withDuplicates = Save(pd);
+
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        kedge.Reload(withDuplicates);
+        SnapshotDto snap = kedge.Snapshot();
+        await Assert.That(snap.Entries.Select(e => e.Uuid).Distinct().Count()).IsEqualTo(snap.Entries.Count);
+        await Assert.That(snap.Database.Modified).IsTrue();
+    }
+
+    [Test]
+    public async Task ReloadWithDifferentKeyOrDatabaseFailsAndChangesNothing()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        PwDatabase windows = Load(baseBytes, Key());
+        windows.MasterKey = Key("changed on windows");
+        windows.MasterKeyChanged = DateTime.UtcNow;
+        byte[] otherKey = Save(windows);
+        byte[] otherVault = Save(CreateRich(Key()));
+
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        string before = Xml(kedge.Database);
+        var keyError = Assert.Throws<EngineException>(() => kedge.Reload(otherKey));
+        await Assert.That(keyError.Status).IsEqualTo(EngineStatus.Key);
+        var vaultError = Assert.Throws<EngineException>(() => kedge.Reload(otherVault));
+        await Assert.That(vaultError.Status).IsEqualTo(EngineStatus.DifferentDatabase);
+        await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
+    }
+
     private static string? Title(EntryDto e) => e.Fields.FirstOrDefault(f => f.Key == "Title")?.Value;
 }

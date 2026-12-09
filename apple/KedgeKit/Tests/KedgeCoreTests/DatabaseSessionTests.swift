@@ -96,6 +96,22 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(titles == ["Mine", "Theirs"])
     }
 
+    @Test func reloadTakesAnotherVersion() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let base = try await db.save()
+
+        let mine = try await DatabaseSession.open(base, key: key)
+        let theirs = try await DatabaseSession.open(base, key: key)
+        try await theirs.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
+        try await mine.reload(try await theirs.save())
+        #expect(try await mine.snapshot().entries.map(\.title) == ["Theirs"])
+
+        let otherKey = try await DatabaseSession.create(key: CompositeKey(password: "other"), options: fastKdf).save()
+        await #expect(throws: EngineError.self) { try await mine.reload(otherKey) }
+        #expect(try await mine.snapshot().entries.map(\.title) == ["Theirs"])
+    }
+
     @Test func failedCommandChangesNothing() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
         let root = try await db.snapshot().rootGroup

@@ -89,6 +89,10 @@ public static unsafe class Exports
     public static int Merge(IntPtr db, byte* data, long length, KedgeBuffer* outError)
         => Guard(outError, () => Get(db).Merge(Span(data, length)));
 
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_reload")]
+    public static int Reload(IntPtr db, byte* data, long length, KedgeBuffer* outError)
+        => Guard(outError, () => Get(db).Reload(Span(data, length)));
+
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_close")]
     public static void Close(IntPtr db)
     {

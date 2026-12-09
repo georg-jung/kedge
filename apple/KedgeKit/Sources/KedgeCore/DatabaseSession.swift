@@ -158,6 +158,17 @@ public actor DatabaseSession {
         }
     }
 
+    /// Replaces the database with another version of it, opened with this
+    /// database's key: one saved elsewhere, while this one has no unsaved
+    /// changes. Throws as `merge` does; nothing changes on error.
+    public func reload(_ other: Data) throws {
+        try other.withUnsafeBytes { bytes in
+            try call { err in
+                kedge_db_reload(handle, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count), err)
+            }
+        }
+    }
+
     // MARK: - Plumbing
 
     private static let encoder: JSONEncoder = {

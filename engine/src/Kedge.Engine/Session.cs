@@ -232,6 +232,36 @@ public sealed class Session : IDisposable
         }
     }
 
+    /// <summary>
+    /// Replaces this database with another version of it, opened with this database's
+    /// key: for a version saved elsewhere while this one has no unsaved changes, so the
+    /// file stays the truth (KeePassXC reloads the same way). Repairs duplicate UUIDs as
+    /// Open does. Rejects a different database (another root group). On error nothing
+    /// changes.
+    /// </summary>
+    public void Reload(ReadOnlySpan<byte> data)
+    {
+        lock (_sync)
+        {
+            PwDatabase old = Database;
+            PwDatabase other = Load(data, old.MasterKey);
+            if (!other.RootGroup.Uuid.Equals(old.RootGroup.Uuid))
+            {
+                other.Close();
+                throw new EngineException(EngineStatus.DifferentDatabase,
+                    "The other file is a different database (its root group differs).");
+            }
+            if (other.HasDuplicateUuids())
+            {
+                other.FixDuplicateUuids();
+                other.Modified = true;
+            }
+            _db = other;
+            // Close() only drops references; the key, now the new database's, stays valid.
+            old.Close();
+        }
+    }
+
     // ------------------------------------------------------------ helpers
 
     private static PwDatabase Load(ReadOnlySpan<byte> data, CompositeKey key)
