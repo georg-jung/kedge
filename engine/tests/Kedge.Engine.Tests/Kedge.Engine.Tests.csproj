@@ -8,7 +8,6 @@
          It runs both JIT (dotnet run/test) and Native AOT (-p:PublishAot=true). -->
     <OutputType>Exe</OutputType>
     <IsAotCompatible>true</IsAotCompatible>
-    <!-- Trim/AOT analyzer warnings in test code are errors: see .editorconfig. -->
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
