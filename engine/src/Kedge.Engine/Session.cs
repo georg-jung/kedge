@@ -206,11 +206,13 @@ public sealed class Session : IDisposable
     }
 
     /// <summary>
-    /// KeePassLib Synchronize of another version of this database, opened with
-    /// this database's key, into this one. Rejects a different database
-    /// (another root group). On error nothing changes.
+    /// Merges another version of this database (KeePass "Synchronize"), opened with
+    /// this database's key, into this one. Rejects a different database (another
+    /// root group). On error nothing changes. Returns whether the result differs from
+    /// the other version, i.e. this one had something it lacks, so the result needs
+    /// saving to be stored (see <see cref="Fingerprint"/>).
     /// </summary>
-    public void Merge(ReadOnlySpan<byte> data)
+    public bool Merge(ReadOnlySpan<byte> data)
     {
         lock (_sync)
         {
@@ -221,8 +223,10 @@ public sealed class Session : IDisposable
                 if (!other.RootGroup.Uuid.Equals(pd.RootGroup.Uuid))
                     throw new EngineException(EngineStatus.DifferentDatabase,
                         "The other file is a different database (its root group differs).");
+                HashSet<string> theirs = Fingerprint(other);
                 pd.MergeIn(other, PwMergeMethod.Synchronize, null);
                 pd.Modified = true;
+                return !theirs.SetEquals(Fingerprint(pd));
             }
             finally
             {
@@ -230,6 +234,36 @@ public sealed class Session : IDisposable
                 other.Close();
             }
         }
+    }
+
+    /// <summary>
+    /// What Synchronize decides by: every group and entry with its place and its
+    /// modification and location times, the deletion records and the database name.
+    /// Times in whole seconds, as stored and as KeePassLib compares them. A merge
+    /// whose result has the other version's fingerprint added nothing to it. Not
+    /// covered (a merge doesn't need saving for them alone): history entries and
+    /// the other database properties.
+    /// </summary>
+    internal static HashSet<string> Fingerprint(PwDatabase pd)
+    {
+        static long Seconds(DateTime t) => t.ToUniversalTime().Ticks / TimeSpan.TicksPerSecond;
+        static string Parent(PwGroup? g) => g?.Uuid.ToHexString() ?? "";
+
+        var set = new HashSet<string>(StringComparer.Ordinal)
+        {
+            $"name:{pd.Name}:{Seconds(pd.NameChanged)}",
+        };
+        void AddGroup(PwGroup g)
+        {
+            set.Add($"g:{g.Uuid.ToHexString()}:{Parent(g.ParentGroup)}:{Seconds(g.LastModificationTime)}:{Seconds(g.LocationChanged)}");
+            foreach (PwEntry e in g.Entries)
+                set.Add($"e:{e.Uuid.ToHexString()}:{Parent(g)}:{Seconds(e.LastModificationTime)}:{Seconds(e.LocationChanged)}");
+            foreach (PwGroup child in g.Groups) AddGroup(child);
+        }
+        AddGroup(pd.RootGroup);
+        foreach (PwDeletedObject d in pd.DeletedObjects)
+            set.Add($"d:{d.Uuid.ToHexString()}");
+        return set;
     }
 
     // ------------------------------------------------------------ helpers

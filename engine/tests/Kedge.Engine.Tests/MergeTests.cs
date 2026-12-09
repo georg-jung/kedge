@@ -147,5 +147,77 @@ public class MergeTests
         await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
     }
 
+    // Merge tells whether its result differs from the other version, i.e. whether
+    // the result has to be saved to be stored (live reload writes only then).
+
+    /// <summary>
+    /// Kedge saved; another app then edited that file (add, edit, move, delete) and
+    /// saved. Merging that version back adds nothing to it, although Kedge's own
+    /// in-memory times are finer than the file's.
+    /// </summary>
+    [Test]
+    public async Task MergeOfALaterVersionAddsNothing()
+    {
+        using Session kedge = Session.Open(Save(CreateRich(Key())), KeyInput());
+        PwDatabase baseDb = Load(kedge.Save(), Key());
+        string example = Uuid(baseDb, "Example");
+        kedge.Apply(new UpdateEntryCommand { Uuid = example, Changes = new() { Fields = Fields(("UserName", "alice-kedge")) } });
+        byte[] kedgeBytes = kedge.Save();
+        Thread.Sleep(1100);
+
+        PwDatabase windows = Load(kedgeBytes, Key());
+        PwEntry pe = FindEntry(windows, example);
+        pe.CreateBackup(windows);
+        pe.Strings.Set(PwDefs.UrlField, new ProtectedString(false, "https://windows.example.com"));
+        pe.Touch(true, false);
+        windows.RootGroup.AddEntry(Entry(windows, "Added on Windows", "", "", "", ""), true);
+        PwEntry mail = windows.RootGroup.GetEntries(true).First(e => e.Strings.ReadSafe(PwDefs.TitleField) == "Mail");
+        mail.ParentGroup.Entries.Remove(mail);
+        windows.DeletedObjects.Add(new PwDeletedObject(mail.Uuid, DateTime.UtcNow));
+        byte[] windowsBytes = Save(windows);
+
+        await Assert.That(kedge.Merge(windowsBytes)).IsFalse();
+        // The other version's entries, as they are there.
+        SnapshotDto s = kedge.Snapshot();
+        await Assert.That(s.Entries.Select(e => Title(e) ?? "").Order().ToArray())
+            .IsEquivalentTo(Load(windowsBytes, Key()).RootGroup.GetEntries(true).Select(e => e.Strings.ReadSafe(PwDefs.TitleField)).Order().ToArray(), StringComparer.Ordinal);
+        await Assert.That(s.Entries.Single(e => e.Uuid == example).Fields.Single(f => f.Key == "URL").Value).IsEqualTo("https://windows.example.com");
+        await Assert.That(kedge.Merge(windowsBytes)).IsFalse(); // and again
+    }
+
+    /// <summary>
+    /// The other version lacks something Kedge has: an entry it never saw (it
+    /// overwrote the file without merging, or a backup was restored), a newer edit,
+    /// a deletion. The result differs and needs saving.
+    /// </summary>
+    [Test]
+    public async Task MergeKeepingWhatTheOtherVersionLacksDiffers()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        string example = Uuid(Load(baseBytes, Key()), "Example");
+        string mail = Uuid(Load(baseBytes, Key()), "Mail");
+        string root = Load(baseBytes, Key()).RootGroup.Uuid.ToHexString();
+
+        using (Session added = Session.Open(baseBytes, KeyInput()))
+        {
+            added.Apply(new AddEntryCommand { Group = root, Changes = new() { Fields = Fields(("Title", "Mine")) } });
+            await Assert.That(added.Merge(baseBytes)).IsTrue();
+        }
+        Thread.Sleep(1100);
+        using (Session edited = Session.Open(baseBytes, KeyInput()))
+        {
+            edited.Apply(new UpdateEntryCommand { Uuid = example, Changes = new() { Fields = Fields(("UserName", "newer")) } });
+            await Assert.That(edited.Merge(baseBytes)).IsTrue();
+        }
+        using (Session deleted = Session.Open(baseBytes, KeyInput()))
+        {
+            deleted.Database.RecycleBinEnabled = false;
+            deleted.Apply(new DeleteEntryCommand { Uuid = mail });
+            await Assert.That(deleted.Merge(baseBytes)).IsTrue();
+        }
+        using (Session same = Session.Open(baseBytes, KeyInput()))
+            await Assert.That(same.Merge(baseBytes)).IsFalse();
+    }
+
     private static string? Title(EntryDto e) => e.Fields.FirstOrDefault(f => f.Key == "Title")?.Value;
 }

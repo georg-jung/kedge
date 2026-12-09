@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 2
+#define KEDGE_ABI_VERSION 3
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -146,9 +146,13 @@ int32_t kedge_db_save(kedge_db db, kedge_buffer *out_data, kedge_buffer *out_err
  * a key change, see docs/architecture.md §5.2).
  * KEDGE_E_DIFFERENT_DATABASE if the other file is another database (different
  * root group). On error nothing changes.
+ * *out_differs (may be NULL) is set to 1 if the result differs from the other
+ * version: this database had something it lacks (an object, a newer edit or
+ * move, a deletion), so the result has to be saved to be stored. 0 if the
+ * other version already holds all of it.
  */
 int32_t kedge_db_merge(kedge_db db, const uint8_t *data, int64_t length,
-                       kedge_buffer *out_error);
+                       int32_t *out_differs, kedge_buffer *out_error);
 
 /* Releases the session and its key material. NULL is a no-op. */
 void kedge_db_close(kedge_db db);

@@ -91,9 +91,12 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         let theirs = try await DatabaseSession.open(base, key: key)
         try await theirs.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
 
-        try await mine.merge(try await theirs.save())
+        let theirBytes = try await theirs.save()
+        #expect(try await mine.merge(theirBytes)) // "Mine" isn't in theirs
         let titles = Set(try await mine.snapshot().entries.map(\.title))
         #expect(titles == ["Mine", "Theirs"])
+        // Theirs holds all of it once it took ours in.
+        #expect(!(try await theirs.merge(try await mine.save())))
     }
 
     @Test func failedCommandChangesNothing() async throws {
