@@ -184,6 +184,7 @@ final class KedgeUITests: XCTestCase {
     func testAPastedImageBecomesTheEntrysIcon() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let pasteboard = NSPasteboard.general
+        // Best effort for local runs: text on the pasteboard comes back, anything else is lost.
         let saved = pasteboard.string(forType: .string)
         pasteboard.clearContents()
         pasteboard.writeObjects([try XCTUnwrap(NSImage(data: TestDatabase.iconPNG(.systemRed)))])

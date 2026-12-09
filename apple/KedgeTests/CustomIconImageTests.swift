@@ -18,7 +18,7 @@ func redImage(width: CGFloat, height: CGFloat) -> NSImage {
     @Test func anImageIsFittedIntoASquareKeepingItsShape() throws {
         let icon = try #require(CustomIconImage.icon(from: redImage(width: 200, height: 100)))
         let png = icon.png
-        // The image shown in the editor is the one stored.
+        // The image the editor shows is the stored size too.
         #expect(icon.image.size == CGSize(width: CustomIconImage.side, height: CustomIconImage.side))
         #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         let bitmap = try #require(NSBitmapImageRep(data: png))
