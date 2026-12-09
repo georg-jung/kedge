@@ -68,7 +68,7 @@ Conventions:
 
 ### 3.2 Secrets never sit in the snapshot
 
-The snapshot carries every non-protected field. **Protected strings are left out.** These are the password, plus any field marked protected, which in KeePass includes custom fields the user marked "protect in memory". The snapshot only records that such a field exists. Swift fetches the value with `kedge_db_get_field` when the user reveals or copies it, or when AutoFill fills it. Inside the engine, values stay in KeePassLib's in-memory protection (`ProtectedString`/`ProtectedBinary`), and every buffer the engine hands out is zeroed when it is freed. Attachment contents also stay out of the snapshot.
+The snapshot carries every non-protected field. **Protected strings are left out.** These are the password (always, also in a database whose memory protection for passwords is off), plus any field marked protected, which in KeePass includes custom fields the user marked "protect in memory". The snapshot only records that such a field exists. Swift fetches the value with `kedge_db_get_field` when the user reveals or copies it, or when AutoFill fills it. Inside the engine, values stay in KeePassLib's in-memory protection (`ProtectedString`/`ProtectedBinary`), and every buffer the engine hands out is zeroed when it is freed. Attachment contents also stay out of the snapshot.
 
 This limits *where* secrets sit and for how long. It is not end-to-end zeroing. Once a value is shown or edited in the UI, it lives in Swift `String`s and SwiftUI state, which can't be wiped. `SecureBytes` keeps the hops in between short.
 

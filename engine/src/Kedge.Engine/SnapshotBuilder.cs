@@ -113,8 +113,10 @@ internal static class SnapshotBuilder
     private static FieldDto Field(string key, ProtectedString ps)
     {
         // Length is in UTF-16 code units for unprotected values; for protected
-        // values compute it without creating a managed string.
-        if (ps.IsProtected)
+        // values compute it without creating a managed string. The password is
+        // always withheld, also in a database whose memory protection for it is
+        // off (KeePassLib then loads it unprotected).
+        if (ps.IsProtected || key == PwDefs.PasswordField)
         {
             byte[] utf8 = ps.ReadUtf8();
             int len;

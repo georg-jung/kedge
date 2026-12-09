@@ -186,9 +186,16 @@ public sealed class Session : IDisposable
             command = JsonSerializer.Deserialize(json, EngineJson.Default.CommandDto)
                 ?? throw new EngineException(EngineStatus.Argument, "Empty command.");
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        catch (JsonException ex)
         {
-            throw new EngineException(EngineStatus.Argument, "Invalid command JSON: " + ex.Message, ex);
+            // Not ex.Message: System.Text.Json quotes the offending token, which
+            // can be a secret the command carries.
+            throw new EngineException(EngineStatus.Argument,
+                $"Invalid command JSON at {ex.Path ?? "$"} (line {ex.LineNumber}, byte {ex.BytePositionInLine}).");
+        }
+        catch (NotSupportedException)
+        {
+            throw new EngineException(EngineStatus.Argument, "Invalid command JSON: unsupported command.");
         }
 
         CommandResultDto result = Apply(command);
