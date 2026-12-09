@@ -332,12 +332,13 @@ private final class AgentClient: @unchecked Sendable {
         service.update(defaults: defaults)
         #expect(service.socket == nil)
         #expect(!FileManager.default.fileExists(atPath: url.path))
+
         // Once the first stops, the second may serve the path.
+        defaults.set(true, forKey: SSHAgentService.enabledKey)
         second.update(defaults: defaults)
         #expect(second.socket != nil)
         second.stop()
 
-        defaults.set(true, forKey: SSHAgentService.enabledKey)
         let tooLong = SSHAgentService(socketURL: dir.appendingPathComponent(String(repeating: "x", count: 110)), keys: noKeys)
         tooLong.update(defaults: defaults)
         #expect(tooLong.socket == nil)
