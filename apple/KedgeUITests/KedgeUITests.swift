@@ -299,5 +299,78 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.element("banner.saveCopy").exists)
         XCTAssertTrue(app.element("banner.discard").exists)
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
+
+        continueAfterFailure = true // every finding, not just the first
+        try app.auditAccessibility("save paused banner")
+    }
+
+    /// The system's accessibility audit (labels, contrast, clipped text, hit
+    /// regions, ...) on the main screens, in one launch. The banner is
+    /// audited in testADeletedFilePausesSavingAndOffersACopy.
+    func testAccessibilityAuditOfMainScreens() async throws {
+        let db = try await TestDatabase.makeDemo()
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        continueAfterFailure = true // every screen's findings, not just the first
+        executionTimeAllowance = 6 * 60 // nine audits
+
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        app.row("GitHub").click()
+        XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
+        try app.auditAccessibility("browser, entry selected")
+
+        app.searchFields.firstMatch.replaceText("mail")
+        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
+        try app.auditAccessibility("search")
+        app.element("search.clear").click()
+        XCTAssertTrue(app.element("search.summary").waitForNonExistence(timeout: 5))
+
+        app.row("GitHub").click()
+        app.element("detail.history").click()
+        let restore = app.element("history.restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        try app.auditAccessibility("history")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+
+        app.typeKey("e", modifierFlags: .command)
+        let generate = app.element("editor.generate")
+        XCTAssertTrue(generate.waitForExistence(timeout: 10))
+        let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+        try app.auditAccessibility("editor")
+        app.element("editor.showPassword").click()
+        XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
+        try app.auditAccessibility("editor, password shown")
+        generate.click()
+        let use = app.buttons.matching(identifier: "generator.use").firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        try app.auditAccessibility("generator popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        // Escape may have closed the editor along with the popover.
+        let cancel = app.element("editor.cancel")
+        if cancel.waitForExistence(timeout: 2) { cancel.click() }
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+
+        app.typeKey("g", modifierFlags: [.command, .option])
+        let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
+        XCTAssertTrue(generator.waitForExistence(timeout: 5))
+        try app.auditAccessibility("generator window")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
+
+        app.typeKey("l", modifierFlags: .command)
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        app.dismissAutoFill()
+        try app.auditAccessibility("unlock")
+
+        app.typeKey("n", modifierFlags: [.command, .option])
+        let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
+        XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))
+        try app.auditAccessibility("new database", ignoringParentChildWithoutElement: true)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(launcher.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        try app.auditAccessibility("launcher")
     }
 }
