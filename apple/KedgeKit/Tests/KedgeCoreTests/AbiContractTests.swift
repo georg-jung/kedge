@@ -293,7 +293,6 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         let session = try await DatabaseSession.create(key: key, options: CreateOptions(kdf: .aes, aesRounds: 1000))
         let file = try await session.save()
         let root = try await session.snapshot().rootGroup
-        let entry = try #require(try await session.apply(.addEntry(group: root)).created)
         let other = try await DatabaseSession.create(key: key, options: CreateOptions(kdf: .aes, aesRounds: 1000)).save()
         let otherKey = try await DatabaseSession.create(key: CompositeKey(password: "other"), options: CreateOptions(kdf: .aes, aesRounds: 1000)).save()
 
@@ -326,21 +325,19 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         // CreateOptions with every member set (aesRounds is accepted, and unused, with Argon2).
         let argon2 = CreateOptions(name: "Parity", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2,
                                    argon2Parallelism: 2, aesRounds: 1000)
-        let sent = SentCommands()
-        let files = [
-            try await richDatabase(key: key, options: argon2, sent: sent),
-            try await richDatabase(key: key, options: CreateOptions(name: "Parity", kdf: .aes, aesRounds: 1000), sent: sent),
-        ]
+        let file = try await richDatabase(key: key, options: argon2)
 
-        let session = try await DatabaseSession.open(files[1], key: key)
+        let session = try await DatabaseSession.open(file, key: key)
         let snapshot = try await session.snapshot()
-        let raw = try withDatabase(files[1]) { db in try output { out, err in kedge_db_snapshot(db, out, err) } }
+        let raw = try withDatabase(file) { db in try output { out, err in kedge_db_snapshot(db, out, err) } }
         #expect(try canonical(raw) == canonical(Self.encoder.encode(snapshot)), "the snapshot loses nothing in Swift")
 
         let (listed, commands) = try jsonMembers()
         let entry = try #require(snapshot.entries.first { $0.customIcon != nil })
         var group = snapshot.groups[1]
         group.customIcon = "icon"
+        let changes = EntryChanges(fields: ["F": FieldValue("", protected: true)], removeFields: [], tags: [], attachments: [:],
+                                   removeAttachments: [], expires: true, expiry: Date(), customIcon: "", customIconPng: Data(), icon: 0)
         let swift: [String: Set<String>] = [
             "SnapshotDto": try jsonKeys(of: snapshot), "DatabaseInfoDto": try jsonKeys(of: snapshot.database),
             "KdfDto": try jsonKeys(of: KdfInfo(kind: "aes", rounds: 1, iterations: 1, memory: 1, parallelism: 1)),
@@ -348,9 +345,8 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             "EntryDto": try jsonKeys(of: entry), "TimesDto": try jsonKeys(of: entry.times),
             "FieldDto": try jsonKeys(of: entry.fields[0]), "AttachmentDto": try jsonKeys(of: try #require(entry.attachments.first)),
             "CustomIconDto": try jsonKeys(of: try #require(snapshot.customIcons.first)),
-            "EntryChangesDto": try jsonKeys(of: EntryChanges(fields: [:], removeFields: [], tags: [], attachments: [:], removeAttachments: [],
-                                                              expires: true, expiry: Date(), customIcon: "", customIconPng: Data(), icon: 0)),
-            "FieldValueDto": try jsonKeys(of: FieldValue("", protected: true)),
+            "EntryChangesDto": try jsonKeys(of: changes),
+            "FieldValueDto": try jsonKeys(of: try #require(changes.fields?["F"])),
             "CreateOptionsDto": try jsonKeys(of: argon2),
             "CommandResultDto": try jsonKeys(of: CommandResult(created: "x", changed: false)),
             // Decodable only, without CodingKeys: its properties are its keys.
@@ -361,9 +357,18 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             #expect(keys == listed[dto], "\(dto): keys Swift writes vs. the list")
         }
         #expect(Set(Op.allCases.map(\.rawValue)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
-        #expect(Set(sent.keys.keys) == Set(commands.keys), "richDatabase sends every command the engine has")
-        for (op, members) in commands {
-            #expect(sent.keys[op] == members.union(["op"]), "\(op): keys Swift sends vs. the engine's members")
+        // One of each command, with every member set: the keys Swift encodes vs. the engine's members.
+        let id = "00000000000000000000000000000000"
+        let sample: [DatabaseCommand] = [
+            .addEntry(group: id, changes: changes), .updateEntry(id, changes: changes), .deleteEntry(id), .deleteGroup(id),
+            .moveEntry(id, to: id), .addGroup(parent: id, name: "x"), .renameGroup(id, name: "x"), .moveGroup(id, to: id),
+            .restoreEntry(id, version: 1),
+        ]
+        #expect(Set(sample.map { op($0).rawValue }) == Set(commands.keys), "a sample of every command the engine has")
+        for command in sample {
+            let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+            #expect(json["op"] as? String == op(command).rawValue)
+            #expect(Set(json.keys) == commands[op(command).rawValue, default: []].union(["op"]), "\(op(command)): keys Swift sends vs. the engine's members")
         }
     }
 
@@ -450,35 +455,12 @@ private func op(_ command: DatabaseCommand) -> Op {
     }
 }
 
-/// The commands richDatabase sent: the JSON keys of each op, as Swift encodes them.
-private final class SentCommands {
-    var keys: [String: Set<String>] = [:]
-
-    func record(_ command: DatabaseCommand) throws {
-        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
-        #expect(json["op"] as? String == op(command).rawValue)
-        keys[op(command).rawValue, default: []].formUnion(json.keys)
-    }
-}
-
 /// A database that uses every member of the snapshot model: nested groups, an
 /// entry with tags, expiry, protected and plain custom fields, attachments, a
 /// custom icon and history, and a recycle bin. Every command and every member
-/// of EntryChanges goes across the ABI on the way; `sent` records them.
-private func richDatabase(key: CompositeKey, options: CreateOptions, sent: SentCommands) async throws -> Data {
-    let session = try await DatabaseSession.create(key: key, options: options)
-    struct Recording {
-        let session: DatabaseSession
-        let sent: SentCommands
-        @discardableResult
-        func apply(_ command: DatabaseCommand) async throws -> CommandResult {
-            try sent.record(command)
-            return try await session.apply(command)
-        }
-        func snapshot() async throws -> Snapshot { try await session.snapshot() }
-        func save() async throws -> Data { try await session.save() }
-    }
-    let db = Recording(session: session, sent: sent)
+/// of EntryChanges goes across the ABI on the way.
+private func richDatabase(key: CompositeKey, options: CreateOptions) async throws -> Data {
+    let db = try await DatabaseSession.create(key: key, options: options)
     let root = try await db.snapshot().rootGroup
     let work = try #require(try await db.apply(.addGroup(parent: root, name: "Work")).created)
     let nested = try #require(try await db.apply(.addGroup(parent: root, name: "Nested")).created)
