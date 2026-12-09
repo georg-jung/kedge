@@ -55,6 +55,29 @@ final class KedgeUITests: XCTestCase {
         XCTAssertFalse(app.element("entries").exists)
     }
 
+    /// Recently Modified shows when entries were modified; All Entries
+    /// doesn't, until the user shows the column.
+    func testRecentlyModifiedShowsTheModifiedColumn() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 15))
+
+        // The entry was modified this year: its date is in the table.
+        let year = String(Calendar.current.component(.year, from: Date()))
+        let date = app.element("entries").staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", year, year)).firstMatch
+        func select(_ item: String) {
+            app.element("sidebar").staticTexts
+                .matching(NSPredicate(format: "label == %@ OR value == %@", item, item)).firstMatch.click()
+        }
+        XCTAssertFalse(date.exists, "no Modified column in All Entries")
+        select("Recently Modified")
+        XCTAssertTrue(date.waitForExistence(timeout: 5), "Modified column in Recently Modified")
+        select("All Entries")
+        XCTAssertTrue(date.waitForNonExistence(timeout: 5), "no Modified column back in All Entries")
+    }
+
     func testSearchFiltersAndCanBeCleared() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat"), ("Mail", "me"), ("Bank", "me")])
         let app = launchUnlocked(db)

@@ -76,6 +76,9 @@ struct BrowserView: View {
                            showsModified: isRecent, document: document, actions: actions) { id in
                     if let entry = index.entries[id], !index.isRecycled(entry) { present(.editor(.edit(entry))) }
                 }
+                // A table of its own for Recently Modified: the table takes
+                // its columns' default visibility only when it is made.
+                .id(isRecent)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             // Not on the same view as the editor sheet: stacked sheet-style
