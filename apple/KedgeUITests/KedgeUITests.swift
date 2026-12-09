@@ -304,8 +304,8 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("save paused banner")
     }
 
-    /// The system's accessibility audit (labels, contrast, hit regions,
-    /// parent/child, actions) on the main screens, in one launch. Each audit
+    /// The system's accessibility audit (labels, contrast but not of text,
+    /// hit regions, parent/child, actions) on the main screens, in one launch. Each audit
     /// covers every window on screen, so one screen above another (a sheet,
     /// a popover) covers both. The banner is audited in
     /// testADeletedFilePausesSavingAndOffersACopy.

@@ -164,7 +164,7 @@ private struct GeneratorSettings {
     let name: String
     let store: UserDefaults
 
-    init(_ generator: PasswordGenerator = PasswordGenerator()) {
+    init(_ generator: PasswordGenerator) {
         name = "KedgeLayoutTests-\(UUID().uuidString)"
         store = UserDefaults(suiteName: name)!
         store.set(try! JSONEncoder().encode(generator), forKey: "passwordGenerator")
@@ -221,14 +221,24 @@ struct LayoutTests {
         }
     }
 
+    /// The buttons are apart and inside the view, below its form, not over it.
+    private func expectBelowTheForm(_ keys: [String], in hosted: HostedView,
+                                    sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let form = try #require(hosted.outerScrollViews.first, "no form. \(hosted.dump)", sourceLocation: sourceLocation)
+        let formFrame = hosted.frame(of: form)
+        #expect(inside(formFrame, hosted.bounds), "form \(formFrame) outside \(hosted.bounds)", sourceLocation: sourceLocation)
+        expectApart(keys, in: hosted, sourceLocation: sourceLocation)
+        for key in keys {
+            guard let button = hosted.frame(of: key) else { continue } // recorded by expectApart
+            #expect(button.maxY <= formFrame.minY + 1, "\(key) \(button) isn't below the form \(formFrame)",
+                    sourceLocation: sourceLocation)
+        }
+    }
+
     @Test func generatorUseButtonIsBelowTheFormNotOverIt() async throws {
         let (hosted, settings) = await generator(popover: true)
         defer { hosted.close(); settings.remove() }
-        let use = try #require(hosted.frame(of: "generator.use"), "Use Password not found. \(hosted.dump)")
-        let form = try #require(hosted.outerScrollViews.first, "no form. \(hosted.dump)")
-        let formFrame = hosted.frame(of: form)
-        #expect(inside(use, hosted.bounds), "Use Password \(use) outside \(hosted.bounds)")
-        #expect(use.maxY <= formFrame.minY + 1, "Use Password \(use) isn't below the form \(formFrame)")
+        try expectBelowTheForm(["generator.use"], in: hosted)
     }
 
     /// The window resizes with its content and the popover takes its size:
@@ -290,15 +300,7 @@ struct LayoutTests {
             hosted.views(NSTextField.self).contains { $0.isEditable && $0.isEnabled }
         }
         #expect(loaded, "editor loaded. \(hosted.dump)")
-
-        let form = try #require(hosted.outerScrollViews.first, "no form. \(hosted.dump)")
-        let formFrame = hosted.frame(of: form)
-        #expect(inside(formFrame, hosted.bounds), "form \(formFrame) outside \(hosted.bounds)")
-        expectApart(["editor.cancel", "editor.commit"], in: hosted)
-        for title in ["editor.cancel", "editor.commit"] {
-            guard let button = hosted.frame(of: title) else { continue } // recorded by expectApart
-            #expect(button.maxY <= formFrame.minY + 1, "\(title) \(button) isn't below the form \(formFrame)")
-        }
+        try expectBelowTheForm(["editor.cancel", "editor.commit"], in: hosted)
     }
 
     // MARK: Unlock, launcher, new database

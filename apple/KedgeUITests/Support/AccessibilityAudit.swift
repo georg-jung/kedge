@@ -5,7 +5,8 @@ import XCTest
 extension XCUIApplication {
     /// Runs the system's accessibility audit on what is on screen. Each issue
     /// fails the test, naming the screen and the element, unless it is an
-    /// issue of a macOS control that Kedge can't fix (`SystemIssues`).
+    /// issue of a macOS control that Kedge can't fix, or the contrast of
+    /// text (`SystemIssues`).
     ///
     /// `ignoringParentChildWithoutElement`: with the New Database sheet up,
     /// macOS 26 reports one parent/child mismatch without an element, so
@@ -25,10 +26,10 @@ extension XCUIApplication {
 
 /// Issues the audit reports in macOS's own controls and containers, which
 /// Kedge can't change, and the contrast of text (see below). Each is matched
-/// as narrowly as it can be: by audit type, element type and where the
-/// element is. Observed on GitHub's
-/// macOS 26 VMs. Every attribute read is a round trip to the app, and a
-/// screen has a hundred or so of these issues: read as few as possible.
+/// by element type, and where possible by audit type and where the element
+/// is. Observed on GitHub's macOS 26 VMs. Every attribute read is a round
+/// trip to the app, and a screen has a hundred or so of these issues: read
+/// as few as possible.
 @MainActor
 private final class SystemIssues {
     private let app: XCUIApplication
@@ -87,10 +88,9 @@ private final class SystemIssues {
         }
         // Any group about as tall as a split view or a window: the panes and
         // columns of NavigationSplitView and the history's HSplitView.
-        if splitGroups.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) && frame.height >= $0.height - 40 }) {
+        if (splitGroups + windows).contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) && frame.height >= $0.height - 40 }) {
             return true
         }
-        if windows.contains(where: { $0.contains(frame) && frame.height >= $0.height - 40 }) { return true }
         // A sheet's content: as wide as the sheet.
         return sheets.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) && abs(frame.width - $0.width) <= 1 })
     }
