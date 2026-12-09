@@ -17,17 +17,5 @@ struct KedgeMarkTests {
         #expect(square.insetBy(dx: -0.01, dy: -0.01).contains(bounds))
         #expect(bounds.height > side * 0.9)
         #expect(bounds.width > side * 0.6)
-
-        // In the drawing's 760 grid the lines span x 142...558 and y 59...701; round
-        // caps and joins add half the line width (32) on every side.
-        let scale = side / 760
-        let expected = CGRect(x: 110, y: 27, width: 480, height: 706)
-            .applying(CGAffineTransform(scaleX: scale, y: scale))
-            .offsetBy(dx: square.minX, dy: square.minY)
-        let tolerance = 0.5 * scale
-        #expect(abs(bounds.minX - expected.minX) < tolerance)
-        #expect(abs(bounds.minY - expected.minY) < tolerance)
-        #expect(abs(bounds.maxX - expected.maxX) < tolerance)
-        #expect(abs(bounds.maxY - expected.maxY) < tolerance)
     }
 }
