@@ -1,5 +1,5 @@
 # Convenience targets. See README.md.
-.PHONY: engine engine-test xcode kit-test app app-test ui-test coverage clean
+.PHONY: engine engine-test xcode kit-test app app-test ui-test screenshots coverage clean
 
 engine:
 	scripts/build-engine.sh
@@ -28,6 +28,18 @@ app-test: xcode
 ui-test: xcode
 	xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
 	  -derivedDataPath apple/build-ui CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test
+
+# Screenshots of the main screens, light and dark, into build/screenshots
+# (ScreenshotTests; CI: .github/workflows/screenshots.yml). Like ui-test, it
+# takes over the mouse and keyboard. Exports what was taken also when a
+# screen fails.
+screenshots: xcode
+	rm -rf build/screenshots build/screenshots.xcresult
+	TEST_RUNNER_KEDGE_SCREENSHOTS=1 xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests \
+	  -configuration Debug -derivedDataPath apple/build-ui -resultBundlePath build/screenshots.xcresult \
+	  -only-testing:KedgeUITests/ScreenshotTests \
+	  CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test; \
+	status=$$?; python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots || status=1; exit $$status
 
 # Line coverage of the engine and KedgeKit (informational, not a gate).
 coverage: engine

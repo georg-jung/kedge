@@ -96,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Quick Look copies of attachments, left by a quit or crash during a preview.
     func applicationDidFinishLaunching(_ notification: Notification) {
         AttachmentFiles.removeTemporaryCopies()
+        #if DEBUG
+        UITestHooks.applyAppearance()
+        #endif
         // Lock when the Mac sleeps, the screen locks or another user takes over.
         // Delivered on the main queue: what can be locked is locked before
         // the handler returns, so before the Mac sleeps.

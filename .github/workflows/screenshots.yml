@@ -1,0 +1,141 @@
+name: Screenshots
+
+# Screenshots of the app's main screens, light and dark, as an artifact: for
+# reviewing UI changes without a Mac at hand (ScreenshotTests in
+# apple/KedgeUITests). Start it from the Actions tab or the API on any branch,
+# or label a pull request "screenshots" to take them on each push to it. Runs
+# on master too: the "before" pictures, and caches that pull requests can use.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      appearance:
+        description: Appearance
+        type: choice
+        options: [both, light, dark]
+        default: both
+  pull_request:
+    types: [opened, labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+jobs:
+  screenshots:
+    # Pull requests: with the label, and not on another label being added.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'screenshots') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'screenshots'))
+    # On the job, so that skipped runs don't cancel a real one.
+    concurrency:
+      group: screenshots-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The engine changes rarely: reuse the dylib while its sources are the
+      # same. Saved right after the build, so a failure later still keeps it.
+      - name: Restore engine
+        id: engine
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            build/engine/osx-arm64/libKedgeEngine.dylib
+            build/engine/osx-arm64/include
+          key: engine-osx-arm64-${{ hashFiles('engine/src/**', 'engine/upstream/**', 'engine/native/**', 'engine/include/**', 'engine/Directory.Build.*', 'scripts/build-engine.sh') }}
+      - uses: actions/setup-dotnet@v6
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Build engine library (osx-arm64, Native AOT)
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: scripts/build-engine.sh osx-arm64
+      - name: Save engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            build/engine/osx-arm64/libKedgeEngine.dylib
+            build/engine/osx-arm64/include
+          key: ${{ steps.engine.outputs.cache-primary-key }}
+      - name: Link engine
+        run: ln -sfn osx-arm64 build/engine/current && ls -l build/engine/current/
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd apple && xcodegen generate
+          echo "XCODE_ID=$(xcodebuild -version | shasum | cut -c1-12)" >> "$GITHUB_ENV"
+
+      # Xcode's compilation cache (COMPILATION_CACHE_ENABLE_CACHING) lives in
+      # the derived data and is keyed by content, so it helps even though a
+      # fresh checkout makes every source file look changed. A partial match
+      # from an earlier commit is the usual case. Same path as ci.yml.
+      - name: Restore derived data
+        id: derived
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            apple/build-ui
+            !apple/build-ui/Logs
+          key: derived-shots-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig') }}
+          restore-keys: derived-shots-${{ env.XCODE_ID }}-
+
+      - name: Take screenshots
+        timeout-minutes: 20
+        env:
+          APPEARANCE: ${{ inputs.appearance }}
+        run: |
+          set -o pipefail
+          case "$APPEARANCE" in
+            light) only=KedgeUITests/ScreenshotTests/testLight ;;
+            dark) only=KedgeUITests/ScreenshotTests/testDark ;;
+            *) only=KedgeUITests/ScreenshotTests ;;
+          esac
+          rm -rf build/screenshots.xcresult
+          # Built as the UI tests are built in CI (ad-hoc, without the sandbox
+          # and the hardened runtime; see ci.yml).
+          TEST_RUNNER_KEDGE_SCREENSHOTS=1 xcodebuild \
+            -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
+            -derivedDataPath apple/build-ui -destination 'platform=macOS,arch=arm64' \
+            -resultBundlePath build/screenshots.xcresult -only-testing:"$only" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES test 2>&1 | tee build/xcodebuild-screenshots.log \
+            | grep -E "error:|warning:|Test Case|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build/xcodebuild-screenshots.log
+
+      # Also after a failure: the screens taken before it, and the automatic
+      # screenshot of the failure.
+      - name: Export screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          [ -d build/screenshots.xcresult ] || exit 0 # the tests didn't run
+          python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: |
+            build/screenshots
+            build/xcodebuild-screenshots.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Save derived data
+        if: ${{ !cancelled() && steps.derived.outcome == 'success' && steps.derived.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            apple/build-ui
+            !apple/build-ui/Logs
+          key: ${{ steps.derived.outputs.cache-primary-key }}
