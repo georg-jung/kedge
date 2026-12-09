@@ -206,13 +206,11 @@ public sealed class Session : IDisposable
     }
 
     /// <summary>
-    /// Merges another version of this database (KeePass "Synchronize"), opened with
-    /// this database's key, into this one. Rejects a different database (another
-    /// root group). On error nothing changes. Returns whether the result differs from
-    /// the other version, i.e. this one had something it lacks, so the result needs
-    /// saving to be stored (see <see cref="Fingerprint"/>).
+    /// KeePassLib Synchronize of another version of this database, opened with
+    /// this database's key, into this one. Rejects a different database
+    /// (another root group). On error nothing changes.
     /// </summary>
-    public bool Merge(ReadOnlySpan<byte> data)
+    public void Merge(ReadOnlySpan<byte> data)
     {
         lock (_sync)
         {
@@ -223,10 +221,8 @@ public sealed class Session : IDisposable
                 if (!other.RootGroup.Uuid.Equals(pd.RootGroup.Uuid))
                     throw new EngineException(EngineStatus.DifferentDatabase,
                         "The other file is a different database (its root group differs).");
-                HashSet<string> theirs = Fingerprint(other);
                 pd.MergeIn(other, PwMergeMethod.Synchronize, null);
                 pd.Modified = true;
-                return !theirs.SetEquals(Fingerprint(pd));
             }
             finally
             {
@@ -237,33 +233,33 @@ public sealed class Session : IDisposable
     }
 
     /// <summary>
-    /// What Synchronize decides by: every group and entry with its place and its
-    /// modification and location times, the deletion records and the database name.
-    /// Times in whole seconds, as stored and as KeePassLib compares them. A merge
-    /// whose result has the other version's fingerprint added nothing to it. Not
-    /// covered (a merge doesn't need saving for them alone): history entries and
-    /// the other database properties.
+    /// Replaces this database with another version of it, opened with this database's
+    /// key: for a version saved elsewhere while this one has no unsaved changes, so the
+    /// file stays the truth (KeePassXC reloads the same way). Repairs duplicate UUIDs as
+    /// Open does. Rejects a different database (another root group). On error nothing
+    /// changes.
     /// </summary>
-    internal static HashSet<string> Fingerprint(PwDatabase pd)
+    public void Reload(ReadOnlySpan<byte> data)
     {
-        static long Seconds(DateTime t) => t.ToUniversalTime().Ticks / TimeSpan.TicksPerSecond;
-        static string Parent(PwGroup? g) => g?.Uuid.ToHexString() ?? "";
-
-        var set = new HashSet<string>(StringComparer.Ordinal)
+        lock (_sync)
         {
-            $"name:{pd.Name}:{Seconds(pd.NameChanged)}",
-        };
-        void AddGroup(PwGroup g)
-        {
-            set.Add($"g:{g.Uuid.ToHexString()}:{Parent(g.ParentGroup)}:{Seconds(g.LastModificationTime)}:{Seconds(g.LocationChanged)}");
-            foreach (PwEntry e in g.Entries)
-                set.Add($"e:{e.Uuid.ToHexString()}:{Parent(g)}:{Seconds(e.LastModificationTime)}:{Seconds(e.LocationChanged)}");
-            foreach (PwGroup child in g.Groups) AddGroup(child);
+            PwDatabase old = Database;
+            PwDatabase other = Load(data, old.MasterKey);
+            if (!other.RootGroup.Uuid.Equals(old.RootGroup.Uuid))
+            {
+                other.Close();
+                throw new EngineException(EngineStatus.DifferentDatabase,
+                    "The other file is a different database (its root group differs).");
+            }
+            if (other.HasDuplicateUuids())
+            {
+                other.FixDuplicateUuids();
+                other.Modified = true;
+            }
+            _db = other;
+            // Close() only drops references; the key, now the new database's, stays valid.
+            old.Close();
         }
-        AddGroup(pd.RootGroup);
-        foreach (PwDeletedObject d in pd.DeletedObjects)
-            set.Add($"d:{d.Uuid.ToHexString()}");
-        return set;
     }
 
     // ------------------------------------------------------------ helpers

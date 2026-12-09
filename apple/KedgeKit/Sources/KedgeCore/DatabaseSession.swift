@@ -149,18 +149,24 @@ public actor DatabaseSession {
     /// opened with this database's key. Throws `.invalidKey` if it has a
     /// different master key (Kedge doesn't merge across a key change),
     /// `.differentDatabase` if it is another database.
-    /// Nothing changes on error. Returns whether the result differs from
-    /// `other`: this database had something it lacks, so the result has to be
-    /// saved to be stored.
-    @discardableResult
-    public func merge(_ other: Data) throws -> Bool {
-        var differs: Int32 = 0
+    /// Nothing changes on error.
+    public func merge(_ other: Data) throws {
         try other.withUnsafeBytes { bytes in
             try call { err in
-                kedge_db_merge(handle, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count), &differs, err)
+                kedge_db_merge(handle, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count), err)
             }
         }
-        return differs != 0
+    }
+
+    /// Replaces the database with another version of it, opened with this
+    /// database's key: one saved elsewhere, while this one has no unsaved
+    /// changes. Throws as `merge` does; nothing changes on error.
+    public func reload(_ other: Data) throws {
+        try other.withUnsafeBytes { bytes in
+            try call { err in
+                kedge_db_reload(handle, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count), err)
+            }
+        }
     }
 
     // MARK: - Plumbing

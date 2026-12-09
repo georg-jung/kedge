@@ -86,12 +86,12 @@ public static unsafe class Exports
         => Guard(outError, () => { NonNull(outData); Return(outData, Get(db).Save()); });
 
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_merge")]
-    public static int Merge(IntPtr db, byte* data, long length, int* outDiffers, KedgeBuffer* outError)
-        => Guard(outError, () =>
-        {
-            bool differs = Get(db).Merge(Span(data, length));
-            if (outDiffers != null) *outDiffers = differs ? 1 : 0;
-        });
+    public static int Merge(IntPtr db, byte* data, long length, KedgeBuffer* outError)
+        => Guard(outError, () => Get(db).Merge(Span(data, length)));
+
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_reload")]
+    public static int Reload(IntPtr db, byte* data, long length, KedgeBuffer* outError)
+        => Guard(outError, () => Get(db).Reload(Span(data, length)));
 
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_close")]
     public static void Close(IntPtr db)

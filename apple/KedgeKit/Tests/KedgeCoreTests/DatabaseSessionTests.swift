@@ -91,12 +91,25 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         let theirs = try await DatabaseSession.open(base, key: key)
         try await theirs.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
 
-        let theirBytes = try await theirs.save()
-        #expect(try await mine.merge(theirBytes)) // "Mine" isn't in theirs
+        try await mine.merge(try await theirs.save())
         let titles = Set(try await mine.snapshot().entries.map(\.title))
         #expect(titles == ["Mine", "Theirs"])
-        // Theirs holds all of it once it took ours in.
-        #expect(!(try await theirs.merge(try await mine.save())))
+    }
+
+    @Test func reloadTakesAnotherVersion() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let base = try await db.save()
+
+        let mine = try await DatabaseSession.open(base, key: key)
+        let theirs = try await DatabaseSession.open(base, key: key)
+        try await theirs.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Theirs")])))
+        try await mine.reload(try await theirs.save())
+        #expect(try await mine.snapshot().entries.map(\.title) == ["Theirs"])
+
+        let otherKey = try await DatabaseSession.create(key: CompositeKey(password: "other"), options: fastKdf).save()
+        await #expect(throws: EngineError.self) { try await mine.reload(otherKey) }
+        #expect(try await mine.snapshot().entries.map(\.title) == ["Theirs"])
     }
 
     @Test func failedCommandChangesNothing() async throws {
