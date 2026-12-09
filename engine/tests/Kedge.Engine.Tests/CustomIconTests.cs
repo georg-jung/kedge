@@ -85,13 +85,13 @@ public class CustomIconTests
         await Assert.That(Entry(s, mail).Icon).IsEqualTo((int)PwIcon.Money);
         await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = mail, Changes = choice }).Changed).IsFalse();
 
-        // On a new entry, it replaces the group's icon (World), which the entry would get otherwise.
-        CommandResultDto created = s.Apply(new AddEntryCommand
-        {
-            Group = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid,
-            Changes = new() { Icon = (int)PwIcon.Apple },
-        });
+        // On a new entry, it replaces the group's icon (World), which the entry
+        // gets otherwise (the app shows that in advance: KeePassIcon.newEntryIcon).
+        string internet = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid;
+        CommandResultDto created = s.Apply(new AddEntryCommand { Group = internet, Changes = new() { Icon = (int)PwIcon.Apple } });
         await Assert.That(Entry(s, created.Created!).Icon).IsEqualTo((int)PwIcon.Apple);
+        created = s.Apply(new AddEntryCommand { Group = internet });
+        await Assert.That(Entry(s, created.Created!).Icon).IsEqualTo((int)PwIcon.World);
     }
 
     /// <summary>
