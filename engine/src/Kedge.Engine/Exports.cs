@@ -51,9 +51,11 @@ public static unsafe class Exports
             if (outDb == null || key == null) throw Arg("NULL argument.");
             *outDb = IntPtr.Zero;
             CreateOptionsDto? options = null;
-            if (optionsJson != null && optionsLength > 0)
+            // NULL or empty means no options; a bad length or NULL with a length is an error, as for every buffer.
+            ReadOnlySpan<byte> json = Span(optionsJson, optionsLength);
+            if (!json.IsEmpty)
             {
-                try { options = JsonSerializer.Deserialize(Span(optionsJson, optionsLength), EngineJson.Default.CreateOptionsDto); }
+                try { options = JsonSerializer.Deserialize(json, EngineJson.Default.CreateOptionsDto); }
                 catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw Arg("Invalid options JSON: " + ex.Message); }
             }
             Session s = Session.Create(ToKeyInput(key), options);

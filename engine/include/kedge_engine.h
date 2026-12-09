@@ -80,7 +80,7 @@ int32_t kedge_db_open(const uint8_t *data, int64_t length, const kedge_key *key,
                       kedge_db *out_db, kedge_buffer *out_error);
 
 /*
- * Creates a new, empty database. options_json may be NULL or
+ * Creates a new, empty database. options_json may be NULL (length 0) or
  * {"name": "...", "kdf": "argon2d" | "argon2id" | "aes",
  *  "argon2Memory": bytes, "argon2Iterations": n, "argon2Parallelism": n,
  *  "aesRounds": n}
