@@ -235,6 +235,26 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         }
     }
 
+    /// kedge_db_create takes NULL or empty options (KeePass defaults), and each KDF Swift can ask for.
+    @Test func createOptions() throws {
+        let kdfs: [CreateOptions.Kdf] = [.aes, .argon2d, .argon2id]
+        var options: [[UInt8]?] = [nil, []]
+        options += try kdfs.map { Array(try JSONEncoder().encode(CreateOptions(kdf: $0))) }
+        for json in options {
+            var db: OpaquePointer?
+            let outcome = run { err in
+                withKey { key in
+                    // One byte more than the length, so that the empty case passes a non-NULL pointer.
+                    ((json ?? []) + [0]).withUnsafeBufferPointer {
+                        kedge_db_create(key, json == nil ? nil : $0.baseAddress, Int64(json?.count ?? 0), &db, err)
+                    }
+                }
+            }
+            #expect(outcome.status == status(KEDGE_OK), "\(json.map { String(decoding: $0, as: UTF8.self) } ?? "NULL")")
+            kedge_db_close(db)
+        }
+    }
+
     /// kedge_buffer_free takes NULL and empty buffers, and leaves a freed buffer {NULL, 0}.
     @Test func bufferFree() throws {
         kedge_buffer_free(nil)
@@ -397,7 +417,7 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             #expect(keys == listed[dto], "\(dto): keys Swift writes vs. the list")
         }
         // Every command Swift has is one the engine has, and richDatabase sends them all, with every member.
-        #expect(Set(everyCommand.map(op)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
+        #expect(Set(Op.allCases.map(\.rawValue)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
         #expect(Set(sent.keys.keys) == Set(commands.keys), "richDatabase sends every command the engine has")
         for (op, members) in commands {
             #expect(sent.keys[op] == members.union(["op"]), "\(op): keys Swift sends vs. the engine's members")
@@ -508,28 +528,25 @@ private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation =
     }
 }
 
-/// The "op" of a command. The switch has no default, so a new case doesn't
-/// compile until it's added here; add it to `everyCommand` too.
-private func op(_ command: DatabaseCommand) -> String {
-    switch command {
-    case .addEntry: "addEntry"
-    case .updateEntry: "updateEntry"
-    case .deleteEntry: "deleteEntry"
-    case .deleteGroup: "deleteGroup"
-    case .moveEntry: "moveEntry"
-    case .addGroup: "addGroup"
-    case .renameGroup: "renameGroup"
-    case .moveGroup: "moveGroup"
-    case .restoreEntry: "restoreEntry"
-    }
+/// The "op" of each DatabaseCommand case. `op(_:)` has no default, so a new
+/// case doesn't compile until it has an Op here, which must be the engine's.
+private enum Op: String, CaseIterable {
+    case addEntry, updateEntry, deleteEntry, deleteGroup, moveEntry, addGroup, renameGroup, moveGroup, restoreEntry
 }
 
-/// One of each DatabaseCommand case.
-private let everyCommand: [DatabaseCommand] = [
-    .addEntry(group: noEntry), .updateEntry(noEntry, changes: EntryChanges()), .deleteEntry(noEntry),
-    .deleteGroup(noEntry), .moveEntry(noEntry, to: noEntry), .addGroup(parent: noEntry, name: ""),
-    .renameGroup(noEntry, name: ""), .moveGroup(noEntry, to: noEntry), .restoreEntry(noEntry, version: 0),
-]
+private func op(_ command: DatabaseCommand) -> Op {
+    switch command {
+    case .addEntry: .addEntry
+    case .updateEntry: .updateEntry
+    case .deleteEntry: .deleteEntry
+    case .deleteGroup: .deleteGroup
+    case .moveEntry: .moveEntry
+    case .addGroup: .addGroup
+    case .renameGroup: .renameGroup
+    case .moveGroup: .moveGroup
+    case .restoreEntry: .restoreEntry
+    }
+}
 
 /// The commands richDatabase sent: the JSON keys of each op, as Swift encodes them.
 private final class SentCommands {
@@ -537,8 +554,8 @@ private final class SentCommands {
 
     func record(_ command: DatabaseCommand) throws {
         let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
-        #expect(json["op"] as? String == op(command))
-        keys[op(command), default: []].formUnion(json.keys)
+        #expect(json["op"] as? String == op(command).rawValue)
+        keys[op(command).rawValue, default: []].formUnion(json.keys)
     }
 }
 
