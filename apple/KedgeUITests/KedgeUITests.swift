@@ -102,8 +102,14 @@ final class KedgeUITests: XCTestCase {
         let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(generate.isEnabled, "editor loaded")
-        generate.click()
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
+        // Escape closes the generator, not the editor with it.
+        generate.click()
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Escape closes the generator")
+        XCTAssertTrue(app.element("editor.cancel").exists, "the editor stays open")
+        generate.click()
         XCTAssertTrue(use.waitForExistence(timeout: 5))
         // By coordinate: the popover hangs off the editor's form in the accessibility
         // tree, and a plain click() first tries to scroll that form, which fails.
@@ -298,6 +304,12 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(banner.shownText.contains("moved or deleted"), "banner: \(banner.debugDescription)")
         XCTAssertTrue(app.element("banner.saveCopy").exists)
         XCTAssertTrue(app.element("banner.discard").exists)
+        // The banner moves the content down instead of covering it (it once
+        // hid the sidebar's first row and the entry list's header).
+        let allEntries = app.element("sidebar").staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch
+        XCTAssertTrue(allEntries.exists)
+        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, banner.frame.maxY, "sidebar below the banner")
+        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, banner.frame.maxY, "entry list below the banner")
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
     }
 }

@@ -92,7 +92,6 @@ final class ScreenshotTests: XCTestCase {
                 app.typeKey(.escape, modifierFlags: [])
                 _ = popover.waitForNonExistence(timeout: 5)
             }
-            // Escape may have closed the editor along with the popover.
             let cancel = app.element("editor.cancel")
             if cancel.waitForExistence(timeout: 2) { cancel.click() }
             _ = app.element("editor.title").waitForNonExistence(timeout: 5)
