@@ -134,8 +134,8 @@ private let noKeys = DatabaseKeys(documents: { [] })
     }
 
     @Test func remainderOfLargeNumbers() {
-        // 2^64 + 5 mod 2^32 + 15 = 220, and a number smaller than the modulus stays.
-        #expect(BigEndian.trimmed(BigEndian.remainder([1, 0, 0, 0, 0, 0, 0, 0, 5], [1, 0, 0, 0, 15])) == [220])
+        // 2^64 + 5 mod 2^32 + 15 = 230 (2^32 ≡ −15, so 2^64 ≡ 225), and a number smaller than the modulus stays.
+        #expect(BigEndian.trimmed(BigEndian.remainder([1, 0, 0, 0, 0, 0, 0, 0, 5], [1, 0, 0, 0, 15])) == [230])
         #expect(BigEndian.trimmed(BigEndian.remainder([0x7F, 0xFF], [0x80, 0x00])) == [0x7F, 0xFF])
     }
 
