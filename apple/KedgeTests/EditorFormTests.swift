@@ -126,24 +126,23 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         plain.icon = .standard(1)
         #expect(plain.changes.isEmpty)
         plain.icon = .standard(66)
-        #expect(plain.changes == EntryChanges(icon: 66))
+        #expect(plain.changes == EntryChanges(customIcon: "", icon: 66))
 
-        // A custom icon goes with a standard one chosen, as in KeePass; the
-        // one under it shows again if it is chosen.
+        // A custom icon goes when a standard one is chosen, as in KeePass.
         var custom = loaded(icon: 1, customIcon: "icon-1")
         #expect(custom.icon == .custom("icon-1") && custom.standardIcon == 1)
         #expect(custom.changes.isEmpty)
         custom.icon = .standard(1)
-        #expect(custom.changes == EntryChanges(customIcon: ""))
+        #expect(custom.changes == EntryChanges(customIcon: "", icon: 1))
         custom.icon = .standard(66)
         #expect(custom.changes == EntryChanges(customIcon: "", icon: 66))
 
-        // A new entry gets the icon the engine would give it unless another is chosen.
+        // A new entry shows the icon the engine will give it, and sends one only if chosen.
         var new = EditorForm.new(defaultUserName: "", icon: 1)
         #expect(new.icon == .standard(1))
         #expect(new.changes.customIcon == nil && new.changes.customIconPng == nil && new.changes.icon == nil)
         new.icon = .standard(0)
-        #expect(new.changes.icon == 0)
+        #expect(new.changes.icon == 0 && new.changes.customIcon == "")
         new.icon = .image(image)
         #expect(new.changes.customIconPng == png)
     }

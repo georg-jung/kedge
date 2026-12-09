@@ -146,9 +146,9 @@ struct EditorForm {
         if expires && expiry != originalExpiry { changes.expiry = expiry }
         if icon != originalIcon {
             switch icon {
-            case .standard(let id):
-                if id != standardIcon { changes.icon = id }
-                if case .custom = originalIcon { changes.customIcon = "" }
+            case .standard(let id): // as KeePass's dialog: a standard icon removes the custom one
+                changes.icon = id
+                changes.customIcon = ""
             case .custom(let id): changes.customIcon = id
             case .image(let new): changes.customIconPng = new.png
             }
