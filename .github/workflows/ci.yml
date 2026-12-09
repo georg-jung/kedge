@@ -131,6 +131,8 @@ jobs:
           test -f "$APPEX/Contents/MacOS/../../../../Frameworks/libKedgeEngine.dylib"
           test ! -e "$APPEX/Contents/Frameworks/libKedgeEngine.dylib"
           plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APPEX/Contents/Info.plist"
+          # The app icon (Kedge/AppIcon.icon) is compiled, not copied as a folder.
+          test ! -e "$APP/Contents/Resources/AppIcon.icon"
           du -sh "$APP"
       # End-to-end UI tests. The app is ad-hoc signed without the sandbox (an
       # ad-hoc build with a new signature would ask for access to its own

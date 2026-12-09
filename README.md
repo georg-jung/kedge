@@ -1,6 +1,7 @@
 # Kedge
 
-A native macOS client for KeePass databases: polished, fast, and at home on the Mac, with your data in KDBX.
+**Your passwords, at home on the Mac.**
+Native to macOS, built for KeePass databases (KDBX).
 
 - **Mac-native.** Swift, SwiftUI and AppKit. Apple silicon only, App Sandbox from day one, and no background polling.
 - **KeePass-compatible.** Reads KDBX 3.1 and 4.x and writes exactly what KeePass 2.62 writes (KDBX 4.x), using the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
@@ -38,7 +39,7 @@ scripts/                build and maintenance scripts
 
 ## Building
 
-Requirements: macOS 15+ on Apple silicon, Xcode 16+, the .NET 10 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Requirements: macOS 15+ on Apple silicon, Xcode 26+, the .NET 10 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
 make engine      # Native AOT build of libKedgeEngine.dylib into build/engine/
@@ -65,3 +66,7 @@ On a Mac, `make app-test` runs the app's unit tests and `make ui-test` the end-t
 ## License
 
 Kedge is free software under the **GNU General Public License, version 2 or later** (see [LICENSE](LICENSE)), the same terms as KeePassLib (© Dominik Reichl), which it embeds.
+
+### Name and logo
+
+The name "Kedge" and the Kedge logo and app icon identify this project. The GPL covers the code and grants no rights to them as marks. You may use them to refer to Kedge and to distribute unmodified builds. If you distribute a modified version, give it a different name and a different icon, so that nobody mistakes it for Kedge.
