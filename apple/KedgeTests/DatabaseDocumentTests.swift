@@ -528,13 +528,13 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(source.data == theirs) // nothing written
         #expect(document.lastMergeNote != nil)
 
-        // It's the new base: the next edit saves without another merge.
+        // It's the new base: the next edit saves without a merge.
         await add("Mine", to: document)
         #expect(document.lastMergeNote == nil)
         #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
     }
 
-    @Test func ourOwnWriteIsNotMergedBack() async throws {
+    @Test func ourOwnWriteIsNotLoadedBack() async throws {
         let source = MemorySource(try await newDatabase())
         let document = try await unlocked(source)
         await add("Mine", to: document)
@@ -577,26 +577,31 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         await source.readGate.close()
         let reload = Task { await document.reloadIfChanged() }
         await source.readGate.waitForHeldWrite()
-        await add("Mine", to: document)
+        let edit = Task { await add("Mine", to: document) }
+        while document.editsInFlight == 0 { await Task.yield() } // waiting for the check
         await source.readGate.open()
         await reload.value
+        await edit.value
         #expect(document.phase == .unlocked)
         #expect(document.hasUnsavedChanges)
         guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
     }
 
-    /// An edit while the check reads the file: its save merges the other
-    /// version, and the check then finds our own write.
-    @Test func anEditDuringACheckIsSavedWithBoth() async throws {
+    /// An edit while a version saved elsewhere is loaded waits for it, and
+    /// goes into the new version.
+    @Test func anEditDuringAReloadGoesIntoTheNewVersion() async throws {
         let source = MemorySource(try await newDatabase())
         let document = try await unlocked(source)
         try await addElsewhere("Theirs", to: source)
         await source.readGate.close()
         let reload = Task { await document.reloadIfChanged() }
         await source.readGate.waitForHeldWrite()
-        await add("Mine", to: document)
+        let edit = Task { await add("Mine", to: document) }
+        while document.editsInFlight == 0 { await Task.yield() }
+        #expect(document.snapshot?.entries.isEmpty == true) // not applied yet
         await source.readGate.open()
         await reload.value
+        await edit.value
         #expect(!document.hasUnsavedChanges)
         #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
         #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
@@ -616,8 +621,9 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(document.snapshot?.entries.map(\.title) == ["Theirs"])
     }
 
-    /// A change reported while a save is running is checked after it, on its own.
-    /// Here the other app overwrote our save without merging.
+    /// A change reported while a save is running is checked after it, on its
+    /// own. The other app overwrote our save without merging: the file is the
+    /// truth, as when Kedge isn't running.
     @Test func aChangeReportedDuringASaveIsCheckedAfterIt() async throws {
         let source = MemorySource(try await newDatabase())
         let document = try await unlocked(source)
@@ -632,14 +638,9 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         await source.gate.open()
         await edit.value
 
-        // "Theirs" overwrote "Mine" without merging: the merge keeps "Mine",
-        // so it differs from the file and is saved.
-        try await waitUntil {
-            guard !document.hasUnsavedChanges else { return false }
-            return (try? await storedTitles(source.data)) == ["Mine", "Theirs"]
-        }
-        #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
-        #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
+        try await waitUntil { document.snapshot?.entries.map(\.title) == ["Theirs"] }
+        #expect(document.snapshot?.entries.map(\.title) == ["Theirs"])
+        #expect(try await storedTitles(source.data) == ["Theirs"])
         #expect(!document.hasUnsavedChanges)
     }
 

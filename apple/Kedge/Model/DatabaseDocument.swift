@@ -128,10 +128,12 @@ final class DatabaseDocument {
         }
     }
 
-    /// Reports changes to the file while unlocked (see `reloadIfChanged`).
-    @ObservationIgnored private var observation: (any SourceObservation)?
-    @ObservationIgnored private var isReloading = false
-    /// A change was reported while a check or a save ran: check again after it.
+    /// Stops the reports of changes to the file, which run while unlocked
+    /// (see `reloadIfChanged`).
+    @ObservationIgnored private var stopObserving: (@Sendable () -> Void)?
+    /// The running check for changes made elsewhere; edits wait for it.
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// A change was reported while it couldn't be checked: check after that.
     @ObservationIgnored private var recheckPending = false
 
     /// Lock All is waiting for this document to lose nothing by locking.
@@ -238,9 +240,9 @@ final class DatabaseDocument {
     /// lost: callers only lock when there are none, or to discard them.
     func lock() {
         generation &+= 1
-        observation?.stop()
-        observation = nil
-        isReloading = false
+        stopObserving?()
+        stopObserving = nil
+        reloadTask = nil
         recheckPending = false
         session = nil
         saveTask = nil
@@ -299,7 +301,7 @@ final class DatabaseDocument {
     /// safe because saving merges instead of overwriting.
     @discardableResult
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
-        guard let session else { return nil }
+        guard session != nil else { return nil }
         let gen = generation
         // A lock waiting for this edit: it may change nothing, fail, or be saved.
         defer { if gen == generation { lockIfRequested() } }
@@ -308,6 +310,10 @@ final class DatabaseDocument {
         // another waiter on that save (the quit guard) would see a saved
         // document as still busy.
         editsInFlight += 1
+        // A version saved elsewhere may be replacing the session's: the edit
+        // goes to the new one.
+        if let reloadTask { await reloadTask.value }
+        guard gen == generation, let session else { return nil }
         let result: CommandResult
         do {
             result = try await session.apply(command)
@@ -437,45 +443,48 @@ final class DatabaseDocument {
     // MARK: - Changes made elsewhere
 
     private func observeSource() {
-        observation?.stop()
-        observation = source.observeChanges { [weak self] in
+        stopObserving?()
+        stopObserving = source.observeChanges { [weak self] in
             Task { @MainActor [weak self] in await self?.reloadIfChanged() }
         }
     }
 
     /// The file may have changed outside Kedge: its file presenter reported a
-    /// change, or the app became active. A new version is merged in with
-    /// KeePassLib's Synchronize, as when saving. With no local changes, which
-    /// is the usual case, the result is that version, and nothing is written.
-    /// Only if the merge kept something the file lacks (it was overwritten
-    /// without merging, or a backup was put back) is the result saved. With
-    /// local changes, the save that is due merges.
-    /// One check at a time. A change reported meanwhile, during a save or
-    /// while an entry editor is open (whose entry could change under it), is
-    /// checked after it.
+    /// change, or the app became active. With no unsaved changes, a new
+    /// version replaces the session's (KeePassXC reloads the same way): the
+    /// file is the truth, and nothing is written. With unsaved changes, the
+    /// save that is due merges it. Edits wait while a version is loaded.
+    /// One check at a time. A change reported meanwhile, while saving, with
+    /// unsaved changes or while an entry editor is open (whose entry could
+    /// change under it), is checked after that.
     func reloadIfChanged() async {
         guard phase == .unlocked, session != nil else { return }
-        guard !isReloading, saveTask == nil, !editorOpen else {
+        guard reloadTask == nil, !mayNotReload else {
             recheckPending = true
             return
         }
         let gen = generation
-        isReloading = true
-        defer { if gen == generation { isReloading = false } }
-        repeat {
-            recheckPending = false
-            await reloadOnce(generation: gen)
-        } while recheckPending && gen == generation && saveTask == nil
+        let task = Task {
+            repeat {
+                recheckPending = false
+                await reloadOnce(generation: gen)
+            } while recheckPending && gen == generation && !mayNotReload
+            if gen == generation { reloadTask = nil }
+        }
+        reloadTask = task
+        await task.value
     }
 
+    private var mayNotReload: Bool { saveTask != nil || mustNotClose || editorOpen }
+
     private func reloadOnce(generation gen: Int) async {
-        guard let session, !hasUnsavedChanges, editsInFlight == 0, let base = baseVersion else { return }
-        // Moved or deleted: saving deals with that, when there is something to save.
-        // Our own write (a save that ran meanwhile) isn't a change.
-        guard let current = try? await source.read(), gen == generation, current.version != baseVersion else { return }
-        let differs: Bool
+        guard let session, !mayNotReload, let base = baseVersion else { return }
+        // Moved or deleted: saving deals with that, when there is something to
+        // save. Nothing else changes the session meanwhile: edits wait for
+        // this, and saves need edits.
+        guard let current = try? await source.read(), gen == generation, current.version != base else { return }
         do {
-            differs = try await session.merge(current.data)
+            try await session.reload(current.data)
         } catch EngineError.invalidKey {
             if gen == generation {
                 lockForChange(String(localized: "The database was changed elsewhere with another password or key file. Unlock it with that one."))
@@ -490,27 +499,26 @@ final class DatabaseDocument {
             // Most likely caught mid-write (a sync client writing in place):
             // the change reported at the end of that write reads it whole.
             let error = error as NSError
-            Self.log.notice("Couldn't merge a changed file: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+            Self.log.notice("Couldn't load a changed file: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
             return
         }
         guard gen == generation else { return }
-        if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
-        // A save meanwhile stored a newer version, with this one merged in.
-        guard gen == generation, baseVersion == base else { return }
         baseVersion = current.version
-        lastMergeNote = String(localized: "Merged changes from another app.")
+        lastMergeNote = String(localized: "Loaded changes from another app.")
+        if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
         await copyForAutoFill(current.data)
-        guard differs, gen == generation else { return }
-        changeCount += 1
-        await save()
     }
 
     /// The file changed in a way Kedge doesn't merge (docs/architecture.md
     /// §5.2): show the lock screen, which says why, to unlock the new
-    /// version. Only when that loses nothing. Otherwise the next save stops
-    /// and offers a copy, as for any save.
+    /// version. Only when that loses nothing: with an edit waiting or an
+    /// editor open, checked again after it. Unsaved changes stay; their
+    /// save stops and offers a copy, as for any save.
     private func lockForChange(_ message: String) {
-        guard !mustNotClose else { return }
+        guard !mustNotClose, !editorOpen else {
+            recheckPending = true
+            return
+        }
         lock()
         error = message
     }

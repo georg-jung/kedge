@@ -40,8 +40,9 @@ struct LocalFileSource: DatabaseSource {
         }
     }
 
-    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (any SourceObservation)? {
-        FilePresenter(url: url, onChange: onChange)
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)? {
+        let presenter = FilePresenter(url: url, onChange: onChange)
+        return { presenter.stop() }
     }
 
     /// Writes a new database file. Only for New Database, where the user
@@ -81,7 +82,7 @@ struct LocalFileSource: DatabaseSource {
 /// other apps, coordinated or not. No polling. Registered until `stop()`.
 /// It presents the path, not a moved file: the document follows moves when
 /// saving (through the bookmark) and observes the new place then.
-final class FilePresenter: NSObject, NSFilePresenter, SourceObservation, @unchecked Sendable {
+private final class FilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue: OperationQueue = {
         let queue = OperationQueue()
