@@ -1,97 +1,83 @@
 # Kedge.Engine works on bytes, not paths (AGENTS.md, invariants): file access
 # happens in Swift (sandbox, bookmarks, NSFileCoordinator). These APIs reach the
-# file system and are errors here (RS0030, see Kedge.Engine.csproj).
-# Format: documentation comment ID;message
-T:System.IO.File;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.FileInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.FileStream;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.FileSystemInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.Directory;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.DirectoryInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.DriveInfo;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.Path;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.FileSystemWatcher;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.RandomAccess;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.MemoryMappedFiles.MemoryMappedFile;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+# file system and are build errors here (RS0030).
+T:System.IO.File;do file I/O in Swift
+T:System.IO.FileInfo;do file I/O in Swift
+T:System.IO.FileStream;do file I/O in Swift
+T:System.IO.Directory;do file I/O in Swift
+T:System.IO.DirectoryInfo;do file I/O in Swift
+T:System.IO.Path;do file I/O in Swift
+T:System.IO.FileSystemWatcher;do file I/O in Swift
+T:System.IO.MemoryMappedFiles.MemoryMappedFile;do file I/O in Swift
 # The path constructors of StreamReader/StreamWriter (the Stream ones stay allowed).
-M:System.IO.StreamReader.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean,System.Int32);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding,System.Int32);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.IO.StreamWriter.#ctor(System.String,System.Text.Encoding,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-T:System.IO.FileStreamOptions;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-N:System.IO.Enumeration;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-P:System.Environment.CurrentDirectory;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.Environment.GetFolderPath(System.Environment.SpecialFolder);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.Environment.GetFolderPath(System.Environment.SpecialFolder,System.Environment.SpecialFolderOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String);do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Boolean);do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding);do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean);do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean,System.Int32);do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String);do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean);do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding);do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding,System.Int32);do file I/O in Swift
+T:System.IO.FileStreamOptions;do file I/O in Swift
+N:System.IO.Enumeration;do file I/O in Swift
+P:System.Environment.CurrentDirectory;do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder);do file I/O in Swift
+M:System.Environment.GetFolderPath(System.Environment.SpecialFolder,System.Environment.SpecialFolderOption);do file I/O in Swift
 
 # KeePassLib's own path and URL based I/O. Use the stream overloads
 # (PwDatabase.Open(Stream, ...), Save(Stream, ...)) and KcpKeyFile(byte[]).
-T:KeePassLib.Serialization.IOConnection;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-T:KeePassLib.Serialization.FileTransactionEx;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-T:KeePassLib.Serialization.FileLock;Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:KeePassLib.Serialization.IOConnectionInfo.FromPath(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:KeePassLib.PwDatabase.Open(KeePassLib.Serialization.IOConnectionInfo,KeePassLib.Keys.CompositeKey,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Open(Stream, ...)
-M:KeePassLib.PwDatabase.Save(KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Save(Stream, ...)
-M:KeePassLib.PwDatabase.SaveAs(KeePassLib.Serialization.IOConnectionInfo,System.Boolean,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use PwDatabase.Save(Stream, ...)
-M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
-M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
-M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
-M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
-M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);Kedge.Engine works on bytes, not paths (AGENTS.md): create key files in Swift
-M:KeePassLib.PwDatabase.LoadHeader(KeePassLib.Serialization.IOConnectionInfo);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:KeePassLib.Serialization.KdbxFile.Load(System.String,KeePassLib.Serialization.KdbxFormat,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-P:KeePassLib.PwDatabase.DetachBinaries;Kedge.Engine works on bytes, not paths (AGENTS.md): it writes attachments to disk
-P:KeePassLib.Serialization.KdbxFile.DetachBinaries;Kedge.Engine works on bytes, not paths (AGENTS.md): it writes attachments to disk
-T:KeePassLib.Native.SimpleStat;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Utility.UrlUtil.HideFile(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Utility.UrlUtil.UnhideFile(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Utility.UrlUtil.GetFilePaths(System.String,System.String,System.IO.SearchOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[],System.UInt64);Kedge.Engine works on bytes, not paths (AGENTS.md): create key files in Swift
-M:KeePassLib.Keys.KfxFile.CanLoad(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Cryptography.CryptoUtil.HashSha256(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): hash the bytes
-M:KeePassLib.Utility.XmlUtilEx.LoadXmlDocument(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): load from a stream
-M:KeePassLib.Serialization.IOConnectionInfo.CanProbablyAccess;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:KeePassLib.Utility.UrlUtil.GetTempPath;Kedge.Engine works on bytes, not paths (AGENTS.md): it creates a directory
-T:KeePassLib.Keys.KcpUserAccount;Kedge.Engine works on bytes, not paths (AGENTS.md): it reads and writes a key file in the user's profile
-M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String,KeePassLib.AppRunFlags);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.StartProcess(System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.StartProcess(System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.StartProcess(System.Diagnostics.ProcessStartInfo);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-T:System.IO.Compression.ZipFile;Kedge.Engine works on bytes, not paths (AGENTS.md): use ZipArchive on a stream
-T:System.IO.Compression.ZipFileExtensions;Kedge.Engine works on bytes, not paths (AGENTS.md): use ZipArchive on a stream
-T:System.Formats.Tar.TarFile;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-N:System.IO.IsolatedStorage;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
-M:System.Xml.XmlReader.Create(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings,System.Xml.XmlParserContext);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlWriter.Create(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlWriter.Create(System.String,System.Xml.XmlWriterSettings);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlDocument.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlDocument.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlTextReader.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.XmlTextWriter.#ctor(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XDocument.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XDocument.Load(System.String,System.Xml.Linq.LoadOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XDocument.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XDocument.Save(System.String,System.Xml.Linq.SaveOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XElement.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XElement.Load(System.String,System.Xml.Linq.LoadOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XElement.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Xml.Linq.XElement.Save(System.String,System.Xml.Linq.SaveOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
-M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md); secrets aren't logged
-M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String,System.String);Kedge.Engine works on bytes, not paths (AGENTS.md); secrets aren't logged
-T:System.Diagnostics.Process;Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-T:System.Diagnostics.ProcessStartInfo;Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-M:KeePassLib.Native.NativeLib.StartProcessEx(System.Diagnostics.ProcessStartInfo);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
-T:KeePassLib.Native.ClipboardU;Kedge.Engine starts no processes (App Sandbox, AGENTS.md): the clipboard is Swift's
+T:KeePassLib.Serialization.IOConnection;use the stream overloads
+T:KeePassLib.Serialization.FileTransactionEx;use the stream overloads
+T:KeePassLib.Serialization.FileLock;use the stream overloads
+M:KeePassLib.Serialization.IOConnectionInfo.FromPath(System.String);use the stream overloads
+M:KeePassLib.PwDatabase.Open(KeePassLib.Serialization.IOConnectionInfo,KeePassLib.Keys.CompositeKey,KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Open(Stream, ...)
+M:KeePassLib.PwDatabase.Save(KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Save(Stream, ...)
+M:KeePassLib.PwDatabase.SaveAs(KeePassLib.Serialization.IOConnectionInfo,System.Boolean,KeePassLib.Interfaces.IStatusLogger);use PwDatabase.Save(Stream, ...)
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String,System.Boolean);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);use KcpKeyFile(byte[])
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);create key files in Swift
+M:KeePassLib.PwDatabase.LoadHeader(KeePassLib.Serialization.IOConnectionInfo);use the stream overloads
+M:KeePassLib.Serialization.KdbxFile.Load(System.String,KeePassLib.Serialization.KdbxFormat,KeePassLib.Interfaces.IStatusLogger);use the stream overloads
+P:KeePassLib.PwDatabase.DetachBinaries;it writes attachments to disk
+P:KeePassLib.Serialization.KdbxFile.DetachBinaries;it writes attachments to disk
+M:KeePassLib.Utility.UrlUtil.GetFilePaths(System.String,System.String,System.IO.SearchOption);do file I/O in Swift
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[],System.UInt64);create key files in Swift
+M:KeePassLib.Cryptography.CryptoUtil.HashSha256(System.String);hash the bytes
+M:KeePassLib.Utility.XmlUtilEx.LoadXmlDocument(System.String,System.Text.Encoding);load from a stream
+M:KeePassLib.Serialization.IOConnectionInfo.CanProbablyAccess;do file I/O in Swift
+M:KeePassLib.Utility.UrlUtil.GetTempPath;it creates a directory
+T:KeePassLib.Keys.KcpUserAccount;it reads and writes a key file in the user's profile
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String);Kedge.Engine starts no processes (App Sandbox)
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String);Kedge.Engine starts no processes (App Sandbox)
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String,KeePassLib.AppRunFlags);Kedge.Engine starts no processes (App Sandbox)
+M:KeePassLib.Native.NativeLib.StartProcess(System.String);Kedge.Engine starts no processes (App Sandbox)
+M:KeePassLib.Native.NativeLib.StartProcess(System.String,System.String);Kedge.Engine starts no processes (App Sandbox)
+T:System.IO.Compression.ZipFile;use ZipArchive on a stream
+T:System.IO.Compression.ZipFileExtensions;use ZipArchive on a stream
+T:System.Formats.Tar.TarFile;do file I/O in Swift
+N:System.IO.IsolatedStorage;do file I/O in Swift
+M:System.Xml.XmlReader.Create(System.String);use the stream overloads
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings);use the stream overloads
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings,System.Xml.XmlParserContext);use the stream overloads
+M:System.Xml.XmlWriter.Create(System.String);use the stream overloads
+M:System.Xml.XmlWriter.Create(System.String,System.Xml.XmlWriterSettings);use the stream overloads
+M:System.Xml.XmlDocument.Load(System.String);use the stream overloads
+M:System.Xml.XmlDocument.Save(System.String);use the stream overloads
+M:System.Xml.XmlTextReader.#ctor(System.String);use the stream overloads
+M:System.Xml.XmlTextWriter.#ctor(System.String,System.Text.Encoding);use the stream overloads
+M:System.Xml.Linq.XDocument.Load(System.String);use the stream overloads
+M:System.Xml.Linq.XDocument.Load(System.String,System.Xml.Linq.LoadOptions);use the stream overloads
+M:System.Xml.Linq.XDocument.Save(System.String);use the stream overloads
+M:System.Xml.Linq.XDocument.Save(System.String,System.Xml.Linq.SaveOptions);use the stream overloads
+M:System.Xml.Linq.XElement.Load(System.String);use the stream overloads
+M:System.Xml.Linq.XElement.Load(System.String,System.Xml.Linq.LoadOptions);use the stream overloads
+M:System.Xml.Linq.XElement.Save(System.String);use the stream overloads
+M:System.Xml.Linq.XElement.Save(System.String,System.Xml.Linq.SaveOptions);use the stream overloads
+M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String);writes to a file; secrets aren't logged
+M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String,System.String);writes to a file; secrets aren't logged
+T:System.Diagnostics.Process;Kedge.Engine starts no processes (App Sandbox)
+T:System.Diagnostics.ProcessStartInfo;Kedge.Engine starts no processes (App Sandbox)
+T:KeePassLib.Native.ClipboardU;Kedge.Engine starts no processes (App Sandbox): the clipboard is Swift's

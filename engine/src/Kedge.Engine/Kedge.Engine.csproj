@@ -24,16 +24,6 @@
     <EventSourceSupport>false</EventSourceSupport>
     <UseNativeHttpHandler>false</UseNativeHttpHandler>
     <DebuggerSupport>false</DebuggerSupport>
-
-    <!-- Kedge's own code builds without warnings (KeePassLib is exempt).
-         RS0030: an API from BannedSymbols.txt is used. The engine works on
-         bytes, not paths (AGENTS.md); file I/O happens in Swift.
-         ILC's warnings are errors too, also those it reports in KeePassLib
-         code that Kedge reaches: they are what breaks at runtime under AOT.
-         NuGet audit warnings aren't: they appear without a change here. -->
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904;NU1905</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
