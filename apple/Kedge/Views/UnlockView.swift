@@ -11,9 +11,9 @@ struct UnlockView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
+            KedgeMark()
+                .fill(.tint)
+                .frame(width: 56, height: 56)
                 .accessibilityHidden(true)
             Text(document.displayName)
                 .font(.title2.bold())

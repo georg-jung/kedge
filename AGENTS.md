@@ -13,7 +13,7 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
    - Secrets aren't in snapshots and aren't logged. They're fetched one field at a time and wiped (`SecureBytes`).
    - App Sandbox on. No polling: work happens on user action or a system notification.
 4. **Keep it simple.** Kedge doesn't need to handle every edge case in-app. When a rare case can be handed to KeePass or KeePassXC with a clear message, prefer that to a new flow.
-5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. Merge PRs with rebase or a merge commit, not squash.
+5. **KeePassLib patches** are separate `KeePassLib patch:` commits that touch only `engine/upstream/` (see docs/upstream.md). Never mix them with Kedge code. A PR that contains patch commits is merged with rebase or a merge commit, so that the series survives; any other PR can be squashed.
 6. **The repository is public-facing.** Don't liken Kedge to commercial products or position it against them. Naming other projects as a reference or for interop is fine. No private or distribution deliberations in code, docs or commit messages.
 
 ## Test layers
@@ -39,7 +39,7 @@ Where a new test goes:
 
 ## Screenshots
 
-To see a UI change without a Mac, take screenshots of the main screens, light and dark: run the `Screenshots` workflow (`.github/workflows/screenshots.yml`) on the branch, or label the pull request `screenshots` to take them on each push. The PNGs are in the run's `screenshots` artifact; master's latest run has the "before" pictures (kept 14 days; else run it on master). Locally: `make screenshots` (into `build/screenshots`). A new screen goes into `ScreenshotTests` (`apple/KedgeUITests`).
+To see a UI change without a Mac, take screenshots of the main screens, light and dark: run the `Screenshots` workflow (`.github/workflows/screenshots.yml`) on the branch, or label the pull request `screenshots` to take them on each push. The PNGs are in the run's `screenshots` artifact; master's latest run has the "before" pictures (kept 14 days; else run it on master). Locally: `make screenshots` (into `build/screenshots`). A new screen goes into `ScreenshotTests` (`apple/KedgeUITests`). The artifact's `app-icon` folder has the app icon (`apple/Kedge/AppIcon.icon`) as the system draws it in each appearance (`scripts/render-icon-previews.sh`).
 
 ## Building
 

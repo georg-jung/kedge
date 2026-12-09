@@ -15,9 +15,9 @@ struct LauncherView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                Image(systemName: "key.horizontal.fill")
-                    .font(.system(size: 36))
-                    .foregroundStyle(.tint)
+                KedgeMark()
+                    .fill(.tint)
+                    .frame(width: 44, height: 44)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading) {
                     Text("Kedge").font(.largeTitle.bold())

@@ -102,13 +102,18 @@ final class KedgeUITests: XCTestCase {
         let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(generate.isEnabled, "editor loaded")
-        generate.click()
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
+        // Escape closes the generator, not the editor with it.
+        generate.click()
         XCTAssertTrue(use.waitForExistence(timeout: 5))
-        // By coordinate: the popover hangs off the editor's form in the accessibility
-        // tree, and a plain click() first tries to scroll that form, which fails.
-        use.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Use fills the password and closes the generator")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Escape closes the generator")
+        XCTAssertFalse(app.element("editor.cancel").waitForNonExistence(timeout: 1), "the editor stays open")
+        generate.click()
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        // Return is Use Password (the editor's Save doesn't take it meanwhile).
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Return uses the password and closes the generator")
         app.fillEditor(userName: "someone")
         await eventually("edit saved, with the generated password (20 characters by default)") {
             let entry = try await db.read().entries(titled: "Bank").first
@@ -298,6 +303,15 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(banner.shownText.contains("moved or deleted"), "banner: \(banner.debugDescription)")
         XCTAssertTrue(app.element("banner.saveCopy").exists)
         XCTAssertTrue(app.element("banner.discard").exists)
+        // The banner moves the content down instead of covering it (it once
+        // hid the sidebar's first row and the entry list's header).
+        let bar = app.element("banner")
+        let allEntries = app.element("sidebar").staticTexts.matching(NSPredicate(format: "label == 'All Entries' OR value == 'All Entries'")).firstMatch
+        XCTAssertTrue(allEntries.exists)
+        // Within 2 points: the entry list's frame reaches 1 point under the
+        // bar's bottom line. Covered, the rows were 20 points and more under it.
+        XCTAssertGreaterThanOrEqual(allEntries.frame.minY, bar.frame.maxY - 2, "sidebar below the banner")
+        XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, bar.frame.maxY - 2, "entry list below the banner")
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
 
         continueAfterFailure = true // every finding, not just the first

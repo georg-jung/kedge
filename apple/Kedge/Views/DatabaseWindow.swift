@@ -37,6 +37,26 @@ struct DatabaseContentView: View {
     @Bindable var document: DatabaseDocument
 
     var body: some View {
+        // Above the content rather than a safe area inset: the split view's
+        // columns don't all honour an inset, and the sidebar and the entry
+        // list's header ended up under the banner.
+        VStack(spacing: 0) {
+            if document.needsAttention {
+                SaveProblemBanner(document: document)
+            }
+            content
+        }
+        .navigationTitle(document.displayName)
+        .navigationSubtitle(document.statusLine)
+        .focusedSceneValue(\.database, document)
+        .background(WindowObserver(document: document))
+        // The window stays open until everything is saved: briefly while an
+        // autosave runs, and after a failed save until the user retries,
+        // saves a copy and discards, or discards the changes.
+        .windowDismissBehavior(document.mustNotClose ? .disabled : .automatic)
+    }
+
+    private var content: some View {
         Group {
             switch document.phase {
             case .locked, .unlocking:
@@ -52,19 +72,6 @@ struct DatabaseContentView: View {
                     }
             }
         }
-        .safeAreaInset(edge: .top) {
-            if document.needsAttention {
-                SaveProblemBanner(document: document)
-            }
-        }
-        .navigationTitle(document.displayName)
-        .navigationSubtitle(document.statusLine)
-        .focusedSceneValue(\.database, document)
-        .background(WindowObserver(document: document))
-        // The window stays open until everything is saved: briefly while an
-        // autosave runs, and after a failed save until the user retries,
-        // saves a copy and discards, or discards the changes.
-        .windowDismissBehavior(document.mustNotClose ? .disabled : .automatic)
     }
 }
 
@@ -121,6 +128,8 @@ private struct SaveProblemBanner: View {
         .padding(.vertical, 6)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner")
         .alert("Couldn't Save a Copy", isPresented: Binding(get: { copyError != nil }, set: { if !$0 { copyError = nil } })) {
             Button("OK") { copyError = nil }
         } message: {
