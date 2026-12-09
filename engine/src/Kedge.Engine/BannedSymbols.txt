@@ -13,8 +13,22 @@ T:System.IO.Path;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O
 T:System.IO.FileSystemWatcher;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 T:System.IO.RandomAccess;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 T:System.IO.MemoryMappedFiles.MemoryMappedFile;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+# The path constructors of StreamReader/StreamWriter (the Stream ones stay allowed).
 M:System.IO.StreamReader.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean,System.Int32);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamReader.#ctor(System.String,System.Text.Encoding,System.Boolean,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 M:System.IO.StreamWriter.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Boolean,System.Text.Encoding,System.Int32);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.IO.StreamWriter.#ctor(System.String,System.Text.Encoding,System.IO.FileStreamOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+T:System.IO.FileStreamOptions;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+N:System.IO.Enumeration;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 P:System.Environment.CurrentDirectory;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 M:System.Environment.GetFolderPath(System.Environment.SpecialFolder);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 M:System.Environment.GetFolderPath(System.Environment.SpecialFolder,System.Environment.SpecialFolderOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
@@ -33,3 +47,11 @@ M:KeePassLib.Keys.KcpKeyFile.#ctor(System.String,System.Boolean);Kedge.Engine wo
 M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
 M:KeePassLib.Keys.KcpKeyFile.#ctor(KeePassLib.Serialization.IOConnectionInfo,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): use KcpKeyFile(byte[])
 M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[]);Kedge.Engine works on bytes, not paths (AGENTS.md): create key files in Swift
+M:KeePassLib.PwDatabase.LoadHeader(KeePassLib.Serialization.IOConnectionInfo);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:KeePassLib.Serialization.KdbxFile.Load(System.String,KeePassLib.Serialization.KdbxFormat,KeePassLib.Interfaces.IStatusLogger);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+P:KeePassLib.PwDatabase.DetachBinaries;Kedge.Engine works on bytes, not paths (AGENTS.md): it writes attachments to disk
+P:KeePassLib.Serialization.KdbxFile.DetachBinaries;Kedge.Engine works on bytes, not paths (AGENTS.md): it writes attachments to disk
+T:KeePassLib.Native.SimpleStat;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Utility.UrlUtil.HideFile(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Utility.UrlUtil.UnhideFile(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Utility.UrlUtil.GetFilePaths(System.String,System.String,System.IO.SearchOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
