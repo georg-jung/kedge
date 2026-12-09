@@ -248,26 +248,17 @@ struct BrowserView: View {
     }
 
     private var listQuery: ListQuery {
+        // Recently Modified has an order of its own, so that re-sorting
+        // there leaves the other views alone.
         ListQuery(search: BrowserLogic.searchTerms(searchText), selection: sidebarSelection,
-                  sortOrder: sortOrderBinding.wrappedValue)
+                  sortOrder: sidebarSelection == .recentlyModified ? recentSortOrder : sortOrder)
     }
 
     private func updateSections() {
-        sections = makeSections()
-        listed = listQuery
-    }
-
-    private var isRecent: Bool { sidebarSelection == .recentlyModified }
-
-    /// Recently Modified has an order of its own, so that re-sorting there
-    /// leaves the other views alone.
-    private var sortOrderBinding: Binding<[KeyPathComparator<EntryRow>]> {
-        isRecent ? $recentSortOrder : $sortOrder
-    }
-
-    private func makeSections() -> [EntrySection] {
-        BrowserLogic.sections(index: index, search: searchText, selection: sidebarSelection,
-                              sortOrder: sortOrderBinding.wrappedValue)
+        let query = listQuery
+        sections = BrowserLogic.sections(index: index, search: searchText, selection: query.selection,
+                                         sortOrder: query.sortOrder)
+        listed = query
     }
 }
 

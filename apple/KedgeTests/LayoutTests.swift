@@ -349,7 +349,7 @@ struct LayoutTests {
         let table = try #require(entryTable())
 
         try await add("Bank", "bob")
-        #expect(await hosted.wait { table.numberOfRows == 3 }, "new entry listed")
+        #expect(await hosted.wait { entryTable()?.numberOfRows == 3 }, "new entry listed")
         #expect(entryTable() === table, "a change to the database made a new table")
 
         let byUserName = try #require(table.tableColumns.compactMap(\.sortDescriptorPrototype)
