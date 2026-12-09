@@ -313,5 +313,73 @@ final class KedgeUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(allEntries.frame.minY, bar.frame.maxY - 2, "sidebar below the banner")
         XCTAssertGreaterThanOrEqual(app.element("entries").frame.minY, bar.frame.maxY - 2, "entry list below the banner")
         XCTAssertFalse(FileManager.default.fileExists(atPath: db.url.path), "nothing was written back blindly")
+
+        continueAfterFailure = true // every finding, not just the first
+        try app.auditAccessibility("save paused banner")
+    }
+
+    /// The system's accessibility audit (labels, hit regions, parent/child,
+    /// actions; not contrast) on the main screens, in one launch. Each audit
+    /// covers every window on screen, so one screen above another (a sheet,
+    /// a popover) covers both. The banner is audited in
+    /// testADeletedFilePausesSavingAndOffersACopy.
+    func testAccessibilityAuditOfMainScreens() async throws {
+        let db = try await TestDatabase.makeDemo()
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        continueAfterFailure = true // every screen's findings, not just the first
+
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        // One audit for the browser: search active, an entry selected.
+        app.searchFields.firstMatch.replaceText("git")
+        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
+        app.row("GitHub").click()
+        XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
+        try app.auditAccessibility("browser, search and entry selected")
+        app.element("search.clear").click()
+        XCTAssertTrue(app.element("search.summary").waitForNonExistence(timeout: 5))
+
+        app.row("GitHub").click()
+        app.element("detail.history").click()
+        let restore = app.element("history.restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        try app.auditAccessibility("history")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+
+        app.typeKey("e", modifierFlags: .command)
+        let generate = app.element("editor.generate")
+        XCTAssertTrue(generate.waitForExistence(timeout: 10))
+        let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        app.element("editor.showPassword").click()
+        XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
+        generate.click()
+        let use = app.buttons.matching(identifier: "generator.use").firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        try app.auditAccessibility("editor with the password shown, generator popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        let cancel = app.element("editor.cancel")
+        cancel.click()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+
+        // Locked first, so the browser isn't audited again behind the generator.
+        app.typeKey("l", modifierFlags: .command)
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        app.dismissAutoFill()
+        app.typeKey("g", modifierFlags: [.command, .option])
+        let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
+        XCTAssertTrue(generator.waitForExistence(timeout: 5))
+        try app.auditAccessibility("unlock, generator window")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
+
+        app.typeKey("n", modifierFlags: [.command, .option])
+        let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
+        XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))
+        // The launcher under it is audited too.
+        try app.auditAccessibility("new database and launcher", ignoringParentChildWithoutElement: true)
     }
 }

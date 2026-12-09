@@ -39,6 +39,7 @@ struct LauncherView: View {
                         }
                     }
                 }
+                .accessibilityLabel("Recent Databases")
                 .frame(height: 220)
             }
 

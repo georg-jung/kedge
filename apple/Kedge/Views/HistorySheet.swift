@@ -27,6 +27,7 @@ struct HistorySheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .accessibilityLabel("Versions")
                 .frame(minWidth: 180, idealWidth: 220)
                 Group {
                     if let selection, versions.indices.contains(selection) {

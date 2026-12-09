@@ -24,6 +24,7 @@ struct PasswordGeneratorView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(password == nil)
                         .accessibilityIdentifier("generator.use")
+                        .layoutTag("generator.use")
                 }
                 .padding()
             }
@@ -61,16 +62,18 @@ struct PasswordGeneratorView: View {
                         .font(password == nil ? .body : .body.monospaced())
                         .foregroundStyle(password == nil ? .secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { regenerate() } label: { Image(systemName: "arrow.clockwise") }
+                    Button { regenerate() } label: { Label("Generate Another", systemImage: "arrow.clockwise") }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
                         .disabled(password == nil)
                         .help("Generate Another")
                     if onUse == nil {
-                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Image(systemName: "doc.on.doc") }
-                        .buttonStyle(.borderless)
-                        .keyboardShortcut(.defaultAction) // Return copies
-                        .disabled(password == nil)
-                        .help("Copy (Return)")
+                        Button { if let password { Pasteboard.copy(password, secret: true) } } label: { Label("Copy", systemImage: "doc.on.doc") }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .keyboardShortcut(.defaultAction) // Return copies
+                            .disabled(password == nil)
+                            .help("Copy (Return)")
                     }
                 }
                 if password != nil {

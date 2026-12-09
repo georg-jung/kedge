@@ -112,6 +112,7 @@ private struct SaveProblemBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .symbolRenderingMode(.multicolor)
+                .accessibilityHidden(true) // the message says it
             Text(message)
                 .accessibilityIdentifier("banner.message")
                 .fixedSize(horizontal: false, vertical: true)

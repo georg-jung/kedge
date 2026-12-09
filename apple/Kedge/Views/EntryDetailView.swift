@@ -86,10 +86,14 @@ struct EntryDetailView: View {
                 Section("Attachments") {
                     ForEach(entry.attachments) { attachment in
                         LabeledContent(attachment.name) {
+                            let size = attachment.size.formatted(.byteCount(style: .file))
                             HStack {
-                                Text(attachment.size.formatted(.byteCount(style: .file)))
+                                Text(size)
                                     .foregroundStyle(.secondary)
-                                Button { Task { await showPreview(attachment) } } label: { Image(systemName: "eye") }
+                                    .accessibilityLabel("Size")
+                                    .accessibilityValue(size)
+                                Button { Task { await showPreview(attachment) } } label: { Label("Preview", systemImage: "eye") }
+                                    .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)
                                     .help("Preview")
                                     .accessibilityIdentifier("detail.preview")
@@ -101,7 +105,8 @@ struct EntryDetailView: View {
                                             .frame(width: 560, height: 440)
                                             .accessibilityIdentifier("detail.inlinePreview")
                                     }
-                                Button { Task { await save(attachment) } } label: { Image(systemName: "square.and.arrow.down") }
+                                Button { Task { await save(attachment) } } label: { Label("Save As…", systemImage: "square.and.arrow.down") }
+                                    .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)
                                     .help("Save As…")
                             }
@@ -267,12 +272,14 @@ private struct FieldRow: View {
                 Spacer()
                 if field.protected {
                     Button { Task { await reveal() } } label: {
-                        Image(systemName: revealedValue == nil ? "eye" : "eye.slash")
+                        revealedValue == nil ? Label("Reveal", systemImage: "eye") : Label("Hide", systemImage: "eye.slash")
                     }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help(revealedValue == nil ? "Reveal" : "Hide")
                 }
-                Button { Task { await copy() } } label: { Image(systemName: "doc.on.doc") }
+                Button { Task { await copy() } } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help("Copy")
             }
