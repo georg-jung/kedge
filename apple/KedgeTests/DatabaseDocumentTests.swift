@@ -89,6 +89,15 @@ final class MemorySource: DatabaseSource, @unchecked Sendable {
 }
 
 private let password = "correct horse"
+
+/// For what happens in a task the document starts itself: waits up to 5 s.
+@MainActor
+private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
+    for _ in 0..<500 {
+        if await condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
 private let fastKdf = CreateOptions(name: "Test", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2)
 
 private func newDatabase(password: String = password) async throws -> Data {
@@ -549,24 +558,66 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         #expect(document.phase == .unlocked)
     }
 
-    /// With unsaved changes, locking would drop them: the document stays as
-    /// it is, and saving stops with the usual way out.
-    @Test func aChangeWithAnotherKeyDoesNotLockOverUnsavedChanges() async throws {
+    /// Same database, same key, but a new one: not merged either.
+    @Test func anotherDatabaseLocks() async throws {
         let source = MemorySource(try await newDatabase())
         let document = try await unlocked(source)
-        source.failNextWrite(with: CocoaError(.fileWriteUnknown))
-        await add("Mine", to: document)
-        #expect(document.hasUnsavedChanges)
-        source.data = try await newDatabase(password: "other")
-
+        source.data = try await newDatabase()
         await document.reloadIfChanged()
+        #expect(document.phase == .locked)
+        #expect(document.error != nil)
+    }
+
+    /// An edit while the check reads the file: locking would drop it, so the
+    /// document stays as it is, and saving stops with the usual way out.
+    @Test func aChangeWithAnotherKeyDoesNotLockOverAnEditMeanwhile() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.data = try await newDatabase(password: "other")
+        await source.readGate.close()
+        let reload = Task { await document.reloadIfChanged() }
+        await source.readGate.waitForHeldWrite()
+        await add("Mine", to: document)
+        await source.readGate.open()
+        await reload.value
         #expect(document.phase == .unlocked)
         #expect(document.hasUnsavedChanges)
-        await document.retrySave()
         guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
     }
 
+    /// An edit while the check reads the file: its save merges the other
+    /// version, and the check then finds our own write.
+    @Test func anEditDuringACheckIsSavedWithBoth() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        try await addElsewhere("Theirs", to: source)
+        await source.readGate.close()
+        let reload = Task { await document.reloadIfChanged() }
+        await source.readGate.waitForHeldWrite()
+        await add("Mine", to: document)
+        await source.readGate.open()
+        await reload.value
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
+        #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
+    }
+
+    /// The entry being edited could change under the editor: the check waits
+    /// until it closes.
+    @Test func aChangeWaitsForTheEditorToClose() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        document.editorOpened()
+        try await addElsewhere("Theirs", to: source)
+        await document.reloadIfChanged()
+        #expect(document.snapshot?.entries.isEmpty == true)
+        document.editorClosed()
+        try await waitUntil { document.snapshot?.entries.map(\.title) == ["Theirs"] }
+        #expect(document.snapshot?.entries.map(\.title) == ["Theirs"])
+    }
+
     /// A change reported while a save is running is checked after it, on its own.
+    /// Here the other app overwrote our save without merging.
     @Test func aChangeReportedDuringASaveIsCheckedAfterIt() async throws {
         let source = MemorySource(try await newDatabase())
         let document = try await unlocked(source)
@@ -581,12 +632,15 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         await source.gate.open()
         await edit.value
 
-        var waited = 0
-        while document.snapshot?.entries.count != 2, waited < 500 {
-            try await Task.sleep(for: .milliseconds(10))
-            waited += 1
+        // "Theirs" overwrote "Mine" without merging: the merge keeps "Mine",
+        // so it differs from the file and is saved.
+        try await waitUntil {
+            guard !document.hasUnsavedChanges else { return false }
+            return (try? await storedTitles(source.data)) == ["Mine", "Theirs"]
         }
         #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
+        #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
+        #expect(!document.hasUnsavedChanges)
     }
 
     @Test func noOpSaveDoesNotRewriteTheFile() async throws {

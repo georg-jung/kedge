@@ -79,28 +79,27 @@ struct LocalFileSource: DatabaseSource {
 
 /// Reports changes to a file through NSFilePresenter: writes by Kedge and by
 /// other apps, coordinated or not. No polling. Registered until `stop()`.
+/// It presents the path, not a moved file: the document follows moves when
+/// saving (through the bookmark) and observes the new place then.
 final class FilePresenter: NSObject, NSFilePresenter, SourceObservation, @unchecked Sendable {
+    let presentedItemURL: URL?
     let presentedItemOperationQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         return queue
     }()
     private let lock = NSLock()
-    private var url: URL
-    private var registered = false
-    private let accessedURL: URL
+    private var registered = true
     private let scoped: Bool
     private let onChange: @Sendable () -> Void
 
     init(url: URL, onChange: @escaping @Sendable () -> Void) {
-        self.url = url
-        self.accessedURL = url
+        presentedItemURL = url
         self.onChange = onChange
         // The sandbox only reports changes to files we may access.
         scoped = url.startAccessingSecurityScopedResource()
         super.init()
         NSFileCoordinator.addFilePresenter(self)
-        registered = true
     }
 
     func stop() {
@@ -110,14 +109,8 @@ final class FilePresenter: NSObject, NSFilePresenter, SourceObservation, @unchec
         }
         guard wasRegistered else { return }
         NSFileCoordinator.removeFilePresenter(self)
-        if scoped { accessedURL.stopAccessingSecurityScopedResource() }
+        if scoped { presentedItemURL?.stopAccessingSecurityScopedResource() }
     }
 
-    var presentedItemURL: URL? { lock.withLock { url } }
-
     func presentedItemDidChange() { onChange() }
-
-    /// Moves are followed where it matters, when saving (the bookmark); the
-    /// presenter only has to keep track of the file it presents.
-    func presentedItemDidMove(to newURL: URL) { lock.withLock { url = newURL } }
 }

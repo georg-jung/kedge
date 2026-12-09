@@ -268,7 +268,9 @@ final class KedgeUITests: XCTestCase {
         }
     }
 
-    func testAChangeMadeElsewhereIsMergedOnSave() async throws {
+    /// The change elsewhere is merged as it happens or, at the latest, when
+    /// Kedge saves (the save-time merge itself is covered by the unit tests).
+    func testAChangeMadeElsewhereAndOneInKedgeAreBothSaved() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)
         defer { app.terminate() }
@@ -304,6 +306,15 @@ final class KedgeUITests: XCTestCase {
             try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Replaced")])))
         }
         XCTAssertTrue(app.text("Replaced").waitForExistence(timeout: 10), "a file replaced by another")
+
+        // Kedge's own save replaces the file too; changes after it still show.
+        app.typeKey("n", modifierFlags: .command)
+        app.fillEditor(title: "From Kedge")
+        await eventually("Kedge's entry in the file") { !(try await db.read().entries(titled: "From Kedge").isEmpty) }
+        try await db.editElsewhere { session, root in
+            try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("After Kedge Saved")])))
+        }
+        XCTAssertTrue(app.text("After Kedge Saved").waitForExistence(timeout: 10), "a change after Kedge saved")
     }
 
     func testADeletedFilePausesSavingAndOffersACopy() async throws {

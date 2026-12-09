@@ -145,6 +145,7 @@ final class DatabaseDocument {
     func editorClosed() {
         editorOpen = false
         lockIfRequested()
+        if recheckPending { Task { await reloadIfChanged() } }
     }
 
     private func lockIfRequested() {
@@ -445,14 +446,16 @@ final class DatabaseDocument {
     /// The file may have changed outside Kedge: its file presenter reported a
     /// change, or the app became active. A new version is merged in with
     /// KeePassLib's Synchronize, as when saving. With no local changes, which
-    /// is the usual case, the result is that version. Nothing is written for
-    /// this: should the merge have kept something the file lacks, the next
-    /// save writes it. With local changes, the save that is due merges.
-    /// One check at a time; a change reported meanwhile, or during a save,
-    /// is checked after it.
+    /// is the usual case, the result is that version, and nothing is written.
+    /// Only if the merge kept something the file lacks (it was overwritten
+    /// without merging, or a backup was put back) is the result saved. With
+    /// local changes, the save that is due merges.
+    /// One check at a time. A change reported meanwhile, during a save or
+    /// while an entry editor is open (whose entry could change under it), is
+    /// checked after it.
     func reloadIfChanged() async {
         guard phase == .unlocked, session != nil else { return }
-        guard !isReloading, saveTask == nil else {
+        guard !isReloading, saveTask == nil, !editorOpen else {
             recheckPending = true
             return
         }
@@ -468,9 +471,11 @@ final class DatabaseDocument {
     private func reloadOnce(generation gen: Int) async {
         guard let session, !hasUnsavedChanges, editsInFlight == 0, let base = baseVersion else { return }
         // Moved or deleted: saving deals with that, when there is something to save.
-        guard let current = try? await source.read(), gen == generation, current.version != base else { return }
+        // Our own write (a save that ran meanwhile) isn't a change.
+        guard let current = try? await source.read(), gen == generation, current.version != baseVersion else { return }
+        let differs: Bool
         do {
-            try await session.merge(current.data)
+            differs = try await session.merge(current.data)
         } catch EngineError.invalidKey {
             if gen == generation {
                 lockForChange(String(localized: "The database was changed elsewhere with another password or key file. Unlock it with that one."))
@@ -489,11 +494,15 @@ final class DatabaseDocument {
             return
         }
         guard gen == generation else { return }
-        // A save meanwhile wrote a newer version (with this one merged in).
-        if baseVersion == base { baseVersion = current.version }
-        lastMergeNote = String(localized: "Merged changes from another app.")
         if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
+        // A save meanwhile stored a newer version, with this one merged in.
+        guard gen == generation, baseVersion == base else { return }
+        baseVersion = current.version
+        lastMergeNote = String(localized: "Merged changes from another app.")
         await copyForAutoFill(current.data)
+        guard differs, gen == generation else { return }
+        changeCount += 1
+        await save()
     }
 
     /// The file changed in a way Kedge doesn't merge (docs/architecture.md
@@ -501,7 +510,7 @@ final class DatabaseDocument {
     /// version. Only when that loses nothing. Otherwise the next save stops
     /// and offers a copy, as for any save.
     private func lockForChange(_ message: String) {
-        guard !mustNotClose, !editorOpen else { return }
+        guard !mustNotClose else { return }
         lock()
         error = message
     }
