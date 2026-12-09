@@ -101,8 +101,11 @@ public class InvariantTests
         string secret = secrets.New("leak");
         string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(secret));
         foreach (string json in new[] { $$"""{"a":"{{secret}}"}""", $$"""{"a":"*{{secret[1..]}}"}""", $$"""{"a":["{{base64}}"]}""" })
-            await Assert.That(async () => await AssertNoSecrets(Encoding.UTF8.GetBytes(json), secrets, "test"))
-                .Throws<Exception>().Because(json);
+        {
+            Exception? ex = await Assert.That(async () => await AssertNoSecrets(Encoding.UTF8.GetBytes(json), secrets, "test"))
+                .Throws<Exception>();
+            await Assert.That(ex!.Message).Contains("contains a secret").Because(json);
+        }
         await AssertNoSecrets("""{"a":"nothing to see","b":"bm90aGluZyB0byBzZWU="}"""u8.ToArray(), secrets, "test");
     }
 
@@ -182,17 +185,23 @@ public class InvariantTests
         byte[] file = CreateDatabase(secrets, master).File;
         string wrongPassword = secrets.New("wrong-password");
 
-        var messages = new List<(string What, Exception Error)>();
-        void Capture(string what, Action action)
+        async Task Check(string what, Action action)
         {
             try { action(); }
-            catch (Exception ex) { messages.Add((what, ex)); return; }
+            catch (Exception ex)
+            {
+                string message = ex is EngineException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
+                foreach (string core in secrets.Cores)
+                    await Assert.That(message.Contains(core, StringComparison.Ordinal)).IsFalse()
+                        .Because($"the error for {what} echoes a secret: {message}");
+                return;
+            }
             throw new InvalidOperationException($"{what} succeeded; it should fail");
         }
 
-        Capture("wrong password", () => Session.Open(file, KeyInput(wrongPassword)));
+        await Check("wrong password", () => Session.Open(file, KeyInput(wrongPassword)));
         // An XML key file whose structure is broken; the key data in it is secret.
-        Capture("broken key file", () => Session.Open(file, KeyInput(master, keyFile: Encoding.UTF8.GetBytes(
+        await Check("broken key file", () => Session.Open(file, KeyInput(master, keyFile: Encoding.UTF8.GetBytes(
             $"""<?xml version="1.0" encoding="utf-8"?><KeyFile><Meta><Version>2.0</Version></Meta><Key><Data Hash="00">{secrets.New("key-file")}</Data></Key></KeyFile>"""))));
 
         using Session s = Session.Open(file, KeyInput(master));
@@ -206,19 +215,11 @@ public class InvariantTests
                      """{"op":"steal","value":"SECRET"}""",
                      """{"value":"SECRET"}""",
                  })
-            Capture($"command {template}", () => s.ApplyJson(Encoding.UTF8.GetBytes(template.Replace("VAULT", vault).Replace("SECRET", secret))));
+            await Check($"command {template}", () => s.ApplyJson(Encoding.UTF8.GetBytes(template.Replace("VAULT", vault).Replace("SECRET", secret))));
 
         // The same database with another master key: merge tries the session's key (master) on it.
         PwDatabase rekeyed = Load(file, Key(master));
         rekeyed.MasterKey = Key(wrongPassword);
-        Capture("merge with another key", () => s.Merge(Save(rekeyed)));
-
-        foreach ((string what, Exception ex) in messages)
-        {
-            string message = ex is EngineException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
-            foreach (string core in secrets.Cores)
-                await Assert.That(message.Contains(core, StringComparison.Ordinal)).IsFalse()
-                    .Because($"the error for {what} echoes a secret: {message}");
-        }
+        await Check("merge with another key", () => s.Merge(Save(rekeyed)));
     }
 }
