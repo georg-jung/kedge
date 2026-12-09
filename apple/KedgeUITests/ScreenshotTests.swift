@@ -62,7 +62,8 @@ final class ScreenshotTests: XCTestCase {
         let remove = app.element("detail.removeAttachment")
         if shown(remove, "remove attachment button") {
             remove.click()
-            let confirm = app.buttons.matching(identifier: "Remove").firstMatch
+            // In the sheet: the trash button is labelled Remove too.
+            let confirm = window.sheets.buttons.matching(identifier: "Remove").firstMatch
             if shown(confirm, "remove attachment dialog") {
                 take("remove-attachment", window)
                 app.typeKey(.escape, modifierFlags: []) // cancels: the history below needs the attachment

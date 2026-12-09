@@ -33,11 +33,12 @@ final class KedgeUITests: XCTestCase {
         return app
     }
 
-    /// Clicks a confirmation dialog's button. Looked up in windows and
+    /// Clicks a confirmation dialog's button. Looked up in sheets and
     /// dialogs only: on Macs with a Touch Bar (GitHub's macOS VMs emulate
-    /// one) it is mirrored there, and that copy can't be clicked.
+    /// one) it is mirrored there, and that copy can't be clicked; and the
+    /// window can have a button of the same label (the attachment's Remove).
     private func confirm(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let inWindow = app.windows.buttons.matching(identifier: title).firstMatch
+        let inWindow = app.windows.sheets.buttons.matching(identifier: title).firstMatch
         let inDialog = app.dialogs.buttons.matching(identifier: title).firstMatch
         let deadline = Date().addingTimeInterval(5)
         while !inWindow.exists, !inDialog.exists, Date() < deadline {

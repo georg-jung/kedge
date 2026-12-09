@@ -105,6 +105,10 @@ struct EntryDetailView: View {
                                                            set: { if $0 == nil, inline?.id == attachment.name { inline = nil } })) { shown in
                                         InlinePreviewView(preview: shown.content)
                                             .frame(width: 560, height: 440)
+                                            // A container of its own, so the identifier isn't
+                                            // passed on to the Copy button.
+                                            .accessibilityElement(children: .contain)
+                                            .accessibilityLabel(shown.id)
                                             .accessibilityIdentifier("detail.inlinePreview")
                                     }
                                 Button { Task { await save(attachment) } } label: { Label("Save As…", systemImage: "square.and.arrow.down") }

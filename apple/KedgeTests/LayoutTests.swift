@@ -333,6 +333,8 @@ struct LayoutTests {
         // The popover's size in the entry detail.
         let hosted = await HostedView(InlinePreviewView(preview: .text(text)), size: .fixed(CGSize(width: 560, height: 440)))
         defer { hosted.close() }
+        let scrollView = try #require(hosted.outerScrollViews.first, "no scroll view. \(hosted.dump)")
+        #expect(hosted.overflow(of: scrollView) > 0, "the text doesn't scroll. \(hosted.dump)")
         try expectBelowTheForm(["preview.copy"], in: hosted)
     }
 
