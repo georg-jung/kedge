@@ -5,8 +5,8 @@ using static Kedge.Engine.Tests.TestDatabases;
 namespace Kedge.Engine.Tests;
 
 /// <summary>
-/// Choosing an entry's custom icon, as KeePass's entry dialog and icon picker
-/// do: part of the edit (history backup and touch), a new image added once.
+/// Choosing an entry's custom icon is part of the edit, as in KeePass's entry
+/// dialog (history backup and touch); a new image is added once.
 /// </summary>
 public class CustomIconTests
 {
@@ -79,8 +79,7 @@ public class CustomIconTests
         CustomIconDto added = snap.CustomIcons.Single(i => i.Png.SequenceEqual(NewPng));
         await Assert.That(Entry(s, mail).CustomIcon).IsEqualTo(added.Uuid);
 
-        // As KeePass's icon picker adds it: no name, no modification time
-        // (both would need KDBX 4.1).
+        // Added with no name and no modification time, which would need KDBX 4.1.
         PwDatabase keepass = Load(file, Key());
         keepass.CustomIcons.Add(new PwCustomIcon(Uuid(added.Uuid), NewPng));
         KeePassSetsIcon(keepass, s, mail, Uuid(added.Uuid));

@@ -2,6 +2,7 @@
 import AppKit
 import KedgeCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// An entry's icon as the editor shows it: the chosen custom icon, or the
 /// standard one.
@@ -47,8 +48,8 @@ struct IconPicker: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: Self.spacing),
                                              count: Self.columns),
                               spacing: Self.spacing) {
-                        ForEach(index.customIconOrder, id: \.self) { id in
-                            iconButton(id)
+                        ForEach(Array(index.customIconOrder.enumerated()), id: \.element) { position, id in
+                            iconButton(id, number: position + 1)
                         }
                     }
                 }
@@ -64,10 +65,14 @@ struct IconPicker: View {
                 Button("Choose Image…", action: chooseImage)
                     .accessibilityIdentifier("icon.choose")
                     .layoutTag("icon.choose")
-                Button("Paste", action: paste)
-                    .disabled(!NSImage.canInit(with: .general))
-                    .accessibilityIdentifier("icon.paste")
-                    .layoutTag("icon.paste")
+                // The system's Paste button: reading the pasteboard from a
+                // button of our own could make macOS ask the user first.
+                PasteButton(supportedContentTypes: [.image]) { providers in
+                    guard let provider = providers.first else { return }
+                    Task { @MainActor in use(await Self.image(from: provider)) }
+                }
+                .accessibilityIdentifier("icon.paste")
+                .layoutTag("icon.paste")
                 Spacer()
                 Button("Use Standard Icon") { choose(.standard) }
                     .disabled(icon == .standard)
@@ -89,10 +94,10 @@ struct IconPicker: View {
         return CGFloat(rows) * Self.cell + CGFloat(max(rows - 1, 0)) * Self.spacing
     }
 
-    private func iconButton(_ id: ItemID) -> some View {
+    private func iconButton(_ id: ItemID, number: Int) -> some View {
         Button { choose(.custom(id)) } label: {
             Label {
-                Text("Custom Icon")
+                Text("Custom Icon \(number)")
             } icon: {
                 ItemIcon(icon: 0, customIcon: id, customIcons: index.customIcons)
             }
@@ -123,7 +128,12 @@ struct IconPicker: View {
         use(NSImage(contentsOf: url))
     }
 
-    private func paste() {
-        use(NSImage(pasteboard: .general))
+    private static func image(from provider: NSItemProvider) async -> NSImage? {
+        let data: Data? = await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(for: .image) { @Sendable data, _ in
+                continuation.resume(returning: data)
+            }
+        }
+        return data.flatMap { NSImage(data: $0) }
     }
 }

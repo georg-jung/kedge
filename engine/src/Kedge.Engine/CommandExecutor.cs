@@ -129,7 +129,7 @@ internal static class CommandExecutor
         {
             if (!png.AsSpan().StartsWith(PngSignature))
                 throw new EngineException(EngineStatus.Command, "A custom icon must be a PNG image.");
-            // As KeePass's icon picker: an icon with the same bytes is reused.
+            // An icon with the same bytes is reused (KeePassLib's GetCustomIconIndex).
             int existing = pd.GetCustomIconIndex(png);
             if (existing >= 0) return new CustomIconChange(pd.CustomIcons[existing].Uuid, null);
             var icon = new PwCustomIcon(new PwUuid(true), png);
