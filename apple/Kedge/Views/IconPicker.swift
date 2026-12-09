@@ -54,6 +54,9 @@ struct IconPicker: View {
                             iconButton(id, number: position + 1)
                         }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Custom Icons")
+                    .accessibilityIdentifier("icon.grid")
                 }
                 .frame(width: gridWidth, height: gridHeight)
                 .layoutTag("icon.grid")

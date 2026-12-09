@@ -20,15 +20,9 @@ extension XCUIApplication {
     /// launcher's list (it stays without either), and no other sheet has it.
     func auditAccessibility(_ screen: String, ignoringParentChildWithoutElement: Bool = false,
                             file: StaticString = #filePath, line: UInt = #line) throws {
-        // SwiftUI's PasteButton (icon popover) is drawn by the system, and
-        // the element inside it has no description Kedge can give it.
-        let pasteButton = element("icon.paste")
-        let pasteFrame = pasteButton.exists ? pasteButton.frame : nil
         try performAccessibilityAudit(for: .all.subtracting(.contrast)) { issue in
             if ignoringParentChildWithoutElement, issue.auditType == .parentChild, issue.element == nil { return true }
             if issue.isSystemIssue { return true }
-            if let pasteFrame, issue.auditType == .sufficientElementDescription, let element = issue.element,
-               element.elementType == .other, pasteFrame.insetBy(dx: -1, dy: -1).contains(element.frame) { return true }
             XCTFail("Accessibility audit, \(screen): \(issue.summary)", file: file, line: line)
             return true // recorded above, with the screen and the element
         }
