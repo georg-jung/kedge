@@ -2,7 +2,6 @@
 import AppKit
 import KedgeCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// An entry's icon as the editor shows it: the chosen custom icon, or the
 /// standard one.
@@ -65,14 +64,12 @@ struct IconPicker: View {
                 Button("Choose Image…", action: chooseImage)
                     .accessibilityIdentifier("icon.choose")
                     .layoutTag("icon.choose")
-                // The system's Paste button: reading the pasteboard from a
-                // button of our own could make macOS ask the user first.
-                PasteButton(supportedContentTypes: [.image]) { providers in
-                    guard let provider = providers.first else { return }
-                    Task { @MainActor in use(await Self.image(from: provider)) }
-                }
-                .accessibilityIdentifier("icon.paste")
-                .layoutTag("icon.paste")
+                // Not SwiftUI's PasteButton: it failed the accessibility
+                // audit, and didn't paste when the UI tests clicked it.
+                Button("Paste") { use(NSImage(pasteboard: .general)) }
+                    .disabled(!NSImage.canInit(with: .general))
+                    .accessibilityIdentifier("icon.paste")
+                    .layoutTag("icon.paste")
                 Spacer()
                 Button("Use Standard Icon") { choose(.standard) }
                     .disabled(icon == .standard)
@@ -126,14 +123,5 @@ struct IconPicker: View {
     private func chooseImage() {
         guard let url = FilePanels.chooseImage() else { return }
         use(NSImage(contentsOf: url))
-    }
-
-    private static func image(from provider: NSItemProvider) async -> NSImage? {
-        let data: Data? = await withCheckedContinuation { continuation in
-            _ = provider.loadDataRepresentation(for: .image) { @Sendable data, _ in
-                continuation.resume(returning: data)
-            }
-        }
-        return data.flatMap { NSImage(data: $0) }
     }
 }
