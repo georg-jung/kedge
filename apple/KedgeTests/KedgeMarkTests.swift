@@ -10,7 +10,8 @@ struct KedgeMarkTests {
     @Test(arguments: [CGRect(x: 0, y: 0, width: 16, height: 16), CGRect(x: 0, y: 0, width: 40, height: 40),
                       CGRect(x: 10, y: 20, width: 120, height: 56)])
     func staysInsideItsFrame(frame: CGRect) {
-        let bounds = KedgeMark().path(in: frame).boundingRect
+        // The outline's own bounds, without control points: what is drawn.
+        let bounds = KedgeMark().path(in: frame).cgPath.boundingBoxOfPath
         let side = min(frame.width, frame.height)
         let square = CGRect(x: frame.midX - side / 2, y: frame.midY - side / 2, width: side, height: side)
         #expect(square.insetBy(dx: -0.01, dy: -0.01).contains(bounds))
