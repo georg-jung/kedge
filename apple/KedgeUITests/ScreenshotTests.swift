@@ -6,21 +6,19 @@ import XCTest
 /// Screenshots of the main screens, light and dark, to review the UI without
 /// a Mac at hand: `.github/workflows/screenshots.yml` runs these and uploads
 /// the PNGs (`make screenshots` locally). They check nothing beyond getting
-/// there, and are skipped unless `KEDGE_SCREENSHOTS` is set: `all`, or names
-/// and name prefixes, comma separated (`editor,generator`). xcodebuild passes
-/// it on from `TEST_RUNNER_KEDGE_SCREENSHOTS`.
+/// there, and are skipped unless `KEDGE_SCREENSHOTS` is set (xcodebuild passes
+/// it on from `TEST_RUNNER_KEDGE_SCREENSHOTS`).
 @MainActor
 final class ScreenshotTests: XCTestCase {
     private var appearance = ""
-    private var wanted: [String] = []
 
     func testLight() async throws { try await takeAll(appearance: "light") }
     func testDark() async throws { try await takeAll(appearance: "dark") }
 
     private func takeAll(appearance: String) async throws {
-        let filter = ProcessInfo.processInfo.environment["KEDGE_SCREENSHOTS"] ?? ""
-        guard !filter.isEmpty else { throw XCTSkip("Screenshots only (KEDGE_SCREENSHOTS)") }
-        wanted = filter == "all" ? [] : filter.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard ProcessInfo.processInfo.environment["KEDGE_SCREENSHOTS"] != nil else {
+            throw XCTSkip("Screenshots only (KEDGE_SCREENSHOTS)")
+        }
         self.appearance = appearance
         let db = try await TestDatabase.makeDemo()
         defer { db.remove() }
@@ -32,20 +30,16 @@ final class ScreenshotTests: XCTestCase {
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
         if shown(launcher, "launcher") {
             take("launcher", launcher)
-            if wants("new-database") {
-                app.typeKey("n", modifierFlags: [.command, .option])
-                if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
-            }
+            app.typeKey("n", modifierFlags: [.command, .option])
+            if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
         }
         app.terminate()
 
         // Locked.
-        if wants("unlock") {
-            app = launch(db, unlocked: false)
-            let unlockWindow = app.windows.containing(.any, identifier: "unlock.password").firstMatch
-            if shown(unlockWindow, "unlock view", timeout: 20) { take("unlock", unlockWindow) }
-            app.terminate()
-        }
+        app = launch(db, unlocked: false)
+        let unlockWindow = app.windows.containing(.any, identifier: "unlock.password").firstMatch
+        if shown(unlockWindow, "unlock view", timeout: 20) { take("unlock", unlockWindow) }
+        app.terminate()
 
         // Unlocked.
         app = launch(db, unlocked: true)
@@ -55,79 +49,65 @@ final class ScreenshotTests: XCTestCase {
         app.row("GitHub").click()
         take("browser", window)
 
-        if wants("preview") {
-            let preview = app.element("detail.preview")
-            if shown(preview, "attachment preview button") {
-                preview.click()
-                if shown(app.element("detail.inlinePreview"), "attachment preview") {
-                    take("preview", window, app.popovers.firstMatch)
-                    app.typeKey(.escape, modifierFlags: [])
-                    _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
-                }
+        let preview = app.element("detail.preview")
+        if shown(preview, "attachment preview button") {
+            preview.click()
+            if shown(app.element("detail.inlinePreview"), "attachment preview") {
+                take("preview", window, app.popovers.firstMatch)
+                app.typeKey(.escape, modifierFlags: [])
+                _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
             }
         }
 
-        if wants("history") {
-            let history = app.element("detail.history")
-            if shown(history, "History link") {
-                history.click()
-                if shown(window.sheets.firstMatch, "history sheet") {
-                    take("history", window)
-                    app.typeKey(.escape, modifierFlags: [])
-                    _ = window.sheets.firstMatch.waitForNonExistence(timeout: 5)
-                }
+        let history = app.element("detail.history")
+        if shown(history, "History link") {
+            history.click()
+            if shown(window.sheets.firstMatch, "history sheet") {
+                take("history", window)
+                app.typeKey(.escape, modifierFlags: [])
+                _ = window.sheets.firstMatch.waitForNonExistence(timeout: 5)
             }
         }
 
-        if wants("search") {
-            app.searchFields.firstMatch.replaceText("mail")
-            if shown(app.element("search.summary"), "search results") { take("search", window) }
+        app.searchFields.firstMatch.replaceText("mail")
+        if shown(app.element("search.summary"), "search results") {
+            take("search", window)
             app.element("search.clear").click()
         }
 
-        if wants("editor") || wants("editor-revealed") || wants("generator-popover") {
-            app.row("GitHub").click()
-            app.typeKey("e", modifierFlags: .command)
-            let generate = app.element("editor.generate")
-            if shown(generate, "editor") {
-                let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-                while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-                take("editor", window)
-                if wants("editor-revealed") {
-                    // The revealed password is a text field (monospaced, label not).
-                    app.element("editor.showPassword").click()
-                    if shown(app.textFields["editor.password"], "revealed password") { take("editor-revealed", window) }
-                }
-                if wants("generator-popover") {
-                    generate.click()
-                    let popover = app.popovers.firstMatch
-                    if shown(popover, "generator popover") {
-                        take("generator-popover", window, popover)
-                        app.typeKey(.escape, modifierFlags: [])
-                        _ = popover.waitForNonExistence(timeout: 5)
-                    }
-                }
-                // Escape may have closed the editor along with the popover.
-                let cancel = app.element("editor.cancel")
-                if cancel.waitForExistence(timeout: 2) { cancel.click() }
+        app.row("GitHub").click()
+        app.typeKey("e", modifierFlags: .command)
+        let generate = app.element("editor.generate")
+        if shown(generate, "editor") {
+            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+            while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            take("editor", window)
+            // The revealed password is a text field (monospaced, its label not).
+            app.element("editor.showPassword").click()
+            if shown(app.textFields["editor.password"], "revealed password") { take("editor-revealed", window) }
+            generate.click()
+            let popover = app.popovers.firstMatch
+            if shown(popover, "generator popover") {
+                take("generator-popover", window, popover)
+                app.typeKey(.escape, modifierFlags: [])
+                _ = popover.waitForNonExistence(timeout: 5)
             }
+            // Escape may have closed the editor along with the popover.
+            let cancel = app.element("editor.cancel")
+            if cancel.waitForExistence(timeout: 2) { cancel.click() }
         }
 
         // Saving paused: the file is gone when Kedge saves an edit. Changes
         // the database, so it comes last but for the generator window.
-        if wants("save-blocked") {
-            try FileManager.default.removeItem(at: db.url)
-            app.typeKey("n", modifierFlags: .command)
-            app.fillEditor(title: "Unsaved")
-            if shown(app.element("banner.message"), "save-blocked banner", timeout: 15) { take("save-blocked", window) }
-        }
+        try FileManager.default.removeItem(at: db.url)
+        app.typeKey("n", modifierFlags: .command)
+        app.fillEditor(title: "Unsaved")
+        if shown(app.element("banner.message"), "save-blocked banner", timeout: 15) { take("save-blocked", window) }
 
-        if wants("generator-window") {
-            app.menuBars.menuBarItems["Window"].click()
-            app.menuBars.menuItems["Password Generator"].click()
-            let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
-            if shown(generator, "generator window") { take("generator-window", generator) }
-        }
+        app.menuBars.menuBarItems["Window"].click()
+        app.menuBars.menuItems["Password Generator"].click()
+        let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
+        if shown(generator, "generator window") { take("generator-window", generator) }
     }
 
     /// Waits for an element of the screen being taken. If it doesn't show,
@@ -159,14 +139,9 @@ final class ScreenshotTests: XCTestCase {
         return app
     }
 
-    private func wants(_ name: String) -> Bool {
-        wanted.isEmpty || wanted.contains { name.hasPrefix($0) }
-    }
-
     /// Attaches a PNG named `<name>-<appearance>` of the area the elements
     /// cover (windows, sheets, popovers), with a margin.
     private func take(_ name: String, _ elements: XCUIElement...) {
-        guard wants(name) else { return }
         // Let animations (sheets, popovers, selection) finish.
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         let png: Data

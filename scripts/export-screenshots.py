@@ -50,7 +50,7 @@ def main() -> int:
                 shutil.copyfile(Path(raw) / exported, target)
                 count += 1
     print(f"{count} files in {out}")
-    return 0 if count else 1
+    return 0
 
 
 if __name__ == "__main__":

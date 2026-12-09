@@ -30,17 +30,16 @@ ui-test: xcode
 	  -derivedDataPath apple/build-ui CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test
 
 # Screenshots of the main screens, light and dark, into build/screenshots
-# (ScreenshotTests; CI: .github/workflows/screenshots.yml). SCREENS picks
-# some by name or prefix, e.g. `make screenshots SCREENS=editor,generator`.
-# Like ui-test, it takes over the mouse and keyboard.
-SCREENS ?= all
+# (ScreenshotTests; CI: .github/workflows/screenshots.yml). Like ui-test, it
+# takes over the mouse and keyboard. Exports what was taken also when a
+# screen fails.
 screenshots: xcode
 	rm -rf build/screenshots build/screenshots.xcresult
-	TEST_RUNNER_KEDGE_SCREENSHOTS="$(SCREENS)" xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests \
+	TEST_RUNNER_KEDGE_SCREENSHOTS=1 xcodebuild -project apple/Kedge.xcodeproj -scheme KedgeUITests \
 	  -configuration Debug -derivedDataPath apple/build-ui -resultBundlePath build/screenshots.xcresult \
 	  -only-testing:KedgeUITests/ScreenshotTests \
-	  CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test
-	python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots
+	  CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO test; \
+	status=$$?; python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots; exit $$status
 
 # Line coverage of the engine and KedgeKit (informational, not a gate).
 coverage: engine
@@ -53,4 +52,4 @@ coverage: engine
 	  --llvm-cov-json "$$(cd apple/KedgeKit && swift test --show-codecov-path)"
 
 clean:
-	rm -rf build apple/build apple/build-ui apple/build-shots apple/Kedge.xcodeproj
+	rm -rf build apple/build apple/build-ui apple/Kedge.xcodeproj

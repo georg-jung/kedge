@@ -36,7 +36,7 @@ Where a new test goes:
 
 ## Screenshots
 
-To see a UI change without a Mac, take screenshots of the main screens, light and dark: run the `Screenshots` workflow (`.github/workflows/screenshots.yml`) on the branch, or label the pull request `screenshots` to take them on each push. The PNGs are in the run's `screenshots` artifact. Locally: `make screenshots` (into `build/screenshots`). A new screen goes into `ScreenshotTests` (`apple/KedgeUITests`).
+To see a UI change without a Mac, take screenshots of the main screens, light and dark: run the `Screenshots` workflow (`.github/workflows/screenshots.yml`) on the branch, or label the pull request `screenshots` to take them on each push. The PNGs are in the run's `screenshots` artifact; master's latest run has the "before" pictures. Locally: `make screenshots` (into `build/screenshots`). A new screen goes into `ScreenshotTests` (`apple/KedgeUITests`).
 
 ## Building
 

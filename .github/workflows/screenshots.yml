@@ -3,14 +3,13 @@ name: Screenshots
 # Screenshots of the app's main screens, light and dark, as an artifact: for
 # reviewing UI changes without a Mac at hand (ScreenshotTests in
 # apple/KedgeUITests). Start it from the Actions tab or the API on any branch,
-# or label a pull request "screenshots" to take them on each push to it.
+# or label a pull request "screenshots" to take them on each push to it. Runs
+# on master too: the "before" pictures, and caches that pull requests can use.
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
-      screens:
-        description: 'Screens, comma separated, by name or prefix (e.g. "editor,generator"); empty for all'
-        required: false
-        default: ""
       appearance:
         description: Appearance
         type: choice
@@ -18,10 +17,6 @@ on:
         default: both
   pull_request:
     types: [opened, labeled, synchronize, reopened]
-
-concurrency:
-  group: screenshots-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -34,7 +29,15 @@ env:
 
 jobs:
   screenshots:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'screenshots')
+    # Pull requests: with the label, and not on another label being added.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'screenshots') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'screenshots'))
+    # On the job, so that skipped runs don't cancel a real one.
+    concurrency:
+      group: screenshots-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -77,21 +80,20 @@ jobs:
       # Xcode's compilation cache (COMPILATION_CACHE_ENABLE_CACHING) lives in
       # the derived data and is keyed by content, so it helps even though a
       # fresh checkout makes every source file look changed. A partial match
-      # from an earlier commit is the usual case.
+      # from an earlier commit is the usual case. Same path as ci.yml.
       - name: Restore derived data
         id: derived
         uses: actions/cache/restore@v6
         with:
           path: |
-            apple/build-shots
-            !apple/build-shots/Logs
+            apple/build-ui
+            !apple/build-ui/Logs
           key: derived-shots-${{ env.XCODE_ID }}-${{ hashFiles('apple/**/*.swift', 'apple/project.yml', 'apple/Config/*.xcconfig') }}
           restore-keys: derived-shots-${{ env.XCODE_ID }}-
 
       - name: Take screenshots
         timeout-minutes: 20
         env:
-          SCREENS: ${{ inputs.screens }}
           APPEARANCE: ${{ inputs.appearance }}
         run: |
           set -o pipefail
@@ -103,9 +105,9 @@ jobs:
           rm -rf build/screenshots.xcresult
           # Built as the UI tests are built in CI (ad-hoc, without the sandbox
           # and the hardened runtime; see ci.yml).
-          TEST_RUNNER_KEDGE_SCREENSHOTS="${SCREENS:-all}" xcodebuild \
+          TEST_RUNNER_KEDGE_SCREENSHOTS=1 xcodebuild \
             -project apple/Kedge.xcodeproj -scheme KedgeUITests -configuration Debug \
-            -derivedDataPath apple/build-shots -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath apple/build-ui -destination 'platform=macOS,arch=arm64' \
             -resultBundlePath build/screenshots.xcresult -only-testing:"$only" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO \
             COMPILATION_CACHE_ENABLE_CACHING=YES test 2>&1 | tee build/xcodebuild-screenshots.log \
@@ -119,7 +121,6 @@ jobs:
         run: |
           [ -d build/screenshots.xcresult ] || exit 0 # the tests didn't run
           python3 -I scripts/export-screenshots.py build/screenshots.xcresult build/screenshots
-          { echo '### Screenshots'; ls build/screenshots | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -131,10 +132,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save derived data
-        if: ${{ !cancelled() && steps.derived.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.derived.outcome == 'success' && steps.derived.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
-            apple/build-shots
-            !apple/build-shots/Logs
+            apple/build-ui
+            !apple/build-ui/Logs
           key: ${{ steps.derived.outputs.cache-primary-key }}
