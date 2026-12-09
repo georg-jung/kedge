@@ -28,12 +28,16 @@ actor AutoFillCache: AutoFillStore {
     /// The cache in the app group container, or nil if the build has no
     /// app group (no development team: unsigned or ad-hoc signed builds).
     static func appGroup(bundle: Bundle = .main) -> AutoFillCache? {
+        appGroupContainer(bundle: bundle).map { AutoFillCache(directory: $0.appendingPathComponent("AutoFill", isDirectory: true)) }
+    }
+
+    /// The app group container, or nil if the build has no app group.
+    static func appGroupContainer(bundle: Bundle = .main) -> URL? {
         guard let group = groupIdentifier(
                   team: bundle.object(forInfoDictionaryKey: "KedgeTeamID") as? String,
-                  suffix: bundle.object(forInfoDictionaryKey: "KedgeAppGroupSuffix") as? String),
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+                  suffix: bundle.object(forInfoDictionaryKey: "KedgeAppGroupSuffix") as? String)
         else { return nil }
-        return AutoFillCache(directory: container.appendingPathComponent("AutoFill", isDirectory: true))
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
 
     /// The group in the entitlements, `$(TeamIdentifierPrefix)` followed by

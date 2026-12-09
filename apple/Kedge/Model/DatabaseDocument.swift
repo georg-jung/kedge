@@ -132,6 +132,7 @@ final class DatabaseDocument {
             document.lockRequested = true
             document.lockIfRequested()
         }
+        for document in documents where document.phase != .locked { document.sshKeysPaused = true }
     }
 
     /// Stops the reports of changes to the file, which run while unlocked
@@ -254,6 +255,7 @@ final class DatabaseDocument {
         saveTask = nil
         editsInFlight = 0
         lockRequested = false
+        sshKeysPaused = false
         editorOpen = false // the editor goes away with the unlocked window
         hasSheet = false
         error = nil // shown on the lock screen otherwise, as if unlocking had failed
@@ -300,6 +302,60 @@ final class DatabaseDocument {
             if gen == generation { self.error = error.localizedDescription }
             return nil
         }
+    }
+
+    // MARK: - SSH agent
+
+    /// An SSH key this database offers the agent.
+    struct SSHKey: Sendable {
+        var publicKey: Data
+        /// The entry's title: an encrypted key's own comment can't be read
+        /// without its passphrase.
+        var comment: String
+        var entry: ItemID
+        var attachment: String
+    }
+
+    /// Set by Lock All (also on sleep and screen lock) while this document
+    /// can't lock (an entry editor is open, or a save failed): its SSH keys
+    /// aren't offered until it locks or Kedge becomes active again.
+    @ObservationIgnored var sshKeysPaused = false
+
+    /// The SSH keys the agent offers while the database is unlocked: those
+    /// of entries outside the recycle bin whose KeeAgent settings offer one
+    /// (`KeeAgentSettings`), in an OpenSSH private key file Kedge can
+    /// decrypt. Read anew for every request, so they follow edits, reloads
+    /// and locking. With `publicKey`, only the first key that has it.
+    func sshKeys(matching publicKey: Data? = nil) async -> [SSHKey] {
+        guard let snapshot, let session, !sshKeysPaused else { return [] }
+        let gen = generation, version = snapshotVersion
+        let recycled = AutoFillCandidates.recycledGroups(snapshot)
+        var keys: [SSHKey] = []
+        for entry in snapshot.entries where !recycled.contains(entry.group)
+            && entry.attachments.contains(where: { $0.name == KeeAgentSettings.attachmentName }) {
+            guard let settings = try? await session.attachment(KeeAgentSettings.attachmentName, of: entry.uuid),
+                  let name = settings.withData(KeeAgentSettings.keyAttachment),
+                  entry.attachments.contains(where: { $0.name == name }),
+                  let file = try? await session.attachment(name, of: entry.uuid),
+                  let key = try? file.withData({ try OpenSSHKey.publicKey(of: $0) }),
+                  publicKey == nil || key == publicKey
+            else { continue }
+            keys.append(SSHKey(publicKey: key, comment: entry.title, entry: entry.uuid, attachment: name))
+            if publicKey != nil { break }
+        }
+        // Locked, paused, edited or reloaded meanwhile: what was read may be out of date.
+        return gen == generation && version == snapshotVersion && !sshKeysPaused ? keys : []
+    }
+
+    /// The key's file and its passphrase (the entry's password, if it has
+    /// one), to sign with; nil once the database is locked or paused.
+    func sshKeyMaterial(_ key: SSHKey) async -> (file: SecureBytes, passphrase: SecureBytes?)? {
+        guard let session else { return nil }
+        let gen = generation
+        guard let file = try? await session.attachment(key.attachment, of: key.entry) else { return nil }
+        let passphrase = try? await session.field(StandardField.password, of: key.entry) // none for an unencrypted key
+        guard gen == generation, !sshKeysPaused else { return nil }
+        return (file, passphrase)
     }
 
     // MARK: - Editing

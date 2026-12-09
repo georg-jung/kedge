@@ -25,13 +25,18 @@ final class ScreenshotTests: XCTestCase {
         // A screen that can't be reached is reported (shown(_:_:)); the
         // others are still taken.
 
-        // The launcher, with no database open.
-        var app = launch(nil)
+        // The launcher, with no database open, and Settings with the SSH
+        // agent on.
+        var app = launch(nil, sshAgent: true)
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
         if shown(launcher, "launcher") {
             take("launcher", launcher)
             app.typeKey("n", modifierFlags: [.command, .option])
             if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
+        }
+        app.typeKey(",", modifierFlags: .command)
+        if shown(app.element("settings.copyConfiguration"), "settings with the SSH agent on") {
+            take("settings", app.windows.containing(.any, identifier: "settings.sshAgent").firstMatch)
         }
         app.terminate()
 
@@ -148,8 +153,8 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Launches the app, with `db` open (unlocked or not) or without one.
-    private func launch(_ db: TestDatabase?, unlocked: Bool = false) -> XCUIApplication {
-        let app = XCUIApplication.kedge()
+    private func launch(_ db: TestDatabase?, unlocked: Bool = false, sshAgent: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication.kedge(sshAgent: sshAgent)
         app.launchArguments += ["-KedgeUITestAppearance", appearance]
         if let db { app.launchArguments += ["-KedgeUITestOpen", db.url.path] }
         if unlocked { app.launchEnvironment["KEDGE_UITEST_PASSWORD"] = TestDatabase.password }

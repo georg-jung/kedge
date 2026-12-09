@@ -5,6 +5,7 @@ Native to macOS, built for KeePass databases (KDBX).
 
 - **Mac-native.** Swift, SwiftUI and AppKit. Apple silicon only, App Sandbox from day one, and no background polling.
 - **KeePass-compatible.** Reads KDBX 3.1 and 4.x and writes exactly what KeePass 2.62 writes (KDBX 4.x), using the upstream **KeePassLib**, the same code Windows KeePass uses. It is compiled with .NET Native AOT into a small dylib. Round-trips must not lose data, and concurrent edits are merged with KeePassLib's own *Synchronize*.
+- **SSH agent.** ssh and git can use the SSH keys stored in unlocked databases, set up as for KeePassXC or KeeAgent.
 - **Planned:** macOS AutoFill (credential provider), Touch ID and quick unlock, and direct OneDrive sync over Microsoft Graph.
 
 ## Documentation

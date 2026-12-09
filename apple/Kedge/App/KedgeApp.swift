@@ -29,6 +29,10 @@ struct KedgeApp: App {
         }
         .windowResizability(.contentSize)
         .keyboardShortcut("g", modifiers: [.command, .option])
+
+        Settings {
+            SettingsView()
+        }
     }
 }
 
@@ -114,14 +118,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         DistributedNotificationCenter.default().addObserver(
             forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: lockAll)
+        SSHAgentService.shared.update()
     }
-    func applicationWillTerminate(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
+    func applicationWillTerminate(_ notification: Notification) {
+        AttachmentFiles.removeTemporaryCopies()
+        SSHAgentService.shared.stop()
+    }
 
     /// Back from another app: check the open databases for changes made
     /// there, also where the file presenter misses them (some network and
     /// synced volumes). Cheap when nothing changed: one read and a hash.
+    /// Also offers again the SSH keys Lock All paused.
     func applicationDidBecomeActive(_ notification: Notification) {
         for document in DatabaseDocument.openDocuments.values {
+            document.sshKeysPaused = false
             Task { await document.reloadIfChanged() }
         }
     }

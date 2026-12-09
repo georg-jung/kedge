@@ -63,7 +63,7 @@ enum AutoFillCandidates {
         a == b || a.hasSuffix("." + b) || b.hasSuffix("." + a)
     }
 
-    private static func recycledGroups(_ snapshot: Snapshot) -> Set<ItemID> {
+    static func recycledGroups(_ snapshot: Snapshot) -> Set<ItemID> {
         guard let bin = snapshot.database.recycleBinGroup else { return [] }
         let children = Dictionary(uniqueKeysWithValues: snapshot.groups.map { ($0.uuid, $0.groups) })
         var result: Set<ItemID> = []
