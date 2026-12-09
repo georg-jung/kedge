@@ -42,7 +42,7 @@ private extension XCUIAccessibilityAuditIssue {
         // The Touch Bar that GitHub's macOS VMs emulate, and its "emoji &
         // symbols" button (no description, no action): system UI.
         if type == .touchBar { return true }
-        if type == .popUpButton, element.label == "emoji & symbols" { return true }
+        if type == .popUpButton, element.label == "emoji & symbols" { return true } // the VMs run in English
 
         // An NSPopover has no description of its own.
         if auditType == .sufficientElementDescription, type == .popover { return true }

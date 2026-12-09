@@ -328,7 +328,6 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
-        executionTimeAllowance = 6 * 60 // five audits
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
         // One audit for the browser: search active, an entry selected.

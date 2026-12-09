@@ -270,10 +270,16 @@ struct LayoutTests {
 
     @Test(arguments: [false, true])
     func editorButtonBarStaysInTheWindowBelowTheForm(editing: Bool) async throws {
-        let document = try await unlockedDocument()
-        let root = try #require(document.snapshot?.rootGroup)
+        let document: DatabaseDocument
         let request: EditorRequest
-        if editing { request = try await editRequest(in: document) } else { request = .new(group: root) }
+        if editing {
+            document = try await unlockedDocument()
+            request = try await editRequest(in: document)
+        } else {
+            // A new entry's form reads nothing from the database.
+            document = DatabaseDocument(source: MemorySource(nil), name: "Layout")
+            request = .new(group: "root")
+        }
         // Its minimum size, the smallest the sheet gets.
         let hosted = await HostedView(EntryEditorView(document: document, request: request) { _ in },
                                       size: .fixed(CGSize(width: 480, height: 520)))
