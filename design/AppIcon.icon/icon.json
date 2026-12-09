@@ -2,14 +2,6 @@
   "fill" : {
     "automatic-gradient" : "srgb:0.10196,0.46275,0.94902,1.00000"
   },
-  "fill-specializations" : [
-    {
-      "appearance" : "dark",
-      "value" : {
-        "automatic-gradient" : "srgb:0.07059,0.11765,0.20784,1.00000"
-      }
-    }
-  ],
   "groups" : [
     {
       "layers" : [
