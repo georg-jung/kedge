@@ -8,21 +8,9 @@
 import Foundation
 import OSLog
 
-struct SSHIdentity: Sendable, Equatable {
-    var publicKey: Data
-    var comment: String
-}
-
-/// The keys the agent offers.
-protocol SSHKeyProvider: Sendable {
-    func identities() async -> [SSHIdentity]
-    /// Signs with the key that has this public key, if it is offered.
-    func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data
-}
-
 /// The agent protocol: one reply for each request.
 struct SSHAgent: Sendable {
-    let keys: any SSHKeyProvider
+    let keys: DatabaseKeys
 
     enum Message {
         static let failure: UInt8 = 5
@@ -41,12 +29,12 @@ struct SSHAgent: Sendable {
             var r = SSHReader(request)
             switch try r.byte() {
             case Message.requestIdentities:
-                let identities = await keys.identities()
+                let offered = await keys.list()
                 w.byte(Message.identitiesAnswer)
-                w.uint32(UInt32(identities.count))
-                for identity in identities {
-                    w.string(identity.publicKey)
-                    w.string(identity.comment)
+                w.uint32(UInt32(offered.count))
+                for key in offered {
+                    w.string(key.publicKey)
+                    w.string(key.comment)
                 }
             case Message.signRequest:
                 let publicKey = Data(try r.string())
@@ -78,16 +66,16 @@ enum KeeAgentSettings {
 
     /// The name of the attachment with the key, if the settings offer it.
     static func keyAttachment(_ xml: Data) -> String? {
-        guard let root = try? XMLDocument(data: xml).rootElement(), root.name == "EntrySettings" else { return nil }
+        guard let root = try? XMLDocument(data: xml, options: [.nodeLoadExternalEntitiesNever]).rootElement(),
+              root.name == "EntrySettings"
+        else { return nil }
         func value(_ path: String) -> String? {
             (try? root.nodes(forXPath: path))?.first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         // As KeePassXC reads them.
-        func isTrue(_ text: String?) -> Bool { text?.lowercased().hasPrefix("t") ?? false }
-        let constrained = (root.children ?? []).contains {
-            ($0.name ?? "").hasPrefix("Use") && ($0.name ?? "").contains("Constraint") && isTrue($0.stringValue)
-        }
-        guard isTrue(value("AllowUseOfSshKey")), isTrue(value("AddAtDatabaseOpen")), !constrained,
+        func isTrue(_ path: String) -> Bool { value(path)?.lowercased().hasPrefix("t") ?? false }
+        guard isTrue("AllowUseOfSshKey"), isTrue("AddAtDatabaseOpen"),
+              !isTrue("UseConfirmConstraintWhenAdding"), !isTrue("UseLifetimeConstraintWhenAdding"),
               value("Location/SelectedType") == "attachment",
               let name = value("Location/AttachmentName"), !name.isEmpty
         else { return nil }
@@ -95,13 +83,10 @@ enum KeeAgentSettings {
     }
 }
 
-enum SSHAgentSocketError: Error {
-    case pathTooLong
-}
-
 /// Listens on a Unix domain socket and answers each connection's requests,
-/// one after the other. It replaces a socket file left at the path, and
-/// removes it when stopped.
+/// one after the other. It replaces a socket file left at the path, but not
+/// one another app (another Kedge) is listening on, and removes it when
+/// stopped.
 final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the rest is immutable
     /// Longer requests close the connection (OpenSSH's own agent has the same limit).
     static let maxRequestLength = 256 * 1024
@@ -111,18 +96,25 @@ final class SSHAgentSocket: @unchecked Sendable { // `listener` is set once; the
 
     init(path: String, agent: SSHAgent) throws {
         var address = sockaddr_un()
-        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { throw SSHAgentSocketError.pathTooLong }
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { throw POSIXError(.ENAMETOOLONG) }
         address.sun_family = sa_family_t(AF_UNIX)
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) } // zero-terminated: zeroed before
+        func withAddress<R>(_ body: (UnsafePointer<sockaddr>, socklen_t) -> R) -> R {
+            withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+        }
+        // Another Kedge listening there (a second copy of the app) keeps it.
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        let inUse = probe >= 0 && withAddress { connect(probe, $0, $1) } == 0
+        if probe >= 0 { close(probe) }
+        guard !inUse else { throw POSIXError(.EADDRINUSE) }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Self.posixError() }
         unlink(path)
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
         // Only this user may connect.
-        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 16) == 0 else {
+        guard withAddress({ bind(fd, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(fd, 16) == 0 else {
             let error = Self.posixError()
             close(fd)
             unlink(path)

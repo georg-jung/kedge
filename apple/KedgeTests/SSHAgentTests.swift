@@ -93,11 +93,8 @@ private func keeAgentSettings(attachment: String, addAtOpen: Bool = true, confir
     """
 }
 
-/// Lists one key; signs with nothing (the protocol tests don't sign).
-private struct OneKey: SSHKeyProvider {
-    func identities() async -> [SSHIdentity] { [SSHIdentity(publicKey: Data([1, 2, 3]), comment: "test")] }
-    func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data { throw SSHKeyError.format }
-}
+/// Offers no keys.
+private let noKeys = DatabaseKeys(documents: { [] })
 
 @Suite(.timeLimit(.minutes(3))) struct SSHKeyTests {
     @Test(arguments: [("ed25519", nil), ("ecdsa", 256), ("ecdsa", 384), ("ecdsa", 521), ("rsa", 2048)] as [(String, Int?)])
@@ -106,15 +103,13 @@ private struct OneKey: SSHKeyProvider {
         defer { try? FileManager.default.removeItem(at: dir) }
         for passphrase in ["", "secret passphrase"] {
             let key = try await generateKey(type, bits: bits, passphrase: passphrase, in: dir)
-            let file = try OpenSSHKeyFile(key.file)
             // The public key is readable without the passphrase.
-            #expect(file.publicKey == key.publicKey)
-            #expect(file.isEncrypted == !passphrase.isEmpty)
-            let privateKey = try file.privateKey(passphrase: SecureBytes(passphrase))
+            #expect(try OpenSSHKey.publicKey(of: key.file) == key.publicKey)
+            let privateKey = try OpenSSHKey.privateKey(of: key.file, passphrase: SecureBytes(passphrase))
             #expect(privateKey.publicKey == key.publicKey)
             if !passphrase.isEmpty {
-                #expect(throws: SSHKeyError.passphrase) { try file.privateKey(passphrase: SecureBytes("wrong")) }
-                #expect(throws: SSHKeyError.passphrase) { try file.privateKey(passphrase: nil) }
+                #expect(throws: SSHKeyError.passphrase) { try OpenSSHKey.privateKey(of: key.file, passphrase: SecureBytes("wrong")) }
+                #expect(throws: SSHKeyError.passphrase) { try OpenSSHKey.privateKey(of: key.file, passphrase: nil) }
             }
         }
     }
@@ -123,7 +118,7 @@ private struct OneKey: SSHKeyProvider {
     @Test func rsaSignatureAlgorithmFollowsTheFlags() async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let key = try OpenSSHKeyFile(try await generateKey("rsa", bits: 2048, in: dir).file).privateKey(passphrase: nil)
+        let key = try OpenSSHKey.privateKey(of: try await generateKey("rsa", bits: 2048, in: dir).file, passphrase: nil)
         for (flags, name) in [(0, "ssh-rsa"), (SSHPrivateKey.rsaSHA256, "rsa-sha2-256"), (SSHPrivateKey.rsaSHA512, "rsa-sha2-512")] {
             var r = SSHReader(try key.signature(for: Data("data".utf8), flags: UInt32(flags)))
             #expect(try r.text() == name)
@@ -132,9 +127,9 @@ private struct OneKey: SSHKeyProvider {
     }
 
     @Test func otherFilesAreNotKeys() throws {
-        #expect(throws: SSHKeyError.format) { try OpenSSHKeyFile(Data("not a key".utf8)) }
+        #expect(throws: SSHKeyError.format) { try OpenSSHKey.publicKey(of: Data("not a key".utf8)) }
         #expect(throws: SSHKeyError.format) {
-            try OpenSSHKeyFile(Data("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n".utf8))
+            try OpenSSHKey.publicKey(of: Data("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n".utf8))
         }
     }
 
@@ -158,10 +153,10 @@ private struct OneKey: SSHKeyProvider {
     }
 
     @Test func otherRequestsFail() async throws {
-        let agent = SSHAgent(keys: OneKey())
+        let agent = SSHAgent(keys: noKeys)
         var listed = SSHReader(await agent.reply(to: Data([SSHAgent.Message.requestIdentities])))
         #expect(try listed.byte() == SSHAgent.Message.identitiesAnswer)
-        #expect(try listed.uint32() == 1)
+        #expect(try listed.uint32() == 0)
         let failure = Data([SSHAgent.Message.failure])
         #expect(await agent.reply(to: Data()) == failure)
         #expect(await agent.reply(to: Data([17])) == failure) // add identity
@@ -251,13 +246,19 @@ private struct OneKey: SSHKeyProvider {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let url = dir.appendingPathComponent("Agent/agent.sock")
-        let service = SSHAgentService(socketURL: url, keys: OneKey())
+        let service = SSHAgentService(socketURL: url, keys: noKeys)
         service.update(defaults: defaults)
         #expect(service.socket == nil)
 
         defaults.set(true, forKey: SSHAgentService.enabledKey)
         service.update(defaults: defaults)
         #expect(service.socket?.path == url.path)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        // A second copy of the app leaves the socket to the first.
+        let second = SSHAgentService(socketURL: url, keys: noKeys)
+        second.update(defaults: defaults)
+        #expect(second.socket == nil)
+        #expect(second.error != nil)
         #expect(FileManager.default.fileExists(atPath: url.path))
 
         defaults.set(false, forKey: SSHAgentService.enabledKey)
@@ -266,7 +267,7 @@ private struct OneKey: SSHKeyProvider {
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
         defaults.set(true, forKey: SSHAgentService.enabledKey)
-        let tooLong = SSHAgentService(socketURL: dir.appendingPathComponent(String(repeating: "x", count: 110)), keys: OneKey())
+        let tooLong = SSHAgentService(socketURL: dir.appendingPathComponent(String(repeating: "x", count: 110)), keys: noKeys)
         tooLong.update(defaults: defaults)
         #expect(tooLong.socket == nil)
         #expect(tooLong.error != nil)

@@ -16,82 +16,116 @@ enum SSHKeyError: Error, Equatable {
     case passphrase
 }
 
-/// An OpenSSH private key file. Its public key can be read without the
-/// passphrase; the private key is decrypted only to sign.
-struct OpenSSHKeyFile {
+/// OpenSSH private key files. The public key is read without the
+/// passphrase; the private key is decrypted only to sign. What is decoded
+/// is wiped afterwards (copies a caller made before stay).
+enum OpenSSHKey {
     /// The key blob, as in `authorized_keys` and the agent protocol.
-    let publicKey: Data
-    private let cipher: String
-    private let kdf: String
-    private let kdfOptions: [UInt8]
-    private let privateSection: [UInt8]
+    static func publicKey(of file: Data) throws -> Data {
+        try withContainer(file) { container in
+            var key = SSHReader(container.publicKey)
+            let type = try key.text()
+            guard SSHPrivateKey.types.contains(type) else { throw SSHKeyError.unsupported(type) }
+            return Data(container.publicKey)
+        }
+    }
 
-    init(_ file: Data) throws {
+    /// Decrypts the private key with the passphrase (not needed if the key
+    /// isn't encrypted) and checks that it belongs to the file's public key.
+    static func privateKey(of file: Data, passphrase: SecureBytes?) throws -> SSHPrivateKey {
+        try withContainer(file) { container in
+            let key: SSHPrivateKey
+            if container.cipher == "none" {
+                key = try parse(container.privateSection, encrypted: false)
+            } else {
+                var plain = try decrypt(container, passphrase: passphrase)
+                defer { plain.wipe() }
+                key = try parse(plain[...], encrypted: true)
+            }
+            guard key.publicKey == Data(container.publicKey) else { throw SSHKeyError.format }
+            return key
+        }
+    }
+
+    /// The fields of the file's binary form.
+    private struct Container {
+        var cipher: String
+        var kdf: String
+        var kdfOptions: ArraySlice<UInt8>
+        var publicKey: ArraySlice<UInt8>
+        var privateSection: ArraySlice<UInt8>
+
+        init(_ raw: [UInt8]) throws {
+            var r = SSHReader(raw)
+            guard try r.bytes(15).elementsEqual("openssh-key-v1\0".utf8) else { throw SSHKeyError.format }
+            cipher = try r.text()
+            kdf = try r.text()
+            kdfOptions = try r.string()
+            guard try r.uint32() == 1 else { throw SSHKeyError.unsupported("several keys in one file") }
+            publicKey = try r.string()
+            privateSection = try r.string()
+        }
+    }
+
+    /// Decodes the file and wipes the decoded bytes after `body`, which must
+    /// not keep any of them.
+    private static func withContainer<R>(_ file: Data, _ body: (Container) throws -> R) throws -> R {
         let begin = Data("-----BEGIN OPENSSH PRIVATE KEY-----".utf8)
         let end = Data("-----END OPENSSH PRIVATE KEY-----".utf8)
         guard let b = file.range(of: begin), let e = file.range(of: end, in: b.upperBound..<file.endIndex),
-              let raw = Data(base64Encoded: file[b.upperBound..<e.lowerBound], options: .ignoreUnknownCharacters)
+              var decoded = Data(base64Encoded: file[b.upperBound..<e.lowerBound], options: .ignoreUnknownCharacters)
         else { throw SSHKeyError.format }
-        var r = SSHReader(raw)
-        guard try r.bytes(15).elementsEqual("openssh-key-v1\0".utf8) else { throw SSHKeyError.format }
-        cipher = try r.text()
-        kdf = try r.text()
-        kdfOptions = Array(try r.string())
-        guard try r.uint32() == 1 else { throw SSHKeyError.unsupported("several keys in one file") }
-        publicKey = Data(try r.string())
-        privateSection = Array(try r.string())
-        var key = SSHReader(publicKey)
-        let type = try key.text()
-        guard SSHPrivateKey.types.contains(type) else { throw SSHKeyError.unsupported(type) }
+        var raw = [UInt8](decoded)
+        decoded.resetBytes(in: 0..<decoded.count)
+        defer { raw.wipe() }
+        return try body(Container(raw))
     }
 
-    var isEncrypted: Bool { cipher != "none" }
-
-    /// Decrypts the private key with the passphrase (ignored if the key isn't
-    /// encrypted) and checks that it belongs to `publicKey`.
-    func privateKey(passphrase: SecureBytes?) throws -> SSHPrivateKey {
-        var plain = try decrypt(passphrase)
-        defer { plain.wipe() }
-        var r = SSHReader(plain)
+    private static func parse(_ section: ArraySlice<UInt8>, encrypted: Bool) throws -> SSHPrivateKey {
+        var r = SSHReader(section)
         // Two equal random numbers: a wrong passphrase decrypts to garbage.
-        guard try r.uint32() == r.uint32() else { throw isEncrypted ? SSHKeyError.passphrase : SSHKeyError.format }
-        let key = try SSHPrivateKey(reading: &r)
-        guard key.publicKey == publicKey else { throw SSHKeyError.format }
-        return key
+        guard try r.uint32() == r.uint32() else { throw encrypted ? SSHKeyError.passphrase : SSHKeyError.format }
+        return try SSHPrivateKey(reading: &r)
     }
 
-    private static let ciphers: [String: (keySize: Int, mode: Int)] = [
-        "aes128-ctr": (16, kCCModeCTR), "aes192-ctr": (24, kCCModeCTR), "aes256-ctr": (32, kCCModeCTR),
-        "aes128-cbc": (16, kCCModeCBC), "aes192-cbc": (24, kCCModeCBC), "aes256-cbc": (32, kCCModeCBC),
-    ]
-
-    private func decrypt(_ passphrase: SecureBytes?) throws -> [UInt8] {
-        guard isEncrypted else { return privateSection }
-        guard let spec = Self.ciphers[cipher] else { throw SSHKeyError.unsupported(cipher) }
-        let (keySize, mode) = spec
-        guard kdf == "bcrypt" else { throw SSHKeyError.unsupported(kdf) }
+    /// What ssh-keygen writes: AES-256-CTR, before OpenSSH 7.6 AES-256-CBC.
+    private static func decrypt(_ container: Container, passphrase: SecureBytes?) throws -> [UInt8] {
+        let mode = switch container.cipher {
+        case "aes256-ctr": kCCModeCTR
+        case "aes256-cbc": kCCModeCBC
+        default: throw SSHKeyError.unsupported(container.cipher)
+        }
+        guard container.kdf == "bcrypt" else { throw SSHKeyError.unsupported(container.kdf) }
         guard let passphrase, passphrase.count > 0 else { throw SSHKeyError.passphrase }
-        var options = SSHReader(kdfOptions)
+        var options = SSHReader(container.kdfOptions)
         let salt = Array(try options.string())
         let rounds = Int(try options.uint32())
-        guard rounds > 0, privateSection.count % kCCBlockSizeAES128 == 0 else { throw SSHKeyError.format }
+        // ssh-keygen's default is 16. Many more would keep a signature
+        // waiting for minutes: a file made to stall Kedge.
+        guard (1...1024).contains(rounds) else { throw SSHKeyError.unsupported("\(rounds) KDF rounds") }
+        let input = container.privateSection
+        guard input.count % kCCBlockSizeAES128 == 0 else { throw SSHKeyError.format }
         var keyAndIV = passphrase.withUnsafeBytes {
-            bcryptPBKDF(password: $0, salt: salt, rounds: rounds, count: keySize + kCCBlockSizeAES128)
+            bcryptPBKDF(password: $0, salt: salt, rounds: rounds, count: 32 + kCCBlockSizeAES128)
         }
         defer { keyAndIV.wipe() }
-        var plain = [UInt8](repeating: 0, count: privateSection.count)
-        let ok = keyAndIV.withUnsafeBytes { key in
-            plain.withUnsafeMutableBytes { out in
-                Self.aesDecrypt(mode: mode, key: key.prefix(keySize), iv: key.dropFirst(keySize),
-                                privateSection, into: out)
+        var plain = [UInt8](repeating: 0, count: input.count)
+        let decrypted = keyAndIV.withUnsafeBytes { key in
+            input.withUnsafeBytes { input in
+                plain.withUnsafeMutableBytes { output in
+                    aesDecrypt(mode: mode, key: key.prefix(32), iv: key.dropFirst(32), input, into: output)
+                }
             }
         }
-        guard ok else { plain.wipe(); throw SSHKeyError.format }
+        guard decrypted else {
+            plain.wipe()
+            throw SSHKeyError.format
+        }
         return plain
     }
 
     private static func aesDecrypt(mode: Int, key: UnsafeRawBufferPointer.SubSequence, iv: UnsafeRawBufferPointer.SubSequence,
-                                   _ input: [UInt8], into output: UnsafeMutableRawBufferPointer) -> Bool {
+                                   _ input: UnsafeRawBufferPointer, into output: UnsafeMutableRawBufferPointer) -> Bool {
         var cryptor: CCCryptorRef?
         guard CCCryptorCreateWithMode(
                   CCOperation(kCCDecrypt), CCMode(mode), CCAlgorithm(kCCAlgorithmAES), CCPadding(ccNoPadding),
@@ -101,9 +135,9 @@ struct OpenSSHKeyFile {
         else { return false }
         defer { CCCryptorRelease(cryptor) }
         var moved = 0, last = 0
-        guard CCCryptorUpdate(cryptor, input, input.count, output.baseAddress, output.count, &moved)
+        guard CCCryptorUpdate(cryptor, input.baseAddress, input.count, output.baseAddress, output.count, &moved)
                 == CCCryptorStatus(kCCSuccess),
-              CCCryptorFinal(cryptor, output.baseAddress! + moved, output.count - moved, &last)
+              CCCryptorFinal(cryptor, output.baseAddress.map { $0 + moved }, output.count - moved, &last)
                 == CCCryptorStatus(kCCSuccess)
         else { return false }
         return moved + last == input.count
@@ -138,11 +172,12 @@ enum SSHPrivateKey {
         case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521":
             _ = try r.string() // curve name
             _ = try r.string() // public point
-            let d = try r.string()
+            var d = try Self.scalar(r.string(), size: type.hasSuffix("256") ? 32 : type.hasSuffix("384") ? 48 : 66)
+            defer { d.wipe() }
             switch type {
-            case "ecdsa-sha2-nistp256": self = .p256(try .init(rawRepresentation: Self.scalar(d, size: 32)))
-            case "ecdsa-sha2-nistp384": self = .p384(try .init(rawRepresentation: Self.scalar(d, size: 48)))
-            default: self = .p521(try .init(rawRepresentation: Self.scalar(d, size: 66)))
+            case "ecdsa-sha2-nistp256": self = .p256(try .init(rawRepresentation: d))
+            case "ecdsa-sha2-nistp384": self = .p384(try .init(rawRepresentation: d))
+            default: self = .p521(try .init(rawRepresentation: d))
             }
         case "ssh-rsa":
             let n = try r.string(), e = try r.string(), d = try r.string()
@@ -211,24 +246,33 @@ enum SSHPrivateKey {
 
     /// A private scalar (an mpint) as the fixed-size big-endian bytes CryptoKit expects.
     private static func scalar(_ mpint: ArraySlice<UInt8>, size: Int) throws -> [UInt8] {
-        let value = BigEndian.trimmed(mpint)
-        guard value.count <= size else { throw SSHKeyError.format }
-        return [UInt8](repeating: 0, count: size - value.count) + value
+        let digits = mpint.drop { $0 == 0 }
+        guard digits.count <= size else { throw SSHKeyError.format }
+        var value = [UInt8](repeating: 0, count: size)
+        value.replaceSubrange((size - digits.count)..., with: digits)
+        return value
     }
 
     /// OpenSSH stores n, e, d, p, q and q⁻¹ mod p; the Security framework
     /// takes PKCS #1, which also has d mod (p−1) and d mod (q−1).
     private static func rsaKey(n: ArraySlice<UInt8>, e: ArraySlice<UInt8>, d: ArraySlice<UInt8>,
                                p: ArraySlice<UInt8>, q: ArraySlice<UInt8>, iqmp: ArraySlice<UInt8>) throws -> SecKey {
-        var dp = BigEndian.remainder(d, BigEndian.minusOne(p))
-        var dq = BigEndian.remainder(d, BigEndian.minusOne(q))
-        var der = DER.sequence([[0], n, e, d, p, q, dp[...], dq[...], iqmp].map(DER.integer))
-        defer { dp.wipe(); dq.wipe(); der.wipe() }
-        let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate]
-        var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateWithData(Data(der) as CFData, attributes as CFDictionary, &error) else {
-            throw error!.takeRetainedValue() as Error
+        var pMinusOne = BigEndian.minusOne(p), qMinusOne = BigEndian.minusOne(q)
+        var dp = BigEndian.remainder(d, pMinusOne), dq = BigEndian.remainder(d, qMinusOne)
+        var parts = [[0], n, e, d, p, q, dp[...], dq[...], iqmp].map(DER.integer)
+        var der = DER.sequence(parts)
+        defer {
+            pMinusOne.wipe(); qMinusOne.wipe(); dp.wipe(); dq.wipe(); der.wipe()
+            for i in parts.indices { parts[i].wipe() }
         }
+        let attributes = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary
+        var error: Unmanaged<CFError>?
+        // Without a copy that couldn't be wiped.
+        let key = der.withUnsafeBufferPointer { der in
+            CFDataCreateWithBytesNoCopy(nil, der.baseAddress, der.count, kCFAllocatorNull)
+                .flatMap { SecKeyCreateWithData($0, attributes, &error) }
+        }
+        guard let key else { throw error.map { $0.takeRetainedValue() as Error } ?? SSHKeyError.format }
         return key
     }
 }

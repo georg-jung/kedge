@@ -6,12 +6,20 @@ import Foundation
 
 /// Reads the SSH wire format (RFC 4251): big-endian uint32, length-prefixed strings.
 struct SSHReader {
-    private let bytes: [UInt8]
-    private var offset = 0
+    private let bytes: ArraySlice<UInt8>
+    private var offset: Int
 
-    init<C: Collection<UInt8>>(_ bytes: C) { self.bytes = Array(bytes) }
+    /// Reads `bytes` in place, without a copy.
+    init(_ bytes: ArraySlice<UInt8>) {
+        self.bytes = bytes
+        offset = bytes.startIndex
+    }
 
-    var isAtEnd: Bool { offset == bytes.count }
+    init(_ bytes: [UInt8]) { self.init(bytes[...]) }
+
+    init(_ data: Data) { self.init(ArraySlice(data)) }
+
+    var isAtEnd: Bool { offset == bytes.endIndex }
 
     mutating func byte() throws -> UInt8 { try self.bytes(1).first! }
 
@@ -20,7 +28,7 @@ struct SSHReader {
     }
 
     mutating func bytes(_ count: Int) throws -> ArraySlice<UInt8> {
-        guard count >= 0, bytes.count - offset >= count else { throw SSHKeyError.format }
+        guard count >= 0, bytes.endIndex - offset >= count else { throw SSHKeyError.format }
         defer { offset += count }
         return bytes[offset..<offset + count]
     }
@@ -74,7 +82,7 @@ enum BigEndian {
     /// (a private exponent).
     static func remainder<C: Collection<UInt8>>(_ a: C, _ m: [UInt8]) -> [UInt8] {
         // r < m before each shift, so r < 2m after it: one byte more than m.
-        let modulus = [0] + m
+        var modulus = [0] + m
         var r = [UInt8](repeating: 0, count: modulus.count)
         var difference = r
         for byte in a {
@@ -97,20 +105,32 @@ enum BigEndian {
             }
         }
         difference.wipe()
+        modulus.wipe()
         return r
     }
 }
 
-/// Just enough DER for a PKCS #1 RSA private key.
+/// Just enough DER for a PKCS #1 RSA private key. Built without
+/// intermediate copies of the values, so that wiping the result wipes them.
 enum DER {
     static func integer(_ unsigned: ArraySlice<UInt8>) -> [UInt8] {
-        let content = BigEndian.positive(unsigned)
-        return [0x02] + length(content.isEmpty ? 1 : content.count) + (content.isEmpty ? [0] : content)
+        let digits = unsigned.drop { $0 == 0 }
+        let pad = digits.first.map { $0 & 0x80 != 0 } ?? true // a zero is one zero byte
+        let header: [UInt8] = [0x02] + length(digits.count + (pad ? 1 : 0)) + (pad ? [0] : [])
+        var result = [UInt8]()
+        result.reserveCapacity(header.count + digits.count)
+        result.append(contentsOf: header)
+        result.append(contentsOf: digits)
+        return result
     }
 
     static func sequence(_ items: [[UInt8]]) -> [UInt8] {
-        let content = items.flatMap { $0 }
-        return [0x30] + length(content.count) + content
+        let header: [UInt8] = [0x30] + length(items.reduce(0) { $0 + $1.count })
+        var result = [UInt8]()
+        result.reserveCapacity(header.count + items.reduce(0) { $0 + $1.count })
+        result.append(contentsOf: header)
+        for item in items { result.append(contentsOf: item) }
+        return result
     }
 
     private static func length(_ count: Int) -> [UInt8] {

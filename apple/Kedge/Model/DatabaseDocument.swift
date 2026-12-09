@@ -329,7 +329,7 @@ final class DatabaseDocument {
                   let name = settings.withData(KeeAgentSettings.keyAttachment),
                   entry.attachments.contains(where: { $0.name == name }),
                   let file = try? await session.attachment(name, of: entry.uuid),
-                  let publicKey = try? file.withData({ try OpenSSHKeyFile($0).publicKey })
+                  let publicKey = try? file.withData({ try OpenSSHKey.publicKey(of: $0) })
             else { continue }
             keys.append(SSHKey(publicKey: publicKey, comment: entry.title, entry: entry.uuid, attachment: name))
         }

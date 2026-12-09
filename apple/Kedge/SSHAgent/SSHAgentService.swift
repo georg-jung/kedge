@@ -13,9 +13,9 @@ final class SSHAgentService {
     /// Why the agent isn't running although it is turned on.
     private(set) var error: String?
     private let socketURL: URL?
-    private let keys: any SSHKeyProvider
+    private let keys: DatabaseKeys
 
-    init(socketURL: URL? = defaultSocketURL(), keys: any SSHKeyProvider = DatabaseKeys()) {
+    init(socketURL: URL? = defaultSocketURL(), keys: DatabaseKeys = DatabaseKeys()) {
         self.socketURL = socketURL
         self.keys = keys
     }
@@ -32,8 +32,8 @@ final class SSHAgentService {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             socket = try SSHAgentSocket(path: url.path, agent: SSHAgent(keys: keys))
             error = nil
-        } catch SSHAgentSocketError.pathTooLong {
-            error = String(localized: "The path of the agent's socket is too long.")
+        } catch POSIXError.EADDRINUSE {
+            error = String(localized: "Another copy of Kedge offers SSH keys already.")
         } catch {
             self.error = error.localizedDescription
         }
@@ -57,26 +57,26 @@ final class SSHAgentService {
 
 /// The keys of the open databases that are unlocked, by database name. A key
 /// in several of them is offered once.
-struct DatabaseKeys: SSHKeyProvider {
+struct DatabaseKeys: Sendable {
     var documents: @MainActor @Sendable () -> [DatabaseDocument] = {
         DatabaseDocument.openDocuments.values.sorted { $0.displayName < $1.displayName }
     }
 
-    func identities() async -> [SSHIdentity] {
-        await keys().map { SSHIdentity(publicKey: $0.key.publicKey, comment: $0.key.comment) }
-    }
+    @MainActor
+    func list() async -> [DatabaseDocument.SSHKey] { await offered().map(\.key) }
 
+    /// Signs with the key that has this public key, if it is offered.
     func sign(_ data: Data, publicKey: Data, flags: UInt32) async throws -> Data {
-        guard let offered = await keys().first(where: { $0.key.publicKey == publicKey }),
+        guard let offered = await offered().first(where: { $0.key.publicKey == publicKey }),
               let material = await offered.document.sshKeyMaterial(offered.key)
         else { throw SSHKeyError.unsupported("a key Kedge doesn't offer") }
         // Off the main actor: decrypting can take a moment (bcrypt_pbkdf).
-        let privateKey = try material.file.withData { try OpenSSHKeyFile($0).privateKey(passphrase: material.passphrase) }
+        let privateKey = try material.file.withData { try OpenSSHKey.privateKey(of: $0, passphrase: material.passphrase) }
         return try privateKey.signature(for: data, flags: flags)
     }
 
     @MainActor
-    private func keys() async -> [(document: DatabaseDocument, key: DatabaseDocument.SSHKey)] {
+    private func offered() async -> [(document: DatabaseDocument, key: DatabaseDocument.SSHKey)] {
         var result: [(document: DatabaseDocument, key: DatabaseDocument.SSHKey)] = []
         for document in documents() {
             for key in await document.sshKeys() where !result.contains(where: { $0.key.publicKey == key.publicKey }) {
