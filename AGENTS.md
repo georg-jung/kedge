@@ -7,7 +7,7 @@ Kedge is a macOS KeePass client: upstream KeePassLib (C#), compiled with .NET Na
 1. **Every behaviour change comes with a test** in the lowest layer that can show it (table below). A bug fix starts with a test that fails without the fix.
 2. **Never weaken the oracle.** Don't relax, skip or delete a failing round-trip, merge or interop test to get green. Find out why it fails. If the expectation itself is wrong, say so explicitly in the commit message.
 3. **Invariants** that no change may break:
-   - The engine works on **bytes, not paths**. Keys go in as raw bytes. The facade (`engine/src/Kedge.Engine`) does no file I/O; its `BannedSymbols.txt` makes file system APIs a build error (RS0030).
+   - The engine works on **bytes, not paths**. Keys go in as raw bytes. The facade (`engine/src/Kedge.Engine`) does no file I/O; the file system APIs in its `BannedSymbols.txt` are a build error (RS0030); add any it misses.
    - **No blind overwrite.** Every write is check-then-write against the version that was read. On a conflict, read, merge, retry.
    - **Never merge across a different database** (different root group) **or a different master key.** Saving is blocked instead, and the user can save a copy or discard.
    - Secrets aren't in snapshots and aren't logged. They're fetched one field at a time and wiped (`SecureBytes`).
@@ -45,6 +45,6 @@ To see a UI change without a Mac, take screenshots of the main screens, light an
 
 Requirements are in the [README](README.md). The engine dylib must be built before KedgeKit or the app: `make engine` writes `build/engine/current/`. `make xcode` generates `apple/Kedge.xcodeproj` from `apple/project.yml`; never commit the generated project.
 
-Kedge's own C# (`Kedge.Engine` and its tests) builds with warnings as errors; upstream KeePassLib is exempt.
+Kedge's own C# (`Kedge.Engine` and its tests) builds with warnings as errors. Upstream KeePassLib's compile, Native AOT's whole-program warnings (which include KeePassLib) and NuGet audit advisories stay warnings.
 
 CI (`.github/workflows/ci.yml`) runs for pull requests, pushes to master and manual runs, on GitHub-hosted runners. Linux runs the engine tests (JIT and AOT, with KeePassXC) and the KedgeKit tests. macOS (Apple silicon) runs the engine tests under AOT, the KedgeKit tests, the app's unit tests and the UI tests.

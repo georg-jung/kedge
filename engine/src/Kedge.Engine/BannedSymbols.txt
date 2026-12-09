@@ -55,3 +55,39 @@ T:KeePassLib.Native.SimpleStat;Kedge.Engine works on bytes, not paths (AGENTS.md
 M:KeePassLib.Utility.UrlUtil.HideFile(System.String,System.Boolean);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 M:KeePassLib.Utility.UrlUtil.UnhideFile(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
 M:KeePassLib.Utility.UrlUtil.GetFilePaths(System.String,System.String,System.IO.SearchOption);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Keys.KcpKeyFile.Create(System.String,System.Byte[],System.UInt64);Kedge.Engine works on bytes, not paths (AGENTS.md): create key files in Swift
+M:KeePassLib.Keys.KfxFile.CanLoad(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Cryptography.CryptoUtil.HashSha256(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): hash the bytes
+M:KeePassLib.Utility.XmlUtilEx.LoadXmlDocument(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): load from a stream
+M:KeePassLib.Serialization.IOConnectionInfo.CanProbablyAccess;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:KeePassLib.Utility.UrlUtil.GetTempPath;Kedge.Engine works on bytes, not paths (AGENTS.md): it creates a directory
+T:KeePassLib.Keys.KcpUserAccount;Kedge.Engine works on bytes, not paths (AGENTS.md): it reads and writes a key file in the user's profile
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+M:KeePassLib.Native.NativeLib.RunConsoleApp(System.String,System.String,System.String,KeePassLib.AppRunFlags);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+M:KeePassLib.Native.NativeLib.StartProcess(System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+M:KeePassLib.Native.NativeLib.StartProcess(System.String,System.String);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+M:KeePassLib.Native.NativeLib.StartProcess(System.Diagnostics.ProcessStartInfo);Kedge.Engine starts no processes (App Sandbox, AGENTS.md)
+T:System.IO.Compression.ZipFile;Kedge.Engine works on bytes, not paths (AGENTS.md): use ZipArchive on a stream
+T:System.IO.Compression.ZipFileExtensions;Kedge.Engine works on bytes, not paths (AGENTS.md): use ZipArchive on a stream
+T:System.Formats.Tar.TarFile;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+N:System.IO.IsolatedStorage;Kedge.Engine works on bytes, not paths (AGENTS.md): do file I/O in Swift
+M:System.Xml.XmlReader.Create(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings,System.Xml.XmlParserContext);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlWriter.Create(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlWriter.Create(System.String,System.Xml.XmlWriterSettings);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlDocument.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlDocument.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlTextReader.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.XmlTextWriter.#ctor(System.String,System.Text.Encoding);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XDocument.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XDocument.Load(System.String,System.Xml.Linq.LoadOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XDocument.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XDocument.Save(System.String,System.Xml.Linq.SaveOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XElement.Load(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XElement.Load(System.String,System.Xml.Linq.LoadOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XElement.Save(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Xml.Linq.XElement.Save(System.String,System.Xml.Linq.SaveOptions);Kedge.Engine works on bytes, not paths (AGENTS.md): use the stream overloads
+M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String);Kedge.Engine works on bytes, not paths (AGENTS.md); secrets aren't logged
+M:System.Diagnostics.TextWriterTraceListener.#ctor(System.String,System.String);Kedge.Engine works on bytes, not paths (AGENTS.md); secrets aren't logged

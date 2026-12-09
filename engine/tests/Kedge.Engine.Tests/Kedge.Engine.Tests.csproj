@@ -10,7 +10,11 @@
     <IsAotCompatible>true</IsAotCompatible>
     <!-- Trim/AOT analyzer warnings in test code are errors: see .editorconfig. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- As in Kedge.Engine.csproj: ILC's whole-program warnings (KeePassLib's
+         included) and NuGet audit advisories stay warnings. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.90.0" />

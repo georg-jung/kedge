@@ -27,9 +27,15 @@
 
     <!-- Kedge's own code builds without warnings (KeePassLib is exempt).
          RS0030: an API from BannedSymbols.txt is used. The engine works on
-         bytes, not paths (AGENTS.md); file I/O happens in Swift. -->
+         bytes, not paths (AGENTS.md); file I/O happens in Swift.
+         Not errors: ILC's whole-program warnings, which include KeePassLib
+         (Kedge's own trim and AOT issues are compile errors already, from
+         IsAotCompatible), and NuGet audit advisories, which appear without
+         a change here. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
