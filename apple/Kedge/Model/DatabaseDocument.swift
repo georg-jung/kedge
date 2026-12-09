@@ -128,6 +128,12 @@ final class DatabaseDocument {
         }
     }
 
+    /// Reports changes to the file while unlocked (see `reloadIfChanged`).
+    @ObservationIgnored private var observation: (any SourceObservation)?
+    @ObservationIgnored private var isReloading = false
+    /// A change was reported while a check or a save ran: check again after it.
+    @ObservationIgnored private var recheckPending = false
+
     /// Lock All is waiting for this document to lose nothing by locking.
     @ObservationIgnored private var lockRequested = false
     /// An entry editor is open: locking would drop what's typed there, so a
@@ -176,6 +182,7 @@ final class DatabaseDocument {
         self.snapshot = try await session.snapshot()
         self.phase = .unlocked
         Self.openDocuments[ObjectIdentifier(self)] = self
+        observeSource()
     }
 
     /// For tests: any source, no bookmarks or recents.
@@ -208,6 +215,7 @@ final class DatabaseDocument {
             self.baseVersion = stored.version
             self.snapshot = snapshot
             phase = .unlocked
+            observeSource()
             remember(keyFileBookmark: keyFile?.bookmark)
             await copyForAutoFill(stored.data)
             guard gen == generation else { return } // locked meanwhile
@@ -229,6 +237,10 @@ final class DatabaseDocument {
     /// lost: callers only lock when there are none, or to discard them.
     func lock() {
         generation &+= 1
+        observation?.stop()
+        observation = nil
+        isReloading = false
+        recheckPending = false
         session = nil
         saveTask = nil
         editsInFlight = 0
@@ -344,6 +356,7 @@ final class DatabaseDocument {
                 // A lock waiting for this save: if it failed, the lock is
                 // dropped, so a retry much later doesn't lock unexpectedly.
                 if needsAttention { lockRequested = false } else { lockIfRequested() }
+                if recheckPending { Task { await self.reloadIfChanged() } }
             }
         }
         while gen == generation, let session, hasUnsavedChanges, saveBlock == nil {
@@ -420,6 +433,79 @@ final class DatabaseDocument {
         }
     }
 
+    // MARK: - Changes made elsewhere
+
+    private func observeSource() {
+        observation?.stop()
+        observation = source.observeChanges { [weak self] in
+            Task { @MainActor [weak self] in await self?.reloadIfChanged() }
+        }
+    }
+
+    /// The file may have changed outside Kedge: its file presenter reported a
+    /// change, or the app became active. A new version is merged in with
+    /// KeePassLib's Synchronize, as when saving. With no local changes, which
+    /// is the usual case, the result is that version. Nothing is written for
+    /// this: should the merge have kept something the file lacks, the next
+    /// save writes it. With local changes, the save that is due merges.
+    /// One check at a time; a change reported meanwhile, or during a save,
+    /// is checked after it.
+    func reloadIfChanged() async {
+        guard phase == .unlocked, session != nil else { return }
+        guard !isReloading, saveTask == nil else {
+            recheckPending = true
+            return
+        }
+        let gen = generation
+        isReloading = true
+        defer { if gen == generation { isReloading = false } }
+        repeat {
+            recheckPending = false
+            await reloadOnce(generation: gen)
+        } while recheckPending && gen == generation && saveTask == nil
+    }
+
+    private func reloadOnce(generation gen: Int) async {
+        guard let session, !hasUnsavedChanges, editsInFlight == 0, let base = baseVersion else { return }
+        // Moved or deleted: saving deals with that, when there is something to save.
+        guard let current = try? await source.read(), gen == generation, current.version != base else { return }
+        do {
+            try await session.merge(current.data)
+        } catch EngineError.invalidKey {
+            if gen == generation {
+                lockForChange(String(localized: "The database was changed elsewhere with another password or key file. Unlock it with that one."))
+            }
+            return
+        } catch EngineError.differentDatabase {
+            if gen == generation {
+                lockForChange(String(localized: "The file now holds a different database. Unlock to open it."))
+            }
+            return
+        } catch {
+            // Most likely caught mid-write (a sync client writing in place):
+            // the change reported at the end of that write reads it whole.
+            let error = error as NSError
+            Self.log.notice("Couldn't merge a changed file: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+            return
+        }
+        guard gen == generation else { return }
+        // A save meanwhile wrote a newer version (with this one merged in).
+        if baseVersion == base { baseVersion = current.version }
+        lastMergeNote = String(localized: "Merged changes from another app.")
+        if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
+        await copyForAutoFill(current.data)
+    }
+
+    /// The file changed in a way Kedge doesn't merge (docs/architecture.md
+    /// §5.2): show the lock screen, which says why, to unlock the new
+    /// version. Only when that loses nothing. Otherwise the next save stops
+    /// and offers a copy, as for any save.
+    private func lockForChange(_ message: String) {
+        guard !mustNotClose, !editorOpen else { return }
+        lock()
+        error = message
+    }
+
     private func copyForAutoFill(_ data: Data) async {
         do {
             try await autoFillCache?.store(data, name: displayName)
@@ -430,7 +516,7 @@ final class DatabaseDocument {
         }
     }
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge", category: "autofill")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge", category: "document")
 
     private static func defaultAutoFillCache() -> (any AutoFillStore)? {
         #if DEBUG
@@ -454,6 +540,7 @@ final class DatabaseDocument {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         source = LocalFileSource(url: url)
+        observeSource()
         if let refreshed {
             self.location = refreshed
             RecentDatabases.shared.note(refreshed)

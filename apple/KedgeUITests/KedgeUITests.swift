@@ -288,6 +288,24 @@ final class KedgeUITests: XCTestCase {
         XCTAssertFalse(app.element("banner.message").exists)
     }
 
+    /// No save, no switching apps: the file presenter reports the change.
+    func testAChangeMadeElsewhereShowsUpRightAway() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 15))
+
+        try await db.editElsewhere { session, root in
+            try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Written in Place")])))
+        }
+        XCTAssertTrue(app.text("Written in Place").waitForExistence(timeout: 10), "a change written in place")
+
+        try await db.editElsewhere(replacing: true) { session, root in
+            try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Replaced")])))
+        }
+        XCTAssertTrue(app.text("Replaced").waitForExistence(timeout: 10), "a file replaced by another")
+    }
+
     func testADeletedFilePausesSavingAndOffersACopy() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)

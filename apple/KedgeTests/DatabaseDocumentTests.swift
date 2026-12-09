@@ -59,6 +59,10 @@ final class MemorySource: DatabaseSource, @unchecked Sendable {
     /// The next write throws this instead of writing.
     func failNextWrite(with error: Error) { lock.withLock { _failNextWrite = error } }
 
+    private var _replaceAfterNextWrite: Data?
+    /// Right after the next write succeeds, another app stores this.
+    func replaceAfterNextWrite(with data: Data) { lock.withLock { _replaceAfterNextWrite = data } }
+
     func read() async throws -> SourceSnapshot {
         await readGate.pass()
         guard let data else { throw CocoaError(.fileReadNoSuchFile) }
@@ -75,6 +79,10 @@ final class MemorySource: DatabaseSource, @unchecked Sendable {
                 throw DatabaseSourceError.conflict(SourceSnapshot(data: current, version: version))
             }
             _data = data
+            if let other = _replaceAfterNextWrite {
+                _data = other
+                _replaceAfterNextWrite = nil
+            }
             return VersionToken(contentsOf: data)
         }
     }
@@ -487,6 +495,98 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         other.editorOpened()
         other.editorClosed()
         #expect(other.phase == .unlocked)
+    }
+
+    // MARK: Changes made elsewhere (the file presenter, or the app becoming active)
+
+    /// "KeePass on Windows" adds an entry and saves.
+    private func addElsewhere(_ title: String, to source: MemorySource) async throws {
+        let other = try await DatabaseSession.open(try #require(source.data), key: CompositeKey(password: password))
+        let root = try await other.snapshot().rootGroup
+        try await other.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue(title)])))
+        source.data = try await other.save()
+    }
+
+    @Test func aChangeElsewhereIsShownWithoutWriting() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        try await addElsewhere("Theirs", to: source)
+        let theirs = source.data
+
+        await document.reloadIfChanged()
+        #expect(document.snapshot?.entries.map(\.title) == ["Theirs"])
+        #expect(!document.hasUnsavedChanges)
+        #expect(source.data == theirs) // nothing written
+        #expect(document.lastMergeNote != nil)
+
+        // It's the new base: the next edit saves without another merge.
+        await add("Mine", to: document)
+        #expect(document.lastMergeNote == nil)
+        #expect(try await storedTitles(source.data) == ["Mine", "Theirs"])
+    }
+
+    @Test func ourOwnWriteIsNotMergedBack() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        await add("Mine", to: document)
+        let saved = source.data
+        await document.reloadIfChanged()
+        #expect(document.lastMergeNote == nil)
+        #expect(source.data == saved)
+    }
+
+    /// Another key (or another database) can't be merged. With nothing
+    /// unsaved, the lock screen says so, to unlock with the new key.
+    @Test func aChangeWithAnotherKeyLocks() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.data = try await newDatabase(password: "other")
+        await document.reloadIfChanged()
+        #expect(document.phase == .locked)
+        #expect(!document.hasSession)
+        #expect(document.error != nil)
+        await document.unlock(password: "other", keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+    }
+
+    /// With unsaved changes, locking would drop them: the document stays as
+    /// it is, and saving stops with the usual way out.
+    @Test func aChangeWithAnotherKeyDoesNotLockOverUnsavedChanges() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.failNextWrite(with: CocoaError(.fileWriteUnknown))
+        await add("Mine", to: document)
+        #expect(document.hasUnsavedChanges)
+        source.data = try await newDatabase(password: "other")
+
+        await document.reloadIfChanged()
+        #expect(document.phase == .unlocked)
+        #expect(document.hasUnsavedChanges)
+        await document.retrySave()
+        guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
+    }
+
+    /// A change reported while a save is running is checked after it, on its own.
+    @Test func aChangeReportedDuringASaveIsCheckedAfterIt() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        let copy = MemorySource(source.data)
+        try await addElsewhere("Theirs", to: copy)
+        let theirs = try #require(copy.data)
+        await source.gate.close()
+        let edit = Task { await add("Mine", to: document) }
+        await source.gate.waitForHeldWrite()
+        await document.reloadIfChanged() // reported mid-save: deferred
+        source.replaceAfterNextWrite(with: theirs) // the other app saves right after us
+        await source.gate.open()
+        await edit.value
+
+        var waited = 0
+        while document.snapshot?.entries.count != 2, waited < 500 {
+            try await Task.sleep(for: .milliseconds(10))
+            waited += 1
+        }
+        #expect(Set(document.snapshot?.entries.map(\.title) ?? []) == ["Mine", "Theirs"])
     }
 
     @Test func noOpSaveDoesNotRewriteTheFile() async throws {

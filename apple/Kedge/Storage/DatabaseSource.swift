@@ -43,4 +43,17 @@ enum DatabaseSourceError: LocalizedError {
 protocol DatabaseSource: Sendable {
     func read() async throws -> SourceSnapshot
     func write(_ data: Data, ifMatch: VersionToken) async throws -> VersionToken
+    /// Calls `onChange` (on any thread) whenever the stored version may have
+    /// changed, also through our own writes, until the observation is
+    /// stopped. nil if the source can't tell.
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (any SourceObservation)?
+}
+
+extension DatabaseSource {
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (any SourceObservation)? { nil }
+}
+
+/// A running `observeChanges`.
+protocol SourceObservation: AnyObject, Sendable {
+    func stop()
 }

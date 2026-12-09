@@ -40,6 +40,10 @@ struct LocalFileSource: DatabaseSource {
         }
     }
 
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) -> (any SourceObservation)? {
+        FilePresenter(url: url, onChange: onChange)
+    }
+
     /// Writes a new database file. Only for New Database, where the user
     /// chose the location (and confirmed replacing a file) in a save panel.
     func create(_ data: Data) async throws -> VersionToken {
@@ -71,4 +75,49 @@ struct LocalFileSource: DatabaseSource {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try body()
     }
+}
+
+/// Reports changes to a file through NSFilePresenter: writes by Kedge and by
+/// other apps, coordinated or not. No polling. Registered until `stop()`.
+final class FilePresenter: NSObject, NSFilePresenter, SourceObservation, @unchecked Sendable {
+    let presentedItemOperationQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private let lock = NSLock()
+    private var url: URL
+    private var registered = false
+    private let accessedURL: URL
+    private let scoped: Bool
+    private let onChange: @Sendable () -> Void
+
+    init(url: URL, onChange: @escaping @Sendable () -> Void) {
+        self.url = url
+        self.accessedURL = url
+        self.onChange = onChange
+        // The sandbox only reports changes to files we may access.
+        scoped = url.startAccessingSecurityScopedResource()
+        super.init()
+        NSFileCoordinator.addFilePresenter(self)
+        registered = true
+    }
+
+    func stop() {
+        let wasRegistered = lock.withLock {
+            defer { registered = false }
+            return registered
+        }
+        guard wasRegistered else { return }
+        NSFileCoordinator.removeFilePresenter(self)
+        if scoped { accessedURL.stopAccessingSecurityScopedResource() }
+    }
+
+    var presentedItemURL: URL? { lock.withLock { url } }
+
+    func presentedItemDidChange() { onChange() }
+
+    /// Moves are followed where it matters, when saving (the bookmark); the
+    /// presenter only has to keep track of the file it presents.
+    func presentedItemDidMove(to newURL: URL) { lock.withLock { url = newURL } }
 }

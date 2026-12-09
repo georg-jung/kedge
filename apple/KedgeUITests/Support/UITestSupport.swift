@@ -52,12 +52,13 @@ struct TestDatabase {
     }
 
     /// Another client edits the file while Kedge has it open. Written in
-    /// place, as a sync client might.
+    /// place, as a sync client might, or `replacing` it: written next to it
+    /// and renamed over it, as KeePassXC saves.
     @MainActor
-    func editElsewhere(_ edit: (DatabaseSession, ItemID) async throws -> Void) async throws {
+    func editElsewhere(replacing: Bool = false, _ edit: (DatabaseSession, ItemID) async throws -> Void) async throws {
         let session = try await DatabaseSession.open(try Data(contentsOf: url), key: key)
         try await edit(session, try await session.snapshot().rootGroup)
-        try await session.save().write(to: url)
+        try await session.save().write(to: url, options: replacing ? [.atomic] : [])
     }
 
     func remove() {
