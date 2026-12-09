@@ -45,7 +45,8 @@ struct SnapshotIndex {
         if let recycleBin { recycled = descendants(of: recycleBin) }
 
         for entry in s.entries {
-            let row = EntryRow(entry, icon: entry.customIcon.flatMap { customIcons[$0] })
+            let groupName = entry.group == s.rootGroup ? nil : groups[entry.group]?.name
+            let row = EntryRow(entry, groupName: groupName, icon: entry.customIcon.flatMap { customIcons[$0] })
             rowsByGroup[entry.group, default: []].append(row)
             if !recycled.contains(entry.group) { allRows.append(row) }
         }
@@ -120,17 +121,20 @@ struct EntryRow: Identifiable {
     let icon: Int
     let image: NSImage?
     let times: Times
-    /// Non-secret fields and tags, case- and diacritic-folded, for quick search.
+    /// Non-secret fields, tags, attachment names and group name, case- and
+    /// diacritic-folded, for quick search.
     let searchKey: String
 
-    init(_ e: EntryRecord, icon image: NSImage?) {
+    init(_ e: EntryRecord, groupName: String? = nil, icon image: NSImage?) {
         id = e.uuid
         title = e.title
         userName = e.userName
         icon = e.icon
         self.image = image
         times = e.times
-        searchKey = (e.fields.compactMap(\.value) + e.tags)
+        var parts = e.fields.compactMap(\.value) + e.tags + e.attachments.map(\.name)
+        if let groupName { parts.append(groupName) }
+        searchKey = parts
             .joined(separator: "\n")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
@@ -213,16 +217,16 @@ enum BrowserLogic {
     /// as "In ‹group›", then "Elsewhere".
     static func sections(index: SnapshotIndex, search: String, selection: SidebarItem?,
                          sortOrder: [KeyPathComparator<EntryRow>]) -> [EntrySection] {
-        let query = search.trimmingCharacters(in: .whitespaces)
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let terms = search.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace)
         let selected = selectedGroup(selection)
         func sorted(_ rows: [EntryRow]) -> [EntryRow] { rows.sorted(using: sortOrder) }
 
-        guard !query.isEmpty else {
+        guard !terms.isEmpty else {
             let rows = selected.map { index.rowsByGroup[$0] ?? [] } ?? index.allRows
             return [EntrySection(id: "all", title: nil, rows: sorted(rows))]
         }
-        let matches = { (rows: [EntryRow]) in rows.filter { $0.searchKey.contains(query) } }
+        let matches = { (rows: [EntryRow]) in rows.filter { row in terms.allSatisfy { row.searchKey.contains($0) } } }
         guard let group = selected, group != index.rootGroup else {
             return [EntrySection(id: "all", title: nil, rows: sorted(matches(index.allRows)))]
         }
