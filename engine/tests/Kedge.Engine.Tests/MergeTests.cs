@@ -169,6 +169,22 @@ public class MergeTests
         await Assert.That(Xml(Load(kedge.Save(), Key()))).IsEqualTo(Xml(Load(windowsBytes, Key())));
     }
 
+    /// <summary>As on open, and the snapshot says so, for the app to save the repair.</summary>
+    [Test]
+    public async Task ReloadRepairsDuplicateUuids()
+    {
+        PwDatabase pd = CreateRich(Key());
+        byte[] baseBytes = Save(pd);
+        pd.RootGroup.AddEntry(pd.RootGroup.GetEntries(true).First().CloneDeep(), true);
+        byte[] withDuplicates = Save(pd);
+
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        kedge.Reload(withDuplicates);
+        SnapshotDto snap = kedge.Snapshot();
+        await Assert.That(snap.Entries.Select(e => e.Uuid).Distinct().Count()).IsEqualTo(snap.Entries.Count);
+        await Assert.That(snap.Database.Modified).IsTrue();
+    }
+
     [Test]
     public async Task ReloadWithDifferentKeyOrDatabaseFailsAndChangesNothing()
     {

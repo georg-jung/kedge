@@ -587,6 +587,26 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
         guard case .keyChanged = document.saveBlock else { Issue.record("expected keyChanged"); return }
     }
 
+    /// The same with an edit that saves nothing (here: it fails): the change
+    /// is checked once the edit is done.
+    @Test func aChangeReportedDuringAnEditThatSavesNothingIsCheckedAfterIt() async throws {
+        let source = MemorySource(try await newDatabase())
+        let document = try await unlocked(source)
+        source.data = try await newDatabase(password: "other")
+        await source.readGate.close()
+        let reload = Task { await document.reloadIfChanged() }
+        await source.readGate.waitForHeldWrite()
+        let edit = Task {
+            await document.apply(.updateEntry("no such entry", changes: EntryChanges(fields: [StandardField.title: FieldValue("x")])))
+        }
+        while document.editsInFlight == 0 { await Task.yield() }
+        await source.readGate.open()
+        await reload.value
+        #expect(await edit.value == nil)
+        try await waitUntil { document.phase == .locked }
+        #expect(document.phase == .locked)
+    }
+
     /// An edit while a version saved elsewhere is loaded waits for it, and
     /// goes into the new version.
     @Test func anEditDuringAReloadGoesIntoTheNewVersion() async throws {

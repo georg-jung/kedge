@@ -303,8 +303,14 @@ final class DatabaseDocument {
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
         guard session != nil else { return nil }
         let gen = generation
-        // A lock waiting for this edit: it may change nothing, fail, or be saved.
-        defer { if gen == generation { lockIfRequested() } }
+        defer {
+            if gen == generation {
+                // A lock waiting for this edit: it may change nothing, fail, or be saved.
+                lockIfRequested()
+                // A change reported meanwhile, if no save picks it up.
+                if recheckPending, !mayNotReload { Task { await reloadIfChanged() } }
+            }
+        }
         // In flight until the change is counted; from then on
         // hasUnsavedChanges covers it. Not until our own save returns:
         // another waiter on that save (the quit guard) would see a saved
@@ -505,8 +511,14 @@ final class DatabaseDocument {
         guard gen == generation else { return }
         baseVersion = current.version
         lastMergeNote = String(localized: "Loaded changes from another app.")
-        if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
+        let snapshot = try? await session.snapshot()
+        guard gen == generation else { return }
+        if let snapshot { self.snapshot = snapshot }
         await copyForAutoFill(current.data)
+        // Duplicate UUIDs are repaired on loading, as on unlocking: save that.
+        guard snapshot?.database.modified == true, gen == generation else { return }
+        changeCount += 1
+        await save()
     }
 
     /// The file changed in a way Kedge doesn't merge (docs/architecture.md

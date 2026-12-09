@@ -239,6 +239,23 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         #expect(Set(repaired.entries.map(\.uuid)).count == 2)
     }
 
+    /// The same when a version with duplicate UUIDs is loaded (live reload).
+    @Test func repairOnReloadIsSaved() async throws {
+        let original = try duplicateUuidsDatabase()
+        let source = MemorySource(original)
+        let document = DatabaseDocument(source: source, name: "Vault")
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(source.data != original) // repaired on unlock
+
+        source.data = original // saved elsewhere, with the duplicates
+        await document.reloadIfChanged()
+        #expect(!document.hasUnsavedChanges)
+        #expect(source.data != original)
+        let repaired = try await snapshot(try #require(source.data))
+        #expect(!repaired.database.modified)
+        #expect(Set(repaired.entries.map(\.uuid)).count == 2)
+    }
+
     /// Locking while the copy on unlock is in flight wins: the unlock must
     /// not go on to count the repair as a change of the locked document
     /// (which then couldn't be closed) or save it.
