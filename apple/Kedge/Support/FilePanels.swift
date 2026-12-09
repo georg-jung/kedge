@@ -38,6 +38,16 @@ enum FilePanels {
         return try panel.urls.map { ($0.lastPathComponent, try Data(contentsOf: $0)) }
     }
 
+    /// An image file for a custom icon.
+    static func chooseImage() -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Choose Icon Image")
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     static func chooseAttachmentLocation(suggestedName: String) -> URL? {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName

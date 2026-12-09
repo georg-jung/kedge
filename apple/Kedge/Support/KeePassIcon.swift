@@ -80,6 +80,13 @@ enum KeePassIcon {
     static func symbol(_ index: Int) -> String {
         symbols.indices.contains(index) ? symbols[index] : "key.fill"
     }
+
+    /// The standard icon the engine gives a new entry, as KeePass's Add
+    /// Entry does: its group's, unless that is a folder (48, 49, 50).
+    static func newEntryIcon(groupIcon: Int?) -> Int {
+        guard let groupIcon, !(48...50).contains(groupIcon) else { return 0 }
+        return groupIcon
+    }
 }
 
 /// An entry's or group's icon: the custom icon (PNG from the database) if

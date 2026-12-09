@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
 import KedgeCore
 import XCTest
 
@@ -153,6 +154,40 @@ final class KedgeUITests: XCTestCase {
         }
         let remaining = try await db.read()
         XCTAssertEqual(remaining.entries.map(\.title), ["GitHub"])
+    }
+
+    /// An image pasted in the editor's icon popover becomes the entry's
+    /// icon, and Use Standard Icon takes it away again.
+    func testAPastedImageBecomesTheEntrysIcon() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([try XCTUnwrap(NSImage(data: TestDatabase.iconPNG(.systemRed)))])
+        let app = launchUnlocked(db)
+        defer { app.terminate() }
+        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        app.row("GitHub").click()
+
+        for (choice, hasIcon) in [("icon.paste", true), ("icon.standard", false)] {
+            app.typeKey("e", modifierFlags: .command)
+            let commit = app.element("editor.commit")
+            XCTAssertTrue(commit.waitForExistence(timeout: 10))
+            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
+            while !commit.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            app.element("editor.icon").click()
+            let button = app.element(choice)
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.click()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 5), "the popover closes")
+            commit.click()
+            XCTAssertTrue(commit.waitForNonExistence(timeout: 10), "editor closes")
+            await eventually(hasIcon ? "pasted icon saved" : "standard icon saved") {
+                let snapshot = try await db.read()
+                // The icon stays in the database when no entry uses it, as in KeePass.
+                return (snapshot.entries(titled: "GitHub").first?.customIcon != nil) == hasIcon
+                    && snapshot.customIcons.count == 1
+            }
+        }
     }
 
     func testGroupsCanBeCreatedRenamedAndEntriesMovedIntoThem() async throws {
@@ -390,6 +425,12 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("editor with the password shown, generator popover")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        app.element("editor.icon").click()
+        let standardIcon = app.element("icon.standard")
+        XCTAssertTrue(standardIcon.waitForExistence(timeout: 5))
+        try app.auditAccessibility("icon popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(standardIcon.waitForNonExistence(timeout: 5))
         let cancel = app.element("editor.cancel")
         cancel.click()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))

@@ -281,7 +281,8 @@ struct LayoutTests {
             request = .new(group: "root")
         }
         // Its minimum size, the smallest the sheet gets.
-        let hosted = await HostedView(EntryEditorView(document: document, request: request) { _ in },
+        let index = document.snapshot.map(SnapshotIndex.init) ?? SnapshotIndex()
+        let hosted = await HostedView(EntryEditorView(document: document, request: request, index: index) { _ in },
                                       size: .fixed(CGSize(width: 480, height: 520)))
         defer { hosted.close() }
         // Loaded (the entry's secrets are fetched first): the form is enabled.
@@ -290,6 +291,31 @@ struct LayoutTests {
         }
         #expect(loaded, "editor loaded. \(hosted.dump)")
         try expectBelowTheForm(["editor.cancel", "editor.commit"], in: hosted)
+    }
+
+    // MARK: Icon popover
+
+    /// With no custom icons, a few, and more than fit (the grid scrolls):
+    /// the popover's buttons are inside and apart, below the grid.
+    @Test(arguments: [0, 3, 100])
+    func iconPickerButtonsAreInsideAndApart(icons: Int) async throws {
+        let png = try #require(CustomIconImage.png(from: redImage(width: 16, height: 16)))
+        var builder = SnapshotBuilder()
+        for i in 0..<icons { _ = builder.addCustomIcon("icon \(i)", png: png) }
+        let index = SnapshotIndex(try builder.build())
+        #expect(index.customIconOrder.count == icons)
+        let view = IconPicker(icon: .constant(.standard), index: index) {}
+        let hosted = await HostedView(view, size: .minimumHeight)
+        defer { hosted.close() }
+
+        let buttons = ["icon.choose", "icon.paste", "icon.standard"]
+        expectApart(icons == 0 ? buttons : buttons + ["icon.grid"], in: hosted)
+        if icons > 0, let grid = hosted.frame(of: "icon.grid") {
+            for key in buttons {
+                guard let button = hosted.frame(of: key) else { continue } // recorded by expectApart
+                #expect(button.maxY <= grid.minY + 1, "\(key) \(button) isn't below the grid \(grid)")
+            }
+        }
     }
 
     // MARK: Unlock
