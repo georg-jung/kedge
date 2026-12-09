@@ -5,8 +5,12 @@ import SwiftUI
 struct LauncherView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var recents = RecentDatabases.shared
+    @State private var recents: RecentDatabases
     @State private var appState = AppState.shared
+
+    init(recents: RecentDatabases = .shared) {
+        _recents = State(initialValue: recents)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

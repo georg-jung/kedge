@@ -86,11 +86,12 @@ struct EntryDetailView: View {
                 Section("Attachments") {
                     ForEach(entry.attachments) { attachment in
                         LabeledContent(attachment.name) {
+                            let size = attachment.size.formatted(.byteCount(style: .file))
                             HStack {
-                                Text(attachment.size.formatted(.byteCount(style: .file)))
+                                Text(size)
                                     .foregroundStyle(.secondary)
                                     .accessibilityLabel("Size")
-                                    .accessibilityValue(attachment.size.formatted(.byteCount(style: .file)))
+                                    .accessibilityValue(size)
                                 Button { Task { await showPreview(attachment) } } label: { Label("Preview", systemImage: "eye") }
                                     .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)

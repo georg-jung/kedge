@@ -22,7 +22,9 @@ private struct Measured<Content: View>: View {
     let tagged: TaggedFrames
 
     var body: some View {
-        content.overlayPreferenceValue(LayoutTags.self) { anchors in
+        // Filling the host, so that the content's coordinates are the host's
+        // even when the host is larger than the content (it centers it).
+        content.frame(maxWidth: .infinity, maxHeight: .infinity).overlayPreferenceValue(LayoutTags.self) { anchors in
             GeometryReader { proxy in
                 Color.clear.onChange(of: anchors.mapValues { proxy[$0] }, initial: true) { _, frames in
                     tagged.frames = frames
@@ -35,7 +37,7 @@ private struct Measured<Content: View>: View {
 /// A SwiftUI view in a borderless window off screen, so that AppKit lays it
 /// out for real. Frames are in window coordinates (origin bottom left).
 @MainActor
-final class HostedView {
+private final class HostedView {
     let window: NSWindow
     let host: NSView
     private let controller: NSViewController
@@ -65,16 +67,11 @@ final class HostedView {
         window.orderFrontRegardless()
         await settle()
         switch size {
-        case .fitting: resize(to: host.fittingSize)
-        case .minimumHeight: resize(to: controller.sizeThatFits(in: CGSize(width: host.fittingSize.width, height: 0)))
-        case .fixed(let size): resize(to: size)
+        case .fitting: window.setContentSize(host.fittingSize)
+        case .minimumHeight: window.setContentSize(controller.sizeThatFits(in: CGSize(width: host.fittingSize.width, height: 0)))
+        case .fixed(let size): window.setContentSize(size)
         }
         await settle()
-    }
-
-    func resize(to size: CGSize) {
-        window.setContentSize(size)
-        host.frame = CGRect(origin: .zero, size: size)
     }
 
     /// Lets SwiftUI apply state changes and AppKit lay out.
@@ -87,9 +84,9 @@ final class HostedView {
         host.layoutSubtreeIfNeeded()
     }
 
-    /// Waits for a condition, settling in between.
-    func wait(timeout: Duration = .seconds(10), until condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + timeout
+    /// Waits up to 10 s for a condition, settling in between.
+    func wait(until condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < deadline {
             if condition() { return true }
             await settle()
@@ -204,13 +201,24 @@ struct LayoutTests {
         }
     }
 
-    /// The window resizes with its content and the popover takes its size:
-    /// even at its smallest, the form shows all its rows.
-    @Test(arguments: [false, true])
-    func generatorFitsItsRowsWithoutScrolling(popover: Bool) async throws {
-        let (hosted, settings) = await generator(popover: popover, size: .minimumHeight)
-        defer { hosted.close(); settings.remove() }
-        expectFormFits(hosted, popover ? "popover" : "window")
+    /// Every control found, with a non-empty frame inside the view, and no
+    /// two overlapping.
+    private func expectApart(_ keys: [String], in hosted: HostedView, sourceLocation: SourceLocation = #_sourceLocation) {
+        var frames: [(String, CGRect)] = []
+        for key in keys {
+            guard let frame = hosted.frame(of: key) else {
+                Issue.record("\(key) not found. \(hosted.dump)", sourceLocation: sourceLocation)
+                continue
+            }
+            #expect(frame.width > 0 && frame.height > 0, "\(key): \(frame)", sourceLocation: sourceLocation)
+            #expect(inside(frame, hosted.bounds), "\(key) \(frame) outside \(hosted.bounds)", sourceLocation: sourceLocation)
+            frames.append((key, frame))
+        }
+        for (i, a) in frames.enumerated() {
+            for b in frames[(i + 1)...] {
+                #expect(!overlap(a.1, b.1), "\(a.0) \(a.1) overlaps \(b.0) \(b.1)", sourceLocation: sourceLocation)
+            }
+        }
     }
 
     @Test func generatorUseButtonIsBelowTheFormNotOverIt() async throws {
@@ -220,10 +228,12 @@ struct LayoutTests {
         let form = try #require(hosted.outerScrollViews.first, "no form. \(hosted.dump)")
         let formFrame = hosted.frame(of: form)
         #expect(inside(use, hosted.bounds), "Use Password \(use) outside \(hosted.bounds)")
-        #expect(!overlap(use, formFrame), "Use Password \(use) overlaps the form \(formFrame)")
         #expect(use.maxY <= formFrame.minY + 1, "Use Password \(use) isn't below the form \(formFrame)")
     }
 
+    /// The window resizes with its content and the popover takes its size:
+    /// even at its smallest, the form shows all its rows, the special
+    /// characters' too.
     @Test(arguments: [false, true])
     func generatorGrowsForTheSpecialCharactersRow(popover: Bool) async throws {
         var without = PasswordGenerator()
@@ -241,9 +251,13 @@ struct LayoutTests {
 
     // MARK: Entry editor
 
-    private func unlockedDocument() async throws -> DatabaseDocument {
+    private func lockedDocument() async throws -> DatabaseDocument {
         let data = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
-        let document = DatabaseDocument(source: MemorySource(data), name: "Layout")
+        return DatabaseDocument(source: MemorySource(data), name: "Layout")
+    }
+
+    private func unlockedDocument() async throws -> DatabaseDocument {
+        let document = try await lockedDocument()
         await document.unlock(password: password, keyFileURL: nil)
         try #require(document.phase == .unlocked)
         return document
@@ -280,41 +294,18 @@ struct LayoutTests {
         let form = try #require(hosted.outerScrollViews.first, "no form. \(hosted.dump)")
         let formFrame = hosted.frame(of: form)
         #expect(inside(formFrame, hosted.bounds), "form \(formFrame) outside \(hosted.bounds)")
+        expectApart(["editor.cancel", "editor.commit"], in: hosted)
         for title in ["editor.cancel", "editor.commit"] {
-            let button = try #require(hosted.frame(of: title), "\(title) not found. \(hosted.dump)")
-            #expect(button.width > 0 && button.height > 0, "\(title): \(button)")
-            #expect(inside(button, hosted.bounds), "\(title) \(button) outside \(hosted.bounds)")
-            #expect(!overlap(button, formFrame), "\(title) \(button) overlaps the form \(formFrame)")
+            guard let button = hosted.frame(of: title) else { continue } // recorded by expectApart
             #expect(button.maxY <= formFrame.minY + 1, "\(title) \(button) isn't below the form \(formFrame)")
         }
     }
 
     // MARK: Unlock, launcher, new database
 
-    /// Every control found, with a non-empty frame inside the view, and no
-    /// two overlapping.
-    private func expectApart(_ keys: [String], in hosted: HostedView, sourceLocation: SourceLocation = #_sourceLocation) {
-        var frames: [(String, CGRect)] = []
-        for key in keys {
-            guard let frame = hosted.frame(of: key) else {
-                Issue.record("\(key) not found. \(hosted.dump)", sourceLocation: sourceLocation)
-                continue
-            }
-            #expect(frame.width > 0 && frame.height > 0, "\(key): \(frame)", sourceLocation: sourceLocation)
-            #expect(inside(frame, hosted.bounds), "\(key) \(frame) outside \(hosted.bounds)", sourceLocation: sourceLocation)
-            frames.append((key, frame))
-        }
-        for (i, a) in frames.enumerated() {
-            for b in frames[(i + 1)...] {
-                #expect(!overlap(a.1, b.1), "\(a.0) \(a.1) overlaps \(b.0) \(b.1)", sourceLocation: sourceLocation)
-            }
-        }
-    }
-
     @Test(arguments: [false, true])
     func unlockControlsAreInsideAndApart(withError: Bool) async throws {
-        let data = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
-        let document = DatabaseDocument(source: MemorySource(data), name: "Layout")
+        let document = try await lockedDocument()
         var keys = ["unlock.password", "unlock.keyFile", "unlock.unlock"]
         if withError {
             document.error = "The master password or key file is wrong, or the file isn't a KeePass database. Check both and try again."
@@ -326,17 +317,24 @@ struct LayoutTests {
         expectApart(keys, in: hosted)
     }
 
-    @Test func launcherControlsAreInsideAndApart() async throws {
-        let hosted = await HostedView(LauncherView())
+    /// Empty, the launcher shows a placeholder; else the list.
+    @Test(arguments: [false, true])
+    func launcherControlsAreInsideAndApart(withRecents: Bool) async throws {
+        let recents = RecentDatabases(ephemeral: true) // neither reads nor writes the app's list
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Layout-\(UUID().uuidString).kdbx")
+        defer { try? FileManager.default.removeItem(at: file) }
+        if withRecents {
+            try Data("kdbx".utf8).write(to: file)
+            recents.note(try DatabaseLocation(url: file))
+        }
+        let hosted = await HostedView(LauncherView(recents: recents))
         defer { hosted.close() }
-        #expect(hosted.bounds.width > 0 && hosted.bounds.height > 0)
         expectApart(["launcher.header", "launcher.recents", "launcher.new", "launcher.open"], in: hosted)
     }
 
     @Test func newDatabaseControlsAreInsideAndApart() async throws {
         let hosted = await HostedView(NewDatabaseView { _ in })
         defer { hosted.close() }
-        #expect(hosted.bounds.width > 0 && hosted.bounds.height > 0)
         expectApart(["newDatabase.title", "newDatabase.form", "newDatabase.cancel", "newDatabase.create"], in: hosted)
     }
 }

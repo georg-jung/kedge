@@ -314,7 +314,7 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
-        executionTimeAllowance = 6 * 60 // six audits
+        executionTimeAllowance = 6 * 60 // seven audits
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
         // One audit for the browser: search active, an entry selected.
@@ -339,6 +339,7 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(generate.waitForExistence(timeout: 10))
         let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(generate.isEnabled, "editor loaded")
         app.element("editor.showPassword").click()
         XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
         try app.auditAccessibility("editor, password shown")
