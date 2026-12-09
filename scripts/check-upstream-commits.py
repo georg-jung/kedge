@@ -41,14 +41,14 @@ def problems(sha, cwd=None):
             return [f"the merge changes {', '.join(upstream)} beyond merging its parents (e.g. a conflict resolution);"
                     " keepasslib-update.sh replays only patch commits, so make that change a KeePassLib patch commit"]
         return []
-    subject = git("log", "-1", "--format=%s", sha, cwd=cwd).strip()
-    trailers = git("log", "-1", f"--format=%(trailers:key={TRAILER_KEY},valueonly,separator=%x00)", sha, cwd=cwd)
-    has_trailer = TRAILER_VALUE in [t.strip() for t in trailers.split("\0")]
     paths = git("diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", sha, cwd=cwd)
     paths = [p for p in paths.split("\0") if p]
     upstream = [p for p in paths if p.startswith(UPSTREAM)]
     if not upstream:
         return []
+    subject = git("log", "-1", "--format=%s", sha, cwd=cwd).strip()
+    trailers = git("log", "-1", f"--format=%(trailers:key={TRAILER_KEY},valueonly,separator=%x00)", sha, cwd=cwd)
+    has_trailer = TRAILER_VALUE in [t.strip() for t in trailers.split("\0")]
 
     found = []
     other = [p for p in paths if not p.startswith(UPSTREAM)]

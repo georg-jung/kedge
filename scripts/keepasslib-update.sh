@@ -18,7 +18,7 @@ cd "$ROOT"
 IMPORTS="$(git log --no-merges --format='%H %s' -- engine/upstream)"
 PREV_IMPORT="$(grep -m1 -E '^[0-9a-f]+ KeePassLib [0-9]+(\.[0-9]+)+: pristine import$' <<<"$IMPORTS" | cut -d' ' -f1 || true)"
 [[ -n "$PREV_IMPORT" ]] || { echo "previous pristine import not found" >&2; exit 1; }
-PATCHES=($(git log --reverse --format=%H --grep='^Upstream-Patch: KeePassLib' "$PREV_IMPORT"..HEAD -- engine/upstream))
+PATCHES=($(git log --reverse --no-merges --format=%H --grep='^Upstream-Patch: KeePassLib' "$PREV_IMPORT"..HEAD -- engine/upstream))
 echo "Previous import: $(git log --format='%h %s' -1 "$PREV_IMPORT")"
 echo "Patches to replay: ${#PATCHES[@]}"
 
