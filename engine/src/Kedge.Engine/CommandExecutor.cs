@@ -184,6 +184,12 @@ internal static class CommandExecutor
             StrUtil.NormalizeTags(tags);
             pe.Tags = tags;
         }
+        if (ch.Icon is int id)
+        {
+            if (id < 0 || id >= (int)PwIcon.Count)
+                throw new EngineException(EngineStatus.Command, $"There's no standard icon {id}.");
+            pe.IconId = (PwIcon)id;
+        }
         // The standard icon stays: it shows again when the custom icon is removed.
         if (icon != null) pe.CustomIconUuid = icon.Uuid;
     }

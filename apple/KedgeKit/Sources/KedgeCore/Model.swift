@@ -155,10 +155,13 @@ public struct EntryChanges: Codable, Sendable, Equatable {
     /// A new custom icon (PNG). One in the database with the same bytes is
     /// used instead. Not with `customIcon`.
     public var customIconPng: Data?
+    /// The standard icon (PwIcon, 0 to 68). It shows while there's no custom icon.
+    public var icon: Int?
 
     public init(fields: [String: FieldValue]? = nil, removeFields: [String]? = nil, tags: [String]? = nil,
                 attachments: [String: Data]? = nil, removeAttachments: [String]? = nil,
-                expires: Bool? = nil, expiry: Date? = nil, customIcon: ItemID? = nil, customIconPng: Data? = nil) {
+                expires: Bool? = nil, expiry: Date? = nil, customIcon: ItemID? = nil, customIconPng: Data? = nil,
+                icon: Int? = nil) {
         self.fields = fields
         self.removeFields = removeFields
         self.tags = tags
@@ -168,6 +171,7 @@ public struct EntryChanges: Codable, Sendable, Equatable {
         self.expiry = expiry
         self.customIcon = customIcon
         self.customIconPng = customIconPng
+        self.icon = icon
     }
 
     public var isEmpty: Bool { self == EntryChanges() }

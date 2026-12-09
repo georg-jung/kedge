@@ -16,13 +16,13 @@ private func field(_ key: String, _ value: String?, protected: Bool = false) -> 
 private let storedExpiry = Date(timeIntervalSince1970: 1_900_000_000)
 
 private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], tags: [String] = [],
-                    expires: Bool = false, customIcon: ItemID? = nil) -> EditorForm {
+                    expires: Bool = false, icon: Int = 0, customIcon: ItemID? = nil) -> EditorForm {
     let fields = [field("Title", "Example"), field("UserName", "alice"), field("Password", nil, protected: true),
                   field("URL", "https://example.com"), field("Notes", "")] + custom
     var all = values
     all["Password"] = all["Password"] ?? "s3cret"
     return EditorForm.edit(fields: fields, values: all, tags: tags, expires: expires, expiry: storedExpiry,
-                           customIcon: customIcon)
+                           icon: icon, customIcon: customIcon)
 }
 
 @Suite struct EditorFormTests {
@@ -117,23 +117,32 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
     @Test func iconIsSentOnlyWhenChanged() {
         let png = Data([0x89, 0x50, 0x4E, 0x47])
         let image = NewCustomIcon(png: png, image: NSImage())
-        var plain = loaded()
-        #expect(plain.icon == .standard)
+        var plain = loaded(icon: 1)
+        #expect(plain.icon == .standard(1))
         plain.icon = .custom("icon-1")
         #expect(plain.changes == EntryChanges(customIcon: "icon-1"))
         plain.icon = .image(image)
         #expect(plain.changes == EntryChanges(customIconPng: png))
-        plain.icon = .standard
+        plain.icon = .standard(1)
         #expect(plain.changes.isEmpty)
+        plain.icon = .standard(66)
+        #expect(plain.changes == EntryChanges(customIcon: "", icon: 66))
 
-        var custom = loaded(customIcon: "icon-1")
+        // A custom icon goes when a standard one is chosen, as in KeePass.
+        var custom = loaded(icon: 1, customIcon: "icon-1")
         #expect(custom.icon == .custom("icon-1"))
         #expect(custom.changes.isEmpty)
-        custom.icon = .standard // removing it shows the standard icon again
-        #expect(custom.changes == EntryChanges(customIcon: ""))
+        custom.icon = .standard(1)
+        #expect(custom.changes == EntryChanges(customIcon: "", icon: 1))
+        custom.icon = .standard(66)
+        #expect(custom.changes == EntryChanges(customIcon: "", icon: 66))
 
-        var new = EditorForm.new(defaultUserName: "")
-        #expect(new.changes.customIcon == nil && new.changes.customIconPng == nil)
+        // A new entry shows the icon the engine will give it, and sends one only if chosen.
+        var new = EditorForm.new(defaultUserName: "", icon: 1)
+        #expect(new.icon == .standard(1))
+        #expect(new.changes.customIcon == nil && new.changes.customIconPng == nil && new.changes.icon == nil)
+        new.icon = .standard(0)
+        #expect(new.changes.icon == 0 && new.changes.customIcon == "")
         new.icon = .image(image)
         #expect(new.changes.customIconPng == png)
     }

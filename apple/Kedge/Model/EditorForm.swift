@@ -8,9 +8,10 @@ import Foundation
 import KedgeCore
 
 struct EditorForm {
-    /// The entry's icon: its standard icon, or a custom one.
+    /// The entry's icon: a standard one, or a custom one.
     enum Icon: Equatable {
-        case standard
+        /// A standard icon (PwIcon), and no custom one.
+        case standard(Int)
         /// One in the database.
         case custom(ItemID)
         /// A new image (`CustomIconImage`).
@@ -43,7 +44,7 @@ struct EditorForm {
     var custom: [CustomField] = []
     var expires = false
     var expiry = EditorForm.defaultExpiry()
-    var icon = Icon.standard
+    var icon = Icon.standard(0)
 
     private var original: [String: String] = [:]
     private var originalProtection: [String: Bool] = [:]
@@ -51,14 +52,17 @@ struct EditorForm {
     private var originalTags: [String]?
     private var originalExpires = false
     private var originalExpiry: Date?
-    private var originalIcon = Icon.standard
+    private var originalIcon = Icon.standard(0)
 
     init() {}
 
-    /// A new entry: KeePass prefills the database's default user name.
-    static func new(defaultUserName: String) -> EditorForm {
+    /// A new entry: KeePass prefills the database's default user name, and
+    /// the icon the engine gives it (`KeePassIcon.newEntryIcon`).
+    static func new(defaultUserName: String, icon: Int = 0) -> EditorForm {
         var form = EditorForm()
         form.userName = defaultUserName
+        form.icon = .standard(icon)
+        form.originalIcon = form.icon
         return form
     }
 
@@ -67,7 +71,7 @@ struct EditorForm {
     /// The date picker shows the stored expiry only if the entry expires; for
     /// one that doesn't, the stored time is meaningless (often its creation).
     static func edit(fields: [FieldRecord], values: [String: String], tags: [String],
-                     expires: Bool, expiry: Date, customIcon: ItemID? = nil) -> EditorForm {
+                     expires: Bool, expiry: Date, icon: Int = 0, customIcon: ItemID? = nil) -> EditorForm {
         var form = EditorForm()
         for field in fields {
             form.original[field.key] = values[field.key] ?? field.value ?? ""
@@ -87,7 +91,7 @@ struct EditorForm {
         if expires { form.expiry = expiry }
         form.originalExpires = expires
         form.originalExpiry = expiry
-        form.icon = customIcon.map(Icon.custom) ?? .standard
+        form.icon = customIcon.map(Icon.custom) ?? .standard(icon)
         form.originalIcon = form.icon
         return form
     }
@@ -135,7 +139,9 @@ struct EditorForm {
         if expires && expiry != originalExpiry { changes.expiry = expiry }
         if icon != originalIcon {
             switch icon {
-            case .standard: changes.customIcon = ""
+            case .standard(let id): // as KeePass's dialog: a standard icon removes the custom one
+                changes.icon = id
+                changes.customIcon = ""
             case .custom(let id): changes.customIcon = id
             case .image(let new): changes.customIconPng = new.png
             }

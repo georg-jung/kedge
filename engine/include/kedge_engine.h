@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 4
+#define KEDGE_ABI_VERSION 5
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -133,7 +133,9 @@ int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
  * {"customIcon":"<uuid of one in the database>"}, or "" for none (the
  * standard icon shows again); or {"customIconPng":"<base64 PNG>"} for a new
  * one, which reuses an icon in the database with the same bytes. A new icon
- * is added to the database only if the command changes something.
+ * is added to the database only if the command changes something. Standard
+ * icon: {"icon":<0 to 68, KeePass's PwIcon>}; it shows while there's no
+ * custom icon.
  * Schemas: KedgeCore DatabaseCommand/CommandResult.
  */
 int32_t kedge_db_apply(kedge_db db, const uint8_t *command_json, int64_t length,

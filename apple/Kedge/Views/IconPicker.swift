@@ -4,28 +4,26 @@ import KedgeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// An entry's icon as the editor shows it: the chosen custom icon, or the
-/// standard one.
+/// An entry's icon as the editor shows it.
 struct EditorIcon: View {
     let icon: EditorForm.Icon
-    /// The standard icon (PwIcon), shown when there's no custom icon.
-    let standard: Int
     let index: SnapshotIndex
 
     var body: some View {
         switch icon {
-        case .standard: Image(systemName: KeePassIcon.symbol(standard))
-        case .custom(let id): ItemIcon(icon: standard, customIcon: id, customIcons: index.customIcons)
+        case .standard(let id): Image(systemName: KeePassIcon.symbol(id))
+        case .custom(let id): ItemIcon(icon: 0, customIcon: id, customIcons: index.customIcons)
         case .image(let new):
             Image(nsImage: new.image).resizable().interpolation(.high).frame(width: 16, height: 16)
         }
     }
 }
 
-/// The popover behind the editor's icon: one of the database's custom icons,
-/// a new one from an image file, the pasteboard (Paste button or ⌘V) or a
-/// drop, or none (the standard icon). Custom icons are managed nowhere else; a new one is added with the
-/// edit, and only once (the engine reuses an icon with the same bytes).
+/// The popover behind the editor's icon: one of KeePass's standard icons,
+/// one of the database's custom icons, or a new custom icon from an image file,
+/// the pasteboard (Paste button or ⌘V) or a drop. Custom icons are managed
+/// nowhere else; a new one is added with the edit, and only once (the engine
+/// reuses an icon with the same bytes).
 struct IconPicker: View {
     @Binding var icon: EditorForm.Icon
     let index: SnapshotIndex
@@ -39,28 +37,35 @@ struct IconPicker: View {
     private static let cell: CGFloat = 28
     private static let spacing: CGFloat = 6
     private static let columns = 10
+    private static let gridColumns = Array(repeating: GridItem(.fixed(cell), spacing: spacing), count: columns)
+    /// Between the grids, and above the buttons.
+    private static let gap: CGFloat = 12
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if index.customIconOrder.isEmpty {
-                Text("This database has no custom icons yet.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: Self.spacing),
-                                             count: Self.columns),
-                              spacing: Self.spacing) {
-                        ForEach(Array(index.customIconOrder.enumerated()), id: \.element) { position, id in
-                            iconButton(id, number: position + 1)
+        VStack(alignment: .leading, spacing: Self.gap) {
+            ScrollView {
+                VStack(spacing: Self.gap) {
+                    grid("Standard Icons", identifier: "icon.standardIcons") {
+                        ForEach(KeePassIcon.symbols.indices, id: \.self) { id in
+                            iconButton(.standard(id), name: "Standard Icon \(id + 1)", identifier: "icon.standard.\(id)") {
+                                Image(systemName: KeePassIcon.symbols[id])
+                            }
                         }
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Custom Icons")
-                    .accessibilityIdentifier("icon.grid")
+                    if !index.customIconOrder.isEmpty {
+                        Divider()
+                        grid("Custom Icons", identifier: "icon.customIcons") {
+                            ForEach(Array(index.customIconOrder.enumerated()), id: \.element) { position, id in
+                                iconButton(.custom(id), name: "Custom Icon \(position + 1)", identifier: "icon.custom.\(position)") {
+                                    ItemIcon(icon: 0, customIcon: id, customIcons: index.customIcons)
+                                }
+                            }
+                        }
+                    }
                 }
-                .frame(width: gridWidth, height: gridHeight)
-                .layoutTag("icon.grid")
             }
+            .frame(width: Self.span(Self.columns), height: scrollHeight)
+            .layoutTag("icon.grid")
             if failed {
                 Text("That image can't be used as an icon.")
                     .foregroundStyle(.red)
@@ -74,14 +79,9 @@ struct IconPicker: View {
                 // the user pastes: reading the pasteboard ourselves can make
                 // macOS ask the user first.
                 PasteButton(supportedContentTypes: Self.imageTypes) { paste($0) }
-                    .labelStyle(.titleOnly) // like the buttons beside it, and as tall
+                    .labelStyle(.titleOnly) // like the button beside it, and as tall
                     .accessibilityIdentifier("icon.paste")
                     .layoutTag("icon.paste")
-                Spacer()
-                Button("Use Standard Icon") { choose(.standard) }
-                    .disabled(icon == .standard)
-                    .accessibilityIdentifier("icon.standard")
-                    .layoutTag("icon.standard")
             }
         }
         .fixedSize() // as wide as the grid or the buttons, whichever is wider
@@ -95,30 +95,42 @@ struct IconPicker: View {
         .onAppear { focused = true }
     }
 
-    private var gridWidth: CGFloat {
-        CGFloat(Self.columns) * Self.cell + CGFloat(Self.columns - 1) * Self.spacing
+    /// All rows of standard icons, and up to two rows of custom icons
+    /// below them; with many custom icons (favicons for every entry), the
+    /// rest scrolls, and the standard icons are in view first.
+    private var scrollHeight: CGFloat {
+        let standard = Self.span(Self.rows(KeePassIcon.symbols.count))
+        let customRows = Self.rows(index.customIconOrder.count)
+        guard customRows > 0 else { return standard }
+        // Half of a third row shows, so that it's clear there are more.
+        let custom = customRows > 2 ? Self.span(2) + Self.spacing + Self.cell / 2 : Self.span(customRows)
+        return standard + Self.gap + 1 + Self.gap + custom // the divider, and the gaps around it
     }
 
-    /// All rows up to six; more scroll.
-    private var gridHeight: CGFloat {
-        let rows = min((index.customIconOrder.count + Self.columns - 1) / Self.columns, 6)
-        return CGFloat(rows) * Self.cell + CGFloat(max(rows - 1, 0)) * Self.spacing
+    private static func rows(_ icons: Int) -> Int { (icons + columns - 1) / columns }
+
+    /// The width or height of `cells` cells in a row or column, and the spacing between them.
+    private static func span(_ cells: Int) -> CGFloat { CGFloat(cells) * cell + CGFloat(cells - 1) * spacing }
+
+    private func grid(_ name: LocalizedStringKey, identifier: String, @ViewBuilder icons: () -> some View) -> some View {
+        LazyVGrid(columns: Self.gridColumns, spacing: Self.spacing, content: icons)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(name)
+            .accessibilityIdentifier(identifier)
     }
 
-    private func iconButton(_ id: ItemID, number: Int) -> some View {
-        Button { choose(.custom(id)) } label: {
-            Label {
-                Text("Custom Icon \(number)")
-            } icon: {
-                ItemIcon(icon: 0, customIcon: id, customIcons: index.customIcons)
-            }
-            .labelStyle(.iconOnly)
-            .frame(width: Self.cell, height: Self.cell)
-            .background(icon == .custom(id) ? Color.accentColor.opacity(0.3) : .clear, in: .rect(cornerRadius: 5))
-            .contentShape(.rect)
+    private func iconButton(_ choice: EditorForm.Icon, name: LocalizedStringKey, identifier: String,
+                            @ViewBuilder image: () -> some View) -> some View {
+        Button { choose(choice) } label: {
+            Label { Text(name) } icon: { image() }
+                .labelStyle(.iconOnly)
+                .frame(width: Self.cell, height: Self.cell)
+                .background(icon == choice ? Color.accentColor.opacity(0.3) : .clear, in: .rect(cornerRadius: 5))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(icon == .custom(id) ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(icon == choice ? .isSelected : [])
     }
 
     private func choose(_ choice: EditorForm.Icon) {

@@ -5,8 +5,8 @@ using static Kedge.Engine.Tests.TestDatabases;
 namespace Kedge.Engine.Tests;
 
 /// <summary>
-/// Choosing an entry's custom icon is part of the edit, as in KeePass's entry
-/// dialog (history backup and touch); a new image is added once.
+/// Choosing an entry's icon, custom or standard, is part of the edit, as in
+/// KeePass's entry dialog (history backup and touch); a new image is added once.
 /// </summary>
 public class CustomIconTests
 {
@@ -24,11 +24,12 @@ public class CustomIconTests
     private static PwUuid Uuid(string hex) => new(Convert.FromHexString(hex));
 
     /// <summary>The same edits in KeePassLib, playing KeePass's entry dialog.</summary>
-    private static void KeePassSetsIcon(PwDatabase keepass, Session s, string entry, PwUuid icon)
+    private static void KeePassSetsIcon(PwDatabase keepass, Session s, string entry, PwUuid icon, PwIcon? standard = null)
     {
         PwEntry pe = FindEntry(keepass, entry);
         pe.CreateBackup(null);
         pe.CustomIconUuid = icon;
+        if (standard is PwIcon id) pe.IconId = id;
         pe.Touch(true, false);
         pe.MaintainBackups(keepass);
         TakeTouchTimes(pe, s);
@@ -60,6 +61,37 @@ public class CustomIconTests
         await Assert.That(Entry(s, mail).CustomIcon).IsNull();
         await Assert.That(Entry(s, mail).Icon).IsEqualTo(before.Icon);
         await Assert.That(SetIcon(s, mail, customIcon: "").Changed).IsFalse();
+    }
+
+    /// <summary>
+    /// Choosing a standard icon in KeePass's dialog also removes the custom
+    /// icon; Kedge sends both.
+    /// </summary>
+    [Test]
+    public async Task ChoosingAStandardIconIsAnEditAsInKeePass()
+    {
+        byte[] file = Save(CreateRich(Key()));
+        using Session s = Session.Open(file, KeyInput());
+        string mail = Id(s, "Mail");
+        string existing = s.Snapshot().CustomIcons.Single().Uuid;
+        await Assert.That(SetIcon(s, mail, customIcon: existing).Changed).IsTrue();
+        PwDatabase keepass = Load(file, Key());
+        KeePassSetsIcon(keepass, s, mail, Uuid(existing));
+
+        var choice = new EntryChangesDto { Icon = (int)PwIcon.Money, CustomIcon = "" };
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = mail, Changes = choice }).Changed).IsTrue();
+        KeePassSetsIcon(keepass, s, mail, PwUuid.Zero, PwIcon.Money);
+        await Assert.That(Xml(s.Database)).IsEqualTo(Xml(keepass));
+        await Assert.That(Entry(s, mail).Icon).IsEqualTo((int)PwIcon.Money);
+        await Assert.That(s.Apply(new UpdateEntryCommand { Uuid = mail, Changes = choice }).Changed).IsFalse();
+
+        // On a new entry, it replaces the group's icon (World), which the entry
+        // gets otherwise (the app shows that in advance: KeePassIcon.newEntryIcon).
+        string internet = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid;
+        CommandResultDto created = s.Apply(new AddEntryCommand { Group = internet, Changes = new() { Icon = (int)PwIcon.Apple } });
+        await Assert.That(Entry(s, created.Created!).Icon).IsEqualTo((int)PwIcon.Apple);
+        created = s.Apply(new AddEntryCommand { Group = internet });
+        await Assert.That(Entry(s, created.Created!).Icon).IsEqualTo((int)PwIcon.World);
     }
 
     /// <summary>
@@ -143,5 +175,7 @@ public class CustomIconTests
         await Fails(EngineStatus.Command, new() { CustomIconPng = [1, 2, 3] });
         await Fails(EngineStatus.Command, new() { CustomIcon = existing, CustomIconPng = NewPng });
         await Fails(EngineStatus.Command, new() { CustomIconPng = NewPng, Fields = new() { [""] = new() { Value = "x" } } });
+        await Fails(EngineStatus.Command, new() { Icon = (int)PwIcon.Count });
+        await Fails(EngineStatus.Command, new() { Icon = -1, CustomIconPng = NewPng });
     }
 }
