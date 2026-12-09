@@ -74,6 +74,7 @@ struct IconPicker: View {
                 // the user pastes: reading the pasteboard ourselves can make
                 // macOS ask the user first.
                 PasteButton(supportedContentTypes: Self.imageTypes) { paste($0) }
+                    .labelStyle(.titleOnly) // like the buttons beside it, and as tall
                     .accessibilityIdentifier("icon.paste")
                     .layoutTag("icon.paste")
                 Spacer()
