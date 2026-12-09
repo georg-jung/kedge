@@ -36,6 +36,8 @@ import KedgeEngineC
         let commands = [
             #"{"op":"updateEntry","uuid":"ENTRY","changes":{"fields":{"Password":{"value":"SECRET","protected":"yes"}}}}"#,
             #"{"op":"updateEntry","uuid":"ENTRY","changes":{"fields":{"Password":{"value":"SECRET" x}}}}"#,
+            // System.Text.Json quotes the rest of a bad literal in its message.
+            #"{"op":"updateEntry","uuid":"ENTRY","changes":{"fields":{"Password":{"value":tSECRET}}}}"#,
             #"{"op":"updateEntry","uuid":"ENTRY","changes":{"fields":{"Password":{"value":"SECRET","unknown":1}}}}"#,
             #"{"op":"updateEntry","uuid":"ENTRY","changes":{"fields":{"Password":{"value":"SECRET"}},"icon":1000}}"#,
             #"{"op":"updateEntry","uuid":"00000000000000000000000000000000","changes":{"fields":{"Password":{"value":"SECRET"}}}}"#,

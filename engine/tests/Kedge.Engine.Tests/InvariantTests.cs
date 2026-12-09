@@ -13,8 +13,9 @@ namespace Kedge.Engine.Tests;
 /// messages" (AGENTS.md), checked generically: unique sentinels go into every
 /// kind of secret (password, protected custom field, both in the history too,
 /// attachment contents, the master key), and after every step of an entry's
-/// lifecycle the raw JSON the ABI hands out must contain none of them, not even
-/// in part: no sentinel's random core, in plain text, hex or base64.
+/// lifecycle the raw JSON the ABI hands out must contain none of them: not a
+/// sentinel's random core (so a value with only its prefix masked counts), in
+/// plain text, hex or base64.
 /// </summary>
 public class InvariantTests
 {
@@ -309,6 +310,30 @@ public class InvariantTests
         {
             s.Dispose();
         }
+    }
+
+    /// <summary>
+    /// An entry with no password string (KeePassLib's new PwEntry has none,
+    /// and other clients may leave an empty one out) shows an empty, plain
+    /// password: one reported as protected would be fetched, and not found.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnEntryWithoutAPasswordShowsAnEmptyOne(bool protectPassword)
+    {
+        PwDatabase pd = CreateRich(Key());
+        pd.MemoryProtection.ProtectPassword = protectPassword;
+        var pe = new PwEntry(true, true);
+        pe.Strings.Set(PwDefs.TitleField, new ProtectedString(false, "No password"));
+        pd.RootGroup.AddEntry(pe, true);
+        using Session s = Session.Open(Save(pd), KeyInput());
+
+        FieldDto password = s.Snapshot().Entries.Single(e => e.Uuid == pe.Uuid.ToHexString())
+            .Fields.Single(f => f.Key == PwDefs.PasswordField);
+        await Assert.That(password.Protected).IsFalse();
+        await Assert.That(password.Value).IsEqualTo("");
+        await Assert.That(password.Length).IsEqualTo(0);
     }
 
     /// <summary>

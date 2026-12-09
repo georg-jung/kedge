@@ -195,7 +195,8 @@ public sealed class Session : IDisposable
         }
         catch (NotSupportedException)
         {
-            throw new EngineException(EngineStatus.Argument, "Invalid command JSON: unsupported command.");
+            // System.Text.Json's only NotSupportedException here: no type discriminator.
+            throw new EngineException(EngineStatus.Argument, "Invalid command JSON: the command has no \"op\".");
         }
 
         CommandResultDto result = Apply(command);
