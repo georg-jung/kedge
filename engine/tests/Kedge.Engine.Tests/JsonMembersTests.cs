@@ -39,14 +39,17 @@ public class JsonMembersTests
                     foreach (JsonDerivedType derived in info.PolymorphismOptions?.DerivedTypes ?? [])
                         Visit(derived.DerivedType, (string)derived.TypeDiscriminator!);
                     if (type.IsAbstract) break;
-                    List<string> members = info.Properties.Select(p => p.Name).Order(StringComparer.Ordinal).ToList();
-                    lines.Add($"{type.Name}{(op is null ? "" : $" (op {op})")}: {string.Join(" ", members)}");
-                    foreach (JsonPropertyInfo p in info.Properties) Visit(p.PropertyType, null);
+                    // [JsonIgnore] members have metadata, but neither getter nor setter.
+                    List<JsonPropertyInfo> properties = info.Properties.Where(p => p.Get is not null || p.Set is not null).ToList();
+                    string members = string.Concat(properties.Select(p => " " + p.Name).Order(StringComparer.Ordinal));
+                    lines.Add($"{type.Name}{(op is null ? "" : $" (op {op})")}:{members}");
+                    foreach (JsonPropertyInfo p in properties) Visit(p.PropertyType, null);
                     break;
             }
         }
-        // What the ABI hands out and takes in.
-        foreach (Type root in new[] { typeof(SnapshotDto), typeof(CommandDto), typeof(CommandResultDto), typeof(CreateOptionsDto), typeof(ErrorDto) })
+        // What the ABI hands out and takes in: every [JsonSerializable] root of EngineJson.
+        foreach (Type root in new[] { typeof(SnapshotDto), typeof(List<EntryDto>), typeof(CommandDto), typeof(CommandResultDto),
+                                      typeof(CreateOptionsDto), typeof(ErrorDto) })
             Visit(root, null);
         lines.Sort(StringComparer.Ordinal);
         return lines;

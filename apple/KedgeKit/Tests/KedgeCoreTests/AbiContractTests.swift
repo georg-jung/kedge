@@ -359,7 +359,7 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         let snapshot = snapshots[0]
         let entry = try #require(snapshot.entries.first { $0.customIcon != nil && $0.field("Plain") != nil })
         let attachment = try #require(entry.attachments.first)
-        let types: [(String, Any)] = [
+        let types: [(String, any Encodable)] = [
             ("Snapshot", snapshot), ("DatabaseInfo", snapshot.database), ("KdfInfo", snapshot.database.kdf),
             ("GroupRecord", snapshot.groups[0]), ("EntryRecord", entry), ("Times", entry.times),
             ("FieldRecord", entry.fields[0]), ("AttachmentRecord", attachment),
@@ -371,26 +371,33 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         // (the list of JSON members below covers it).
         let notProducible: [String: Set<String>] = ["GroupRecord": ["customIcon"]]
         for (name, value) in types {
-            let members = Set(Mirror(reflecting: value).children.compactMap(\.label))
+            let members = try jsonKeys(of: value)
             #expect(members.subtracting(notProducible[name] ?? []) == keys[name, default: []].subtracting(notProducible[name] ?? []),
-                    "\(name): Swift members vs. keys in the engine's JSON")
+                    "\(name): Swift's keys vs. keys in the engine's JSON")
         }
 
         // Every member Model.cs declares, null or not, as engine/include/json-members.txt lists them
         // (JsonMembersTests checks Model.cs against the same list).
         let (listed, commands) = try jsonMembers()
-        let swift: [String: Any] = [
-            "SnapshotDto": snapshot, "DatabaseInfoDto": snapshot.database, "KdfDto": snapshot.database.kdf,
-            "GroupDto": snapshot.groups[0], "EntryDto": entry, "TimesDto": entry.times, "FieldDto": entry.fields[0],
-            "AttachmentDto": attachment, "CustomIconDto": try #require(snapshot.customIcons.first),
-            "EntryChangesDto": EntryChanges(), "FieldValueDto": FieldValue(""), "CreateOptionsDto": argon2,
-            "CommandResultDto": CommandResult(created: nil, changed: false), "ErrorDto": ErrorPayload(code: 0, message: ""),
+        // The keys each Swift type encodes, nil members included (not Mirror: CodingKeys can rename).
+        let swift: [String: Set<String>] = [
+            "SnapshotDto": try jsonKeys(of: snapshot), "DatabaseInfoDto": try jsonKeys(of: snapshot.database),
+            "KdfDto": try jsonKeys(of: snapshot.database.kdf), "GroupDto": try jsonKeys(of: snapshot.groups[0]),
+            "EntryDto": try jsonKeys(of: entry), "TimesDto": try jsonKeys(of: entry.times),
+            "FieldDto": try jsonKeys(of: entry.fields[0]), "AttachmentDto": try jsonKeys(of: attachment),
+            "CustomIconDto": try jsonKeys(of: try #require(snapshot.customIcons.first)),
+            "EntryChangesDto": try jsonKeys(of: EntryChanges()), "FieldValueDto": try jsonKeys(of: FieldValue("")),
+            "CreateOptionsDto": try jsonKeys(of: CreateOptions()),
+            "CommandResultDto": try jsonKeys(of: CommandResult(created: nil, changed: false)),
+            // Decodable only, without CodingKeys: its properties are its keys.
+            "ErrorDto": Set(Mirror(reflecting: ErrorPayload(code: 0, message: "")).children.compactMap(\.label)),
         ]
         #expect(Set(swift.keys) == Set(listed.keys), "every listed type has its Swift type here")
-        for (dto, value) in swift {
-            #expect(Set(Mirror(reflecting: value).children.compactMap(\.label)) == listed[dto], "\(dto) vs. \(type(of: value))")
+        for (dto, keys) in swift {
+            #expect(keys == listed[dto], "\(dto): keys Swift writes vs. the list")
         }
-        // Every command, with every member, as Swift encodes it.
+        // Every command Swift has is one the engine has, and richDatabase sends them all, with every member.
+        #expect(Set(everyCommand.map(op)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
         #expect(Set(sent.keys.keys) == Set(commands.keys), "richDatabase sends every command the engine has")
         for (op, members) in commands {
             #expect(sent.keys[op] == members.union(["op"]), "\(op): keys Swift sends vs. the engine's members")
@@ -501,13 +508,37 @@ private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation =
     }
 }
 
+/// The "op" of a command. The switch has no default, so a new case doesn't
+/// compile until it's added here; add it to `everyCommand` too.
+private func op(_ command: DatabaseCommand) -> String {
+    switch command {
+    case .addEntry: "addEntry"
+    case .updateEntry: "updateEntry"
+    case .deleteEntry: "deleteEntry"
+    case .deleteGroup: "deleteGroup"
+    case .moveEntry: "moveEntry"
+    case .addGroup: "addGroup"
+    case .renameGroup: "renameGroup"
+    case .moveGroup: "moveGroup"
+    case .restoreEntry: "restoreEntry"
+    }
+}
+
+/// One of each DatabaseCommand case.
+private let everyCommand: [DatabaseCommand] = [
+    .addEntry(group: noEntry), .updateEntry(noEntry, changes: EntryChanges()), .deleteEntry(noEntry),
+    .deleteGroup(noEntry), .moveEntry(noEntry, to: noEntry), .addGroup(parent: noEntry, name: ""),
+    .renameGroup(noEntry, name: ""), .moveGroup(noEntry, to: noEntry), .restoreEntry(noEntry, version: 0),
+]
+
 /// The commands richDatabase sent: the JSON keys of each op, as Swift encodes them.
-private final class SentCommands: @unchecked Sendable {
+private final class SentCommands {
     var keys: [String: Set<String>] = [:]
 
     func record(_ command: DatabaseCommand) throws {
         let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
-        keys[try #require(json["op"] as? String), default: []].formUnion(json.keys)
+        #expect(json["op"] as? String == op(command))
+        keys[op(command), default: []].formUnion(json.keys)
     }
 }
 

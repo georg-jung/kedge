@@ -239,6 +239,8 @@ public sealed class ErrorDto
     AllowOutOfOrderMetadataProperties = true,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     Converters = new[] { typeof(UtcSecondsConverter) })]
+// A new root type here goes into JsonMembersTests' roots too (and its
+// members into engine/include/json-members.txt).
 [JsonSerializable(typeof(SnapshotDto))]
 [JsonSerializable(typeof(List<EntryDto>))]
 [JsonSerializable(typeof(CommandDto))]
