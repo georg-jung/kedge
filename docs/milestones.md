@@ -76,6 +76,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Later backends on the same `DatabaseSource` abstraction as needed: Google Drive, Dropbox.
 
 ## M8: Polish and distribution
+- Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`).
 - Signing, notarization, packaging.
 - Localization (accessibility audit is already in CI).
 - Intentionally out of scope (handled by KeePass / KeePassXC): CSV/XML import/export, printing, triggers, plugins, Auto-Type (replaced by AutoFill).
