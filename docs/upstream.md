@@ -62,7 +62,7 @@ libargon2 itself is not part of KeePassLib. It is vendored unmodified in `engine
 Outside upstream, `engine/src/KeePassLib/KeePassLib.csproj` excludes `Translation/*`, `Utility/GfxUtil.cs`, `Utility/MessageService.cs` and `Utility/MonoWorkarounds.cs`. Headless stand-ins for the last two live in `engine/src/KeePassLib/Compat/`.
 
 ### Planned (later milestones)
-- **M4:** open with a precomputed transformed key (quick unlock); optionally keep the KDF salt on save.
+- **M4:** open with a precomputed transformed key (read-only quick unlock, and read it after full open/save to refresh the cache).
 
 ### Reference: Keepass2Android
 Keepass2Android maintains a fork of KeePassLib for Android. We don't use it, but it maps the platform-specific areas well: System.Drawing (custom icons), DPAPI (`KcpUserAccount`), `IOConnection`, WinForms/native workarounds, and Argon2 through native code.

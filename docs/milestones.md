@@ -54,24 +54,28 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - KeePass-style search options (fields, regex) in the engine; tokens in the search field.
 
 ## M4: Touch ID and quick unlock
-- Keychain-cached transformed key, keyed by the KDF salt hash. `.biometryCurrentSet`, ThisDeviceOnly, shared access group, expiry enforced by Kedge (timeout, reboot, manual lock).
-- KeePassLib patches: open with a precomputed transformed key; optionally keep the KDF salt on save.
-- Separate opt-in: store the composite (password-equivalent) key.
+- Keychain-cached `transformed` key (never the master password / composite key), keyed by the KDF salt hash. `.biometryCurrentSet`, `ThisDeviceOnly`, shared keychain access group so AutoFill opens without running Argon2 (avoiding the 1–2 s KDF delay and Argon2 memory spike). Expiry enforced by Kedge (timeout, reboot, manual lock).
+- Read-only until full unlock: quick-unlocked sessions can browse, copy, AutoFill and serve SSH keys, with zero unsaved state in memory. Any editing action prompts for the master key *before* opening the editor or applying a mutation, upgrading the session to full read/write saving with normal fresh KDF salts.
+- Single KeePassLib patch: open with a precomputed transformed key (and read it after open/save to refresh the cache). No "keep KDF salt on save" patch and no composite-key storage opt-in.
 
 ## M5: AutoFill as a feature
 - Populate `ASCredentialIdentityStore` from all unlocked databases' entries (no secrets).
 - URL and domain matching close to KeePass/KeePassXC conventions.
-- TOTP (KeePass `TimeOtp-*` fields).
-- Fill from the app group cache. Unlock with quick unlock.
-- Passkeys **(open)**: there is no standard KDBX representation yet. Look at what KeePassXC stores.
+- Fill from the app group cache, unlocked with Touch ID quick unlock (M4).
+- Passkeys are intentionally out of scope (no standard KDBX / KeePass 2.x representation, high complexity). TOTP (`TimeOtp-*` / `otpauth://` fields, pure Swift + CryptoKit) is deferred as an optional small follow-up.
 
-## M6: OneDrive via Microsoft Graph
-- OAuth 2.0 PKCE with `ASWebAuthenticationSession`. Refresh token in the keychain. No MSAL unless it pays for itself.
-- `DatabaseSource` for a drive item: download, upload with `If-Match: eTag`, HTTP 412 → read, merge, retry.
-- Local cache in the app group container; offline edits queue and are merged on reconnect.
-- Change detection on activate, unlock and save. A low-frequency check while unlocked only if we can justify it. No push channel without a server.
+## M6: Built-in SSH agent
+- Unix domain socket inside the app group container (App Sandbox compatible, staying under the 104-byte `sun_path` limit), used via `IdentityAgent` or `SSH_AUTH_SOCK`.
+- OpenSSH agent protocol (`REQUEST_IDENTITIES`, `SIGN_REQUEST`) for OpenSSH-format private keys stored as entry attachments (passphrase in the password field), compatible with KeeAgent / KeePassXC conventions. Keys are dropped from memory on lock, sleep and screen lock.
+- Tested end to end in CI against OpenSSH (`ssh-add -L`, `ssh-keygen -Y sign`/`verify`) as the oracle.
 
-## M7: Polish and distribution
+## M7: Direct cloud storage (OneDrive, later Google Drive / Dropbox)
+- Talk to cloud storage APIs directly behind `DatabaseSource`, so no desktop sync client is required on the Mac.
+- Start with OneDrive via Microsoft Graph: OAuth 2.0 PKCE with `ASWebAuthenticationSession`, refresh token in the keychain (no MSAL unless it pays for itself), download, upload with `If-Match: eTag`, HTTP 412 → read, merge, retry.
+- Local cache in the app group container; offline edits queue and are merged on reconnect. Change detection on activate, unlock and save (no push channel without a server).
+- Later backends on the same `DatabaseSource` abstraction as needed: Google Drive, Dropbox.
+
+## M8: Polish and distribution
 - Signing, notarization, packaging.
-- Import/export (CSV, KeePass XML), print, localization, accessibility audit, Help.
-- KeePass features that need macOS equivalents: triggers, plugins (no), Auto-Type (replaced by AutoFill).
+- Localization (accessibility audit is already in CI).
+- Intentionally out of scope (handled by KeePass / KeePassXC): CSV/XML import/export, printing, triggers, plugins, Auto-Type (replaced by AutoFill).

@@ -86,22 +86,20 @@ transformed = KDF(composite, kdf-params incl. salt)          slow (1–2 s by de
 file keys   = f(master seed in header, transformed)          cheap; master seed is new on every save
 ```
 
-**Plan.** Cache `transformed` in a keychain item, keyed by a hash of the KDF parameters (salt included). Protect it with `.biometryCurrentSet` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, and share it through the keychain access group so the AutoFill extension can use it. Kedge enforces an expiry: a timeout, reboot (compare `kern.boottime`), or manual lock deletes the item.
+**Plan.** Cache `transformed` in a keychain item, keyed by a hash of the KDF parameters (salt included). Protect it with `.biometryCurrentSet` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, and share it through the keychain access group so the AutoFill extension can open without running Argon2 (no 1–2 s KDF stall or Argon2 memory spike). Kedge enforces an expiry: a timeout, reboot (compare `kern.boottime`), or manual lock deletes the item. Kedge never stores the master password or composite key.
 
-**The catch.** Upstream KeePassLib **re-randomizes the KDF salt on every save**. You can see this at `kdf.Randomize(...)` in `KdbxFile.Write.cs`. So:
-- After *Kedge* saves, we know the composite key, because KeePassLib holds it in `PwDatabase.MasterKey`. We recompute `transformed` once (1–2 s, in the background) and replace the cache entry.
-- After *Windows KeePass* saves, the salt is new, the cache misses, and the next unlock is a full KDF.
-- If a session was unlocked with only a cached `transformed` key, it cannot run the KDF with a new salt. It can't open a version saved elsewhere either. That is no key change, so Kedge asks for the password instead of offering a copy: if the password gives the session's own transformed key (the KDF with the old salt), the session takes the composite key and merges and saves as usual. A password that doesn't, but opens the new version, is a key change elsewhere (§5.2). Saving from such a session needs one of two things. One is a small, opt-in engine patch that keeps the existing KDF parameters on save. That is cryptographically fine because the master seed, which drives the file key, is still fresh on every save. The other is the composite key.
+**The catch — and keeping it simple.** Upstream KeePassLib **re-randomizes the KDF salt on every save** (`kdf.Randomize(...)` in `KdbxFile.Write.cs`), so a cached `transformed` key is bound to one salt and cannot encrypt a new save with a fresh salt or open a version saved elsewhere:
+- **Quick-unlocked sessions are read-only.** They can browse, copy, AutoFill and serve SSH keys, with zero unsaved changes in memory. Any editing action asks for the master key *before* opening the editor or applying a mutation, upgrading the session to a normal read/write session.
+- After *Kedge* saves (always from a full session, which holds `PwDatabase.MasterKey`), it refreshes the cached `transformed` key so the next quick unlock stays instant.
+- After *Windows KeePass* saves, the salt is new, the cache misses, and the next unlock is a full KDF. If a quick-unlocked session was open, live reload simply locks it and asks for the master key — nothing is unsaved, so there is no recovery flow to build.
 
-**Opt-in: storing the master key.** Caching the *composite* key, which is password-equivalent, survives salt changes and makes every unlock instant. It is a separate opt-in with its own wording, because it is equivalent to storing the master password.
-
-**What this requires today.** The ABI treats key material as opaque blobs, and KeePassLib needs two small hooks: open with a precomputed transformed key, and optionally keep the KDF salt. These are listed as planned patches in [upstream.md](upstream.md).
+**What this requires today.** The ABI treats key material as opaque blobs, and KeePassLib needs one small hook: open with a precomputed transformed key (and read it after a full open/save). This is listed as a planned patch in [upstream.md](upstream.md).
 
 ## 5. Storage, sync, and merge
 
 ### 5.1 One write path for every backend
 ```swift
-protocol DatabaseSource {           // local file, app-group cache, OneDrive (M6)
+protocol DatabaseSource {           // local file, app-group cache, cloud APIs (M7)
     func read() async throws -> (bytes: Data, version: VersionToken)
     func write(_ bytes: Data, ifMatch: VersionToken) async throws -> VersionToken   // throws .conflict
 }
@@ -112,7 +110,7 @@ Saving works the same way for all of them:
 3. On `.conflict`: `remote = source.read()`, then `engine.merge(remote)` (KeePassLib Synchronize), then go back to step 1. Cap the number of retries.
 
 - **Local file.** The version token is the SHA-256 of the bytes we last read or wrote. The check and the write happen inside one `NSFileCoordinator` coordinated write (`.forMerging`), so another coordinated writer cannot slip in between. The write itself is an atomic replace. An `NSFilePresenter` reports changes while the database is unlocked, and the app checks again when it becomes active (for volumes where the presenter misses writes by other apps), so there is no polling. With no unsaved changes, a new version replaces the session's (`kedge_db_reload`, with the session's key), as KeePassXC reloads: the file is the truth, and nothing is written, so two clients that reload don't write back and forth. If another app overwrote the file without merging, Kedge shows what it wrote, as it would after unlocking. Edits wait while a version is loaded. With unsaved changes, the save that is due merges instead. While an entry editor is open, the check waits until it closes. A version that can't be merged (another key, another database) locks the window when that loses nothing, and the lock screen says why.
-- **OneDrive (M6).** The version token is the Graph `eTag`. Writes use `If-Match`, and HTTP 412 is the conflict signal. Downloads use the item's content endpoint. A copy is cached in the app group container so the AutoFill extension and offline use work without the network.
+- **Cloud APIs (M7 — OneDrive via Graph, later Google Drive / Dropbox).** Talks to cloud storage directly without desktop sync clients. For OneDrive, the version token is the Graph `eTag`, writes use `If-Match`, HTTP 412 is the conflict signal, and downloads use the item's content endpoint. A copy is cached in the app group container so the AutoFill extension and offline use work without the network.
 
 ### 5.2 Merge
 Merging is **KeePassLib's** `PwDatabase.MergeIn(source, PwMergeMethod.Synchronize)` and nothing else. We do not write our own merge, so the result is exactly what Windows KeePass's *File → Synchronize* produces. It includes UUID-based matching, last-modification-wins with history merge, deleted-objects propagation, and moves via `LocationChanged`.
