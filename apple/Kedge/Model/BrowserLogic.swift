@@ -206,6 +206,20 @@ enum SidebarItem: Hashable {
     case group(ItemID)
 }
 
+/// What the entry table lists, apart from the data itself.
+///
+/// The table is rebuilt when this changes, instead of being updated row by
+/// row: SwiftUI's row-by-row update of a large table (from a group to All
+/// Entries, or sorting with an entry selected) can block the window for
+/// seconds, while a rebuild costs about as much as showing the list the
+/// first time. A new snapshot (an edit, a save, a merge) isn't part of it,
+/// so the table keeps its scroll position then.
+struct EntryListQuery: Hashable {
+    var search: String
+    var selection: SidebarItem?
+    var sortOrder: [KeyPathComparator<EntryRow>]
+}
+
 /// Pure functions behind the browser views.
 enum BrowserLogic {
     static func searchTerms(_ text: String) -> [Substring] {

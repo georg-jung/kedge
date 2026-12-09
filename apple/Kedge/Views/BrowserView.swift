@@ -74,9 +74,10 @@ struct BrowserView: View {
                 EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
                            columnCustomization: isRecent ? $recentColumnCustomization : $columnCustomization,
                            showsModified: isRecent, document: document, actions: actions, onOpen: edit)
-                // A table of its own for Recently Modified: the table takes
-                // its columns' default visibility only when it is made.
-                .id(isRecent)
+                // A new table for each new list (see EntryListQuery). This
+                // also gives Recently Modified a table of its own: the table
+                // takes its columns' default visibility only when it is made.
+                .id(listQuery)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             // Not on the same view as the editor sheet: stacked sheet-style
@@ -229,16 +230,17 @@ struct BrowserView: View {
         BrowserLogic.searchGroupName(index: index, selection: sidebarSelection)
     }
 
+    private var listQuery: EntryListQuery {
+        EntryListQuery(search: searchText, selection: sidebarSelection, sortOrder: sortOrderBinding.wrappedValue)
+    }
+
     private struct RowQuery: Equatable {
         var version: Int
-        var search: String
-        var selection: SidebarItem?
-        var sortOrder: [KeyPathComparator<EntryRow>]
+        var list: EntryListQuery
     }
 
     private var rowQuery: RowQuery {
-        RowQuery(version: document.snapshotVersion, search: searchText, selection: sidebarSelection,
-                 sortOrder: sortOrderBinding.wrappedValue)
+        RowQuery(version: document.snapshotVersion, list: listQuery)
     }
 
     private var isRecent: Bool { sidebarSelection == .recentlyModified }

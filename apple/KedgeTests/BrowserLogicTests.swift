@@ -196,6 +196,19 @@ private struct Fixture {
         #expect(BrowserLogic.searchSummary(query: "github", sections: all, groupName: nil) == "1 result for “github”")
     }
 
+    /// The entry table is rebuilt for each new list (EntryListQuery): a
+    /// different group, search or sort order is a new list.
+    @Test func aNewListIsADifferentQuery() {
+        let byUserName = [KeyPathComparator(\EntryRow.userName, comparator: .localizedStandard)]
+        let reversed = [KeyPathComparator(\EntryRow.title, comparator: .localizedStandard, order: .reverse)]
+        let all = EntryListQuery(search: "", selection: .allEntries, sortOrder: byTitle)
+        #expect(all == EntryListQuery(search: "", selection: .allEntries, sortOrder: byTitle))
+        #expect(all != EntryListQuery(search: "", selection: .group("G"), sortOrder: byTitle))
+        #expect(all != EntryListQuery(search: "mail", selection: .allEntries, sortOrder: byTitle))
+        #expect(all != EntryListQuery(search: "", selection: .allEntries, sortOrder: byUserName))
+        #expect(all != EntryListQuery(search: "", selection: .allEntries, sortOrder: reversed))
+    }
+
     /// Also where New Group puts the group.
     @Test func newEntriesNeverGoIntoTheRecycleBin() throws {
         let f = try Fixture()
