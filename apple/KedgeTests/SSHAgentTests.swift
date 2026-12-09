@@ -157,7 +157,7 @@ private struct OneKey: SSHKeyProvider {
         #expect(KeeAgentSettings.keyAttachment(Data("garbage".utf8)) == nil)
     }
 
-    @Test func otherRequestsFail() async {
+    @Test func otherRequestsFail() async throws {
         let agent = SSHAgent(keys: OneKey())
         var listed = SSHReader(await agent.reply(to: Data([SSHAgent.Message.requestIdentities])))
         #expect(try listed.byte() == SSHAgent.Message.identitiesAnswer)
