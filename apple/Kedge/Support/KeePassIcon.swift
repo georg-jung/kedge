@@ -13,7 +13,7 @@ enum KeePassIcon {
         "folder.badge.gearshape",           // 4 MarkedDirectory
         "bubble.left.and.bubble.right",     // 5 UserCommunication
         "puzzlepiece",                      // 6 Parts
-        "note.text",                        // 7 Notepad
+        "square.and.pencil",                // 7 Notepad: a pad and a pen
         "network",                          // 8 WorldSocket
         "person.text.rectangle",            // 9 Identity
         "doc.text",                         // 10 PaperReady
@@ -29,7 +29,7 @@ enum KeePassIcon {
         "gearshape",                        // 20 Configuration
         "list.clipboard",                   // 21 ClipboardReady
         "doc.badge.plus",                   // 22 PaperNew
-        "desktopcomputer",                  // 23 Screen
+        "macwindow",                        // 23 Screen: a window
         "bolt.trianglebadge.exclamationmark", // 24 EnergyCareful
         "tray",                             // 25 EMailBox
         "externaldrive",                    // 26 Disk
@@ -50,7 +50,7 @@ enum KeePassIcon {
         "flag",                             // 41 PaperFlag
         "memorychip",                       // 42 Memory
         "trash",                            // 43 TrashBin
-        "note",                             // 44 Note
+        "note.text",                        // 44 Note
         "xmark.circle",                     // 45 Expired
         "questionmark.circle",              // 46 Info: KeePass draws a question mark
         "shippingbox",                      // 47 Package
