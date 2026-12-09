@@ -165,7 +165,7 @@ struct EntryDetailView: View {
         ) { attachment in
             Button("Remove", role: .destructive) { remove(attachment) }
         } message: { _ in
-            Text("The previous version is kept in the entry's history.")
+            Text("It can usually be restored from the entry's history.")
         }
         .toolbar {
             if version == nil {

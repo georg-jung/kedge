@@ -62,7 +62,6 @@ struct InlinePreviewView: View {
                     Spacer()
                     // Copied as a secret: such text is often a private key or recovery codes.
                     Button { Pasteboard.copy(text, secret: true) } label: { Label("Copy", systemImage: "doc.on.doc") }
-                        .help("Copy")
                         .accessibilityIdentifier("preview.copy")
                         .layoutTag("preview.copy")
                 }
