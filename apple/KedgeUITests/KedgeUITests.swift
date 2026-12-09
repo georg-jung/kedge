@@ -179,8 +179,9 @@ final class KedgeUITests: XCTestCase {
         XCTAssertEqual(remaining.entries.map(\.title), ["GitHub"])
     }
 
-    /// An image pasted in the editor's icon popover becomes the entry's
-    /// icon, and Use Standard Icon takes it away again.
+    /// An image pasted (⌘V) in the editor's icon popover becomes the entry's
+    /// icon, and Use Standard Icon takes it away again. (SwiftUI's Paste
+    /// button didn't take the UI test's click.)
     func testAPastedImageBecomesTheEntrysIcon() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let pasteboard = NSPasteboard.general
@@ -197,17 +198,17 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
         app.row("GitHub").click()
 
-        for (choice, hasIcon) in [("icon.paste", true), ("icon.standard", false)] {
+        for hasIcon in [true, false] {
             app.typeKey("e", modifierFlags: .command)
             let commit = app.element("editor.commit")
             XCTAssertTrue(commit.waitForExistence(timeout: 10))
             let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
             while !commit.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
             app.element("editor.icon").click()
-            let button = app.element(choice)
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            button.click()
-            XCTAssertTrue(button.waitForNonExistence(timeout: 5), "the popover closes")
+            let standard = app.element("icon.standard")
+            XCTAssertTrue(standard.waitForExistence(timeout: 5))
+            if hasIcon { app.typeKey("v", modifierFlags: .command) } else { standard.click() }
+            XCTAssertTrue(standard.waitForNonExistence(timeout: 5), "the popover closes")
             commit.click()
             XCTAssertTrue(commit.waitForNonExistence(timeout: 10), "editor closes")
             await eventually(hasIcon ? "pasted icon saved" : "standard icon saved") {

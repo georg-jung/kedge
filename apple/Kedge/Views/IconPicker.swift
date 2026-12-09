@@ -2,6 +2,7 @@
 import AppKit
 import KedgeCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// An entry's icon as the editor shows it: the chosen custom icon, or the
 /// standard one.
@@ -22,14 +23,18 @@ struct EditorIcon: View {
 }
 
 /// The popover behind the editor's icon: one of the database's custom icons,
-/// a new one from an image file or the pasteboard, or none (the standard
-/// icon). Custom icons are managed nowhere else; a new one is added with the
+/// a new one from an image file, the pasteboard (Paste button or ⌘V) or a
+/// drop, or none (the standard icon). Custom icons are managed nowhere else; a new one is added with the
 /// edit, and only once (the engine reuses an icon with the same bytes).
 struct IconPicker: View {
     @Binding var icon: EditorForm.Icon
     let index: SnapshotIndex
     let done: () -> Void
     @State private var failed = false
+    @FocusState private var focused: Bool
+
+    /// What Paste and drops take: image data, or an image file.
+    private static let imageTypes: [UTType] = [.image, .fileURL]
 
     private static let cell: CGFloat = 28
     private static let spacing: CGFloat = 6
@@ -62,10 +67,10 @@ struct IconPicker: View {
                 Button("Choose Image…", action: chooseImage)
                     .accessibilityIdentifier("icon.choose")
                     .layoutTag("icon.choose")
-                // Not SwiftUI's PasteButton: it failed the accessibility
-                // audit, and didn't paste when the UI tests clicked it.
-                Button("Paste") { use(NSImage(pasteboard: .general)) }
-                    .disabled(!NSImage.canInit(with: .general))
+                // The system's Paste button, like ⌘V and drops, reads only what
+                // the user pastes: reading the pasteboard ourselves can make
+                // macOS ask the user first.
+                PasteButton(supportedContentTypes: Self.imageTypes) { paste($0) }
                     .accessibilityIdentifier("icon.paste")
                     .layoutTag("icon.paste")
                 Spacer()
@@ -77,6 +82,13 @@ struct IconPicker: View {
         }
         .frame(width: gridWidth)
         .padding()
+        .onPasteCommand(of: Self.imageTypes) { paste($0) }
+        .onDrop(of: Self.imageTypes, isTargeted: nil) { paste($0); return true }
+        // Focused, so that ⌘V reaches it.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true }
     }
 
     private var gridWidth: CGFloat {
@@ -116,6 +128,29 @@ struct IconPicker: View {
             return
         }
         choose(.image(new))
+    }
+
+    private func paste(_ providers: [NSItemProvider]) {
+        Task { use(await Self.image(from: providers)) }
+    }
+
+    /// The image pasted or dropped: image data, or an image file.
+    private static func image(from providers: [NSItemProvider]) async -> NSImage? {
+        for provider in providers {
+            if let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }) {
+                let data: Data? = await withCheckedContinuation { continuation in
+                    _ = provider.loadDataRepresentation(for: type) { @Sendable data, _ in continuation.resume(returning: data) }
+                }
+                return data.flatMap { NSImage(data: $0) }
+            }
+            if provider.canLoadObject(ofClass: URL.self) {
+                let url: URL? = await withCheckedContinuation { continuation in
+                    _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in continuation.resume(returning: url) }
+                }
+                return url.flatMap { $0.isFileURL ? NSImage(contentsOf: $0) : nil }
+            }
+        }
+        return nil
     }
 
     private func chooseImage() {
