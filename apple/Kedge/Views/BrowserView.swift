@@ -41,8 +41,11 @@ private struct SearchHeader: View {
 struct BrowserView: View {
     @Bindable var document: DatabaseDocument
     @State private var index = SnapshotIndex()
-    @State private var indexVersion = -1
     @State private var sections: [EntrySection] = []
+    /// The list `sections` holds, and the entry table's identity: a new list
+    /// gets a new table (see ListQuery). Set together with `sections`, so
+    /// that a new table starts with its own rows.
+    @State private var listed: ListQuery?
     @State private var sidebarSelection: SidebarItem? = .allEntries
     @State private var entrySelection: ItemID?
     @State private var searchText = ""
@@ -71,13 +74,15 @@ struct BrowserView: View {
                     }
                     Divider()
                 }
-                EntryTable(sections: sections, index: index, selection: $entrySelection, sortOrder: sortOrderBinding,
-                           columnCustomization: isRecent ? $recentColumnCustomization : $columnCustomization,
-                           showsModified: isRecent, document: document, actions: actions, onOpen: edit)
-                // A new table for each new list (see EntryListQuery). This
-                // also gives Recently Modified a table of its own: the table
-                // takes its columns' default visibility only when it is made.
-                .id(listQuery)
+                let listedRecent = listed?.selection == .recentlyModified
+                EntryTable(sections: sections, index: index, selection: $entrySelection,
+                           sortOrder: listedRecent ? $recentSortOrder : $sortOrder,
+                           columnCustomization: listedRecent ? $recentColumnCustomization : $columnCustomization,
+                           showsModified: listedRecent, document: document, actions: actions, onOpen: edit)
+                // This also gives Recently Modified a table of its own: the
+                // table takes its columns' default visibility only when it
+                // is made.
+                .id(listed)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             // Not on the same view as the editor sheet: stacked sheet-style
@@ -127,16 +132,14 @@ struct BrowserView: View {
         }
         // Rows are derived only when their inputs change, not on every
         // body evaluation (e.g. selecting an entry).
-        .onChange(of: rowQuery, initial: true) {
-            if indexVersion != document.snapshotVersion {
-                indexVersion = document.snapshotVersion
-                index = document.snapshot.map(SnapshotIndex.init) ?? SnapshotIndex()
-                if let id = entrySelection, index.entries[id] == nil { entrySelection = nil }
-                // A selected group can disappear (deleted, or removed by a merge).
-                if case .group(let id) = sidebarSelection, index.groups[id] == nil { sidebarSelection = .allEntries }
-            }
-            sections = makeSections()
+        .onChange(of: document.snapshotVersion, initial: true) {
+            index = document.snapshot.map(SnapshotIndex.init) ?? SnapshotIndex()
+            if let id = entrySelection, index.entries[id] == nil { entrySelection = nil }
+            // A selected group can disappear (deleted, or removed by a merge).
+            if case .group(let id) = sidebarSelection, index.groups[id] == nil { sidebarSelection = .allEntries }
+            updateSections()
         }
+        .onChange(of: listQuery) { updateSections() }
         .onChange(of: document.newEntryRequests) { newEntry() }
         .onChange(of: document.newGroupRequests) { newGroup() }
         .onChange(of: document.searchRequests) { if sheet == nil { searchFocused = true } }
@@ -230,17 +233,28 @@ struct BrowserView: View {
         BrowserLogic.searchGroupName(index: index, selection: sidebarSelection)
     }
 
-    private var listQuery: EntryListQuery {
-        EntryListQuery(search: searchText, selection: sidebarSelection, sortOrder: sortOrderBinding.wrappedValue)
+    /// What the entry table lists, apart from the data itself.
+    ///
+    /// A new list gets a new table, instead of the table being updated row
+    /// by row: SwiftUI's row-by-row update of a large table (from a group
+    /// to All Entries, or sorting with an entry selected) can block the
+    /// window for seconds, while a new table costs about as much as showing
+    /// the list the first time. A new snapshot (an edit, a save, a merge)
+    /// isn't a new list, so the table keeps its scroll position then.
+    private struct ListQuery: Hashable {
+        var search: [Substring]
+        var selection: SidebarItem?
+        var sortOrder: [KeyPathComparator<EntryRow>]
     }
 
-    private struct RowQuery: Equatable {
-        var version: Int
-        var list: EntryListQuery
+    private var listQuery: ListQuery {
+        ListQuery(search: BrowserLogic.searchTerms(searchText), selection: sidebarSelection,
+                  sortOrder: sortOrderBinding.wrappedValue)
     }
 
-    private var rowQuery: RowQuery {
-        RowQuery(version: document.snapshotVersion, list: listQuery)
+    private func updateSections() {
+        sections = makeSections()
+        listed = listQuery
     }
 
     private var isRecent: Bool { sidebarSelection == .recentlyModified }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Layout of the main views, rendered off screen in a real AppKit window.
+// Layout of the main views, rendered off screen in a real AppKit window
+// (and, while at it, when the entry table is made anew).
 // The checks are relational (a form fits without scrolling, a button bar
 // doesn't cover the form, controls are inside the window and apart), never
 // pixel sizes. New popovers, sheets and utility windows get a check here.
@@ -323,6 +324,39 @@ struct LayoutTests {
             guard let full = alone.frame(of: key), let shown = hosted.frame(of: key) else { continue } // recorded by expectApart
             #expect(shown.width >= full.width - 1, "\(key) is cut short: \(shown.width) of \(full.width)")
         }
+    }
+
+    // MARK: Entry table
+
+    /// A new list (here: another sort order) gets a new table: updating a
+    /// large table row by row can block the window for seconds. A change
+    /// to the database keeps the table, and with it the scroll position.
+    @Test func entryTableIsNewForANewListOnly() async throws {
+        let document = try await unlockedDocument()
+        let root = try #require(document.snapshot?.rootGroup)
+        func add(_ title: String, _ userName: String) async throws {
+            _ = try #require(await document.apply(.addEntry(group: root, changes: EntryChanges(fields: [
+                StandardField.title: FieldValue(title), StandardField.userName: FieldValue(userName),
+            ]))))
+        }
+        try await add("GitHub", "octocat")
+        try await add("Mail", "alice")
+        let hosted = await HostedView(BrowserView(document: document), size: .fixed(CGSize(width: 1100, height: 700)))
+        defer { hosted.close() }
+        // The sidebar is a one-column table too.
+        func entryTable() -> NSTableView? { hosted.views(NSTableView.self).first { $0.tableColumns.count > 1 } }
+        #expect(await hosted.wait { entryTable()?.numberOfRows == 2 }, "entries listed. \(hosted.dump)")
+        let table = try #require(entryTable())
+
+        try await add("Bank", "bob")
+        #expect(await hosted.wait { table.numberOfRows == 3 }, "new entry listed")
+        #expect(entryTable() === table, "a change to the database made a new table")
+
+        let byUserName = try #require(table.tableColumns.compactMap(\.sortDescriptorPrototype)
+            .first { $0 != table.sortDescriptors.first })
+        table.sortDescriptors = [byUserName]
+        #expect(await hosted.wait { entryTable().map { $0 !== table } ?? false }, "re-sorting kept the table")
+        #expect(entryTable()?.numberOfRows == 3)
     }
 
     // MARK: Unlock
