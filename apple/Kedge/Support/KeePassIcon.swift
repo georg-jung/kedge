@@ -3,26 +3,27 @@ import AppKit
 import KedgeCore
 import SwiftUI
 
-/// KeePass's 69 standard icons (PwIcon), shown as SF Symbols.
+/// KeePass's 69 standard icons (PwIcon), shown as SF Symbols: what KeePass's
+/// picture shows, or else what it means. A note says where they differ.
 enum KeePassIcon {
     static let symbols: [String] = [
         "key.fill",                         // 0 Key
         "globe",                            // 1 World
         "exclamationmark.triangle.fill",    // 2 Warning
         "server.rack",                      // 3 NetworkServer
-        "folder.badge.gearshape",           // 4 MarkedDirectory
+        "folder.badge.gearshape",           // 4 MarkedDirectory: KeePass marks the folder; a gear is close
         "bubble.left.and.bubble.right",     // 5 UserCommunication
         "puzzlepiece",                      // 6 Parts
         "square.and.pencil",                // 7 Notepad: a pad and a pen
-        "network",                          // 8 WorldSocket
+        "network",                          // 8 WorldSocket: KeePass adds a plug to the globe
         "person.text.rectangle",            // 9 Identity
-        "doc.text",                         // 10 PaperReady
+        "doc.text",                         // 10 PaperReady: KeePass adds a star
         "camera",                           // 11 Digicam
         "dot.radiowaves.left.and.right",    // 12 IRCommunication
         "key.2.on.ring",                    // 13 MultiKeys
         "powerplug",                        // 14 Energy: a plug
         "scanner",                          // 15 Scanner
-        "star.circle",                      // 16 WorldStar
+        "star.circle",                      // 16 WorldStar: KeePass puts the star on a globe
         "opticaldisc",                      // 17 CDRom
         "display",                          // 18 Monitor
         "envelope",                         // 19 EMail
@@ -32,22 +33,22 @@ enum KeePassIcon {
         "macwindow",                        // 23 Screen: a window
         "bolt.trianglebadge.exclamationmark", // 24 EnergyCareful
         "tray",                             // 25 EMailBox
-        "externaldrive",                    // 26 Disk
+        "externaldrive",                    // 26 Disk: KeePass draws a floppy; SF Symbols has none
         "internaldrive",                    // 27 Drive
         "at",                               // 28 PaperQ: an @ on paper
-        "terminal.fill",                    // 29 TerminalEncrypted
+        "terminal.fill",                    // 29 TerminalEncrypted: KeePass adds a key
         "terminal",                         // 30 Console
         "printer",                          // 31 Printer
         "square.grid.2x2",                  // 32 ProgramIcons
-        "play.circle",                      // 33 Run
+        "play.circle",                      // 33 Run: KeePass draws Windows' Run icon
         "wrench.adjustable",                // 34 Settings: a wrench
-        "laptopcomputer",                   // 35 WorldComputer
+        "laptopcomputer",                   // 35 WorldComputer: KeePass adds a globe
         "archivebox",                       // 36 Archive
-        "building.columns",                 // 37 Homebanking
+        "building.columns",                 // 37 Homebanking: KeePass draws a %; a bank keeps the meaning
         "pc",                               // 38 DriveWindows: a Windows PC
         "clock",                            // 39 Clock
         "mail.and.text.magnifyingglass",    // 40 EMailSearch
-        "flag",                             // 41 PaperFlag
+        "flag",                             // 41 PaperFlag: KeePass draws a pin on paper
         "memorychip",                       // 42 Memory
         "trash",                            // 43 TrashBin
         "note.text",                        // 44 Note
@@ -56,7 +57,7 @@ enum KeePassIcon {
         "shippingbox",                      // 47 Package
         "folder",                           // 48 Folder
         "folder.fill",                      // 49 FolderOpen
-        "folder.badge.plus",                // 50 FolderPackage
+        "folder.badge.plus",                // 50 FolderPackage: KeePass puts a package on the folder
         "lock.open",                        // 51 LockOpen
         "lock.doc",                         // 52 PaperLocked
         "checkmark.circle",                 // 53 Checked
@@ -68,10 +69,10 @@ enum KeePassIcon {
         "hammer",                           // 59 Tool: a hammer
         "house",                            // 60 Home
         "star",                             // 61 Star
-        "pawprint",                         // 62 Tux
-        "pencil.and.scribble",              // 63 Feather
+        "pawprint",                         // 62 Tux: SF Symbols has no penguin
+        "pencil.and.scribble",              // 63 Feather: SF Symbols has no feather
         "apple.logo",                       // 64 Apple
-        "character.book.closed",            // 65 Wiki
+        "character.book.closed",            // 65 Wiki: KeePass draws Wikipedia's W
         "dollarsign.circle",                // 66 Money
         "checkmark.seal",                   // 67 Certificate
         "iphone",                           // 68 BlackBerry
