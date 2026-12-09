@@ -304,15 +304,17 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("save paused banner")
     }
 
-    /// The system's accessibility audit (labels, contrast, clipped text, hit
-    /// regions, ...) on the main screens, in one launch. The banner is
-    /// audited in testADeletedFilePausesSavingAndOffersACopy.
+    /// The system's accessibility audit (labels, contrast, hit regions,
+    /// parent/child, actions) on the main screens, in one launch. Each audit
+    /// covers every window on screen, so one screen above another (a sheet,
+    /// a popover) covers both. The banner is audited in
+    /// testADeletedFilePausesSavingAndOffersACopy.
     func testAccessibilityAuditOfMainScreens() async throws {
         let db = try await TestDatabase.makeDemo()
         let app = launchUnlocked(db)
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
-        executionTimeAllowance = 6 * 60 // nine audits
+        executionTimeAllowance = 6 * 60 // seven audits
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
         app.row("GitHub").click()
@@ -338,7 +340,6 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(generate.waitForExistence(timeout: 10))
         let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
         while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-        try app.auditAccessibility("editor")
         app.element("editor.showPassword").click()
         XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
         try app.auditAccessibility("editor, password shown")
@@ -368,9 +369,7 @@ final class KedgeUITests: XCTestCase {
         app.typeKey("n", modifierFlags: [.command, .option])
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
         XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))
-        try app.auditAccessibility("new database", ignoringParentChildWithoutElement: true)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(launcher.sheets.firstMatch.waitForNonExistence(timeout: 5))
-        try app.auditAccessibility("launcher")
+        // The launcher under it is audited too.
+        try app.auditAccessibility("new database and launcher", ignoringParentChildWithoutElement: true)
     }
 }

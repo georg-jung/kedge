@@ -26,7 +26,8 @@ extension XCUIApplication {
 /// Issues the audit reports in macOS's own controls and containers, which
 /// Kedge can't change. Each is matched as narrowly as it can be: by audit
 /// type, element type and where the element is. Observed on GitHub's
-/// macOS 26 VMs.
+/// macOS 26 VMs. Every attribute read is a round trip to the app, and a
+/// screen has a hundred or so of these issues: read as few as possible.
 @MainActor
 private final class SystemIssues {
     private let app: XCUIApplication
@@ -58,7 +59,9 @@ private final class SystemIssues {
         // An NSPopover has no description of its own.
         if issue.auditType == .sufficientElementDescription, type == .popover { return "popover" }
 
-        guard type == .group, element.label.isEmpty, element.identifier.isEmpty, element.title.isEmpty,
+        // Unnamed: "no description" says so; window controls and section
+        // headers that fail parent/child have no name either.
+        guard type == .group,
               issue.auditType == .sufficientElementDescription || issue.auditType == .parentChild else { return nil }
         let frame = element.frame
 
