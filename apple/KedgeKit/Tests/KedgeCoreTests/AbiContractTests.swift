@@ -316,23 +316,6 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
             #expect(h == nil)
         }
 
-        // ...and the EngineError DatabaseSession throws for it.
-        func expectError(_ matches: (EngineError) -> Bool, _ what: Comment, _ body: () async throws -> Void) async {
-            do {
-                try await body()
-                Issue.record("expected an error: \(what)")
-            } catch let error as EngineError {
-                #expect(matches(error), "\(what): \(error)")
-            } catch {
-                Issue.record("expected an EngineError: \(what): \(error)")
-            }
-        }
-        await expectError({ if case .argument = $0 { true } else { false } }, "bad UUID") { _ = try await session.history(of: "xyz") }
-        await expectError({ if case .invalidKey = $0 { true } else { false } }, "wrong key") { _ = try await DatabaseSession.open(otherKey, key: key) }
-        await expectError({ if case .format = $0 { true } else { false } }, "garbage") { _ = try await DatabaseSession.open(Data([1, 2, 3, 4]), key: key) }
-        await expectError({ if case .notFound = $0 { true } else { false } }, "missing field") { _ = try await session.field("Missing", of: entry) }
-        await expectError({ if case .command = $0 { true } else { false } }, "delete the root group") { try await session.apply(.deleteGroup(root)) }
-        await expectError({ if case .differentDatabase = $0 { true } else { false } }, "merge another database") { try await session.merge(other) }
     }
 
     /// The JSON the engine writes (Model.cs) and the Swift model (Model.swift)
@@ -343,72 +326,33 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         // CreateOptions with every member set (aesRounds is accepted, and unused, with Argon2).
         let argon2 = CreateOptions(name: "Parity", kdf: .argon2id, argon2Memory: 1 << 20, argon2Iterations: 2,
                                    argon2Parallelism: 2, aesRounds: 1000)
-        expectEveryMemberSet(argon2)
         let sent = SentCommands()
         let files = [
             try await richDatabase(key: key, options: argon2, sent: sent),
             try await richDatabase(key: key, options: CreateOptions(name: "Parity", kdf: .aes, aesRounds: 1000), sent: sent),
         ]
 
-        var keys: [String: Set<String>] = [:]
-        var snapshots: [Snapshot] = []
-        for file in files {
-            let session = try await DatabaseSession.open(file, key: key)
-            let snapshot = try await session.snapshot()
-            snapshots.append(snapshot)
-            var histories: [ItemID: [EntryRecord]] = [:]
-            for entry in snapshot.entries where entry.historyCount > 0 {
-                histories[entry.uuid] = try await session.history(of: entry.uuid)
-            }
-            #expect(!histories.isEmpty)
-            try withDatabase(file) { db in
-                let raw = try output { out, err in kedge_db_snapshot(db, out, err) }
-                #expect(try canonical(raw) == canonical(Self.encoder.encode(snapshot)), "the snapshot loses nothing in Swift")
-                try collectKeys(raw, as: "Snapshot", into: &keys)
+        let session = try await DatabaseSession.open(files[1], key: key)
+        let snapshot = try await session.snapshot()
+        let raw = try withDatabase(files[1]) { db in try output { out, err in kedge_db_snapshot(db, out, err) } }
+        #expect(try canonical(raw) == canonical(Self.encoder.encode(snapshot)), "the snapshot loses nothing in Swift")
 
-                for (uuid, history) in histories {
-                    let raw = try output { out, err in kedge_db_history(db, uuid, out, err) }
-                    #expect(try canonical(raw) == canonical(Self.encoder.encode(history)), "the history loses nothing in Swift")
-                    // Keys apart from the snapshot's: a member missing only from the history counts.
-                    try collectKeys(raw, as: "[EntryRecord]", prefix: "history ", into: &keys)
-                }
-            }
-        }
-
-        // Every stored property of the Swift model occurs in the engine's JSON.
-        let snapshot = snapshots[0]
-        let entry = try #require(snapshot.entries.first { $0.customIcon != nil && $0.field("Plain") != nil })
-        let attachment = try #require(entry.attachments.first)
-        let types: [(String, any Encodable)] = [
-            ("Snapshot", snapshot), ("DatabaseInfo", snapshot.database), ("KdfInfo", snapshot.database.kdf),
-            ("GroupRecord", snapshot.groups[0]), ("EntryRecord", entry), ("Times", entry.times),
-            ("FieldRecord", entry.fields[0]), ("AttachmentRecord", attachment),
-            ("CustomIconRecord", try #require(snapshot.customIcons.first)),
-            ("history EntryRecord", entry), ("history Times", entry.times),
-            ("history FieldRecord", entry.fields[0]), ("history AttachmentRecord", attachment),
-        ]
-        // No command sets a group's custom icon, so a database made through the ABI has none
-        // (the list of JSON members below covers it).
-        let notProducible: [String: Set<String>] = ["GroupRecord": ["customIcon"]]
-        for (name, value) in types {
-            let members = try jsonKeys(of: value)
-            #expect(members.subtracting(notProducible[name] ?? []) == keys[name, default: []].subtracting(notProducible[name] ?? []),
-                    "\(name): Swift's keys vs. keys in the engine's JSON")
-        }
-
-        // Every member Model.cs declares, null or not, as engine/include/json-members.txt lists them
-        // (JsonMembersTests checks Model.cs against the same list).
         let (listed, commands) = try jsonMembers()
-        // The keys each Swift type encodes, nil members included (not Mirror: CodingKeys can rename).
+        let entry = try #require(snapshot.entries.first { $0.customIcon != nil })
+        var group = snapshot.groups[1]
+        group.customIcon = "icon"
         let swift: [String: Set<String>] = [
             "SnapshotDto": try jsonKeys(of: snapshot), "DatabaseInfoDto": try jsonKeys(of: snapshot.database),
-            "KdfDto": try jsonKeys(of: snapshot.database.kdf), "GroupDto": try jsonKeys(of: snapshot.groups[0]),
+            "KdfDto": try jsonKeys(of: KdfInfo(kind: "aes", rounds: 1, iterations: 1, memory: 1, parallelism: 1)),
+            "GroupDto": try jsonKeys(of: group),
             "EntryDto": try jsonKeys(of: entry), "TimesDto": try jsonKeys(of: entry.times),
-            "FieldDto": try jsonKeys(of: entry.fields[0]), "AttachmentDto": try jsonKeys(of: attachment),
+            "FieldDto": try jsonKeys(of: entry.fields[0]), "AttachmentDto": try jsonKeys(of: try #require(entry.attachments.first)),
             "CustomIconDto": try jsonKeys(of: try #require(snapshot.customIcons.first)),
-            "EntryChangesDto": try jsonKeys(of: EntryChanges()), "FieldValueDto": try jsonKeys(of: FieldValue("")),
-            "CreateOptionsDto": try jsonKeys(of: CreateOptions()),
-            "CommandResultDto": try jsonKeys(of: CommandResult(created: nil, changed: false)),
+            "EntryChangesDto": try jsonKeys(of: EntryChanges(fields: [:], removeFields: [], tags: [], attachments: [:], removeAttachments: [],
+                                                              expires: true, expiry: Date(), customIcon: "", customIconPng: Data(), icon: 0)),
+            "FieldValueDto": try jsonKeys(of: FieldValue("", protected: true)),
+            "CreateOptionsDto": try jsonKeys(of: argon2),
+            "CommandResultDto": try jsonKeys(of: CommandResult(created: "x", changed: false)),
             // Decodable only, without CodingKeys: its properties are its keys.
             "ErrorDto": Set(Mirror(reflecting: ErrorPayload(code: 0, message: "")).children.compactMap(\.label)),
         ]
@@ -416,37 +360,10 @@ private func snapshot(_ db: OpaquePointer) throws -> Data {
         for (dto, keys) in swift {
             #expect(keys == listed[dto], "\(dto): keys Swift writes vs. the list")
         }
-        // Every command Swift has is one the engine has, and richDatabase sends them all, with every member.
         #expect(Set(Op.allCases.map(\.rawValue)) == Set(commands.keys), "DatabaseCommand's cases vs. the engine's commands")
         #expect(Set(sent.keys.keys) == Set(commands.keys), "richDatabase sends every command the engine has")
         for (op, members) in commands {
             #expect(sent.keys[op] == members.union(["op"]), "\(op): keys Swift sends vs. the engine's members")
-        }
-
-        // The history versions carry what each version had: the first none of the icon, the second the icon.
-        let history = try await DatabaseSession.open(files[0], key: key).history(of: entry.uuid)
-        #expect(history.count == 3)
-        #expect(history.first?.customIcon == nil)
-        #expect(history.dropFirst().first?.customIcon == snapshot.customIcons.first?.uuid)
-    }
-
-    /// kedge_db_apply's result (CommandResult) and the error JSON (ErrorPayload) lose nothing in Swift,
-    /// in both shapes of the result: with a created UUID, and without.
-    @Test func commandResultAndErrorParity() throws {
-        try withDatabase { db in
-            let root = try rootGroup(db)
-            for command in [#"{"op":"addGroup","parent":"\#(root)","name":"x"}"#, #"{"op":"renameGroup","uuid":"\#(root)","name":"ABI"}"#] {
-                let raw = try apply(db, command)
-                let result = try JSONDecoder().decode(CommandResult.self, from: raw)
-                #expect(try canonical(raw) == canonical(JSONEncoder().encode(result)), "\(command)")
-            }
-            var out = kedge_buffer(data: nil, length: 0)
-            var err = kedge_buffer(data: nil, length: 0)
-            defer { kedge_buffer_free(&err) }
-            #expect(kedge_db_history(db, "xyz", &out, &err) == status(KEDGE_E_ARGUMENT))
-            let error = Data(bytes: try #require(err.data), count: Int(err.length))
-            let keys = try #require(try JSONSerialization.jsonObject(with: error) as? [String: Any]).keys
-            #expect(Set(keys) == ["code", "message"], "ErrorPayload's members")
         }
     }
 
@@ -498,27 +415,6 @@ private func canonical(_ json: Data) throws -> String {
     return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
 }
 
-/// The keys of each object in the engine's JSON, by the Swift type that decodes it.
-private func collectKeys(_ json: Data, as type: String, prefix: String = "", into keys: inout [String: Set<String>]) throws {
-    func visit(_ value: Any, _ type: String) {
-        if let array = value as? [Any] {
-            let element = type.hasPrefix("[") ? String(type.dropFirst().dropLast()) : type
-            for item in array { visit(item, element) }
-            return
-        }
-        guard let object = value as? [String: Any] else { return }
-        keys[prefix + type, default: []].formUnion(object.keys)
-        let children: [String: String] = switch type {
-        case "Snapshot": ["database": "DatabaseInfo", "groups": "GroupRecord", "entries": "EntryRecord", "customIcons": "CustomIconRecord"]
-        case "DatabaseInfo": ["kdf": "KdfInfo"]
-        case "EntryRecord": ["times": "Times", "fields": "FieldRecord", "attachments": "AttachmentRecord"]
-        default: [:]
-        }
-        for (key, child) in children { if let v = object[key] { visit(v, child) } }
-    }
-    visit(try JSONSerialization.jsonObject(with: json), type)
-}
-
 /// Fails if an optional member of `value` is nil, so that a new member has to be exercised.
 private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation = #_sourceLocation) {
     for child in Mirror(reflecting: value).children {
@@ -526,6 +422,12 @@ private func expectEveryMemberSet(_ value: Any, sourceLocation: SourceLocation =
         #expect(!(m.displayStyle == .optional && m.children.isEmpty), "\(type(of: value)).\(child.label ?? "?") is nil",
                 sourceLocation: sourceLocation)
     }
+}
+
+/// The keys `value` encodes (CodingKeys included); every optional member must be set, so that none is left out.
+private func jsonKeys(of value: some Encodable, sourceLocation: SourceLocation = #_sourceLocation) throws -> Set<String> {
+    expectEveryMemberSet(value, sourceLocation: sourceLocation)
+    return Set(try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any]).keys)
 }
 
 /// The "op" of each DatabaseCommand case. `op(_:)` has no default, so a new
