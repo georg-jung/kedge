@@ -314,16 +314,15 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
-        executionTimeAllowance = 6 * 60 // seven audits
+        executionTimeAllowance = 6 * 60 // six audits
 
         XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        // One audit for the browser: search active, an entry selected.
+        app.searchFields.firstMatch.replaceText("git")
+        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
         app.row("GitHub").click()
         XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
-        try app.auditAccessibility("browser, entry selected")
-
-        app.searchFields.firstMatch.replaceText("mail")
-        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
-        try app.auditAccessibility("search")
+        try app.auditAccessibility("browser, search and entry selected")
         app.element("search.clear").click()
         XCTAssertTrue(app.element("search.summary").waitForNonExistence(timeout: 5))
 
