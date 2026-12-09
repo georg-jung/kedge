@@ -211,6 +211,8 @@ public class InvariantTests
                  {
                      // System.Text.Json quotes the rest of a bad literal in its message.
                      """{"op":"updateEntry","uuid":"VAULT","changes":{"fields":{"Password":{"value":tSECRET}}}}""",
+                     // A property name in the JSON path of the error.
+                     """{"op":"updateEntry","uuid":"VAULT","changes":{"fields":{"SECRET":{"value":1}}}}""",
                      """{"op":"updateEntry","uuid":"VAULT","changes":{"fields":{"Password":{"value":"SECRET"},"":{"value":"x"}}}}""",
                      """{"op":"steal","value":"SECRET"}""",
                      """{"value":"SECRET"}""",

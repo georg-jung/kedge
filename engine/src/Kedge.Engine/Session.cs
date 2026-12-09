@@ -188,10 +188,10 @@ public sealed class Session : IDisposable
         }
         catch (JsonException ex)
         {
-            // Not ex.Message: System.Text.Json quotes the offending token, which
-            // can be a secret the command carries.
+            // Neither ex.Message, which quotes the offending token, nor ex.Path,
+            // which names the properties on the way: either can be a secret.
             throw new EngineException(EngineStatus.Argument,
-                $"Invalid command JSON at {ex.Path ?? "$"} (line {ex.LineNumber}, byte {ex.BytePositionInLine}).");
+                $"Invalid command JSON at line {ex.LineNumber}, byte {ex.BytePositionInLine}.");
         }
         catch (NotSupportedException)
         {
