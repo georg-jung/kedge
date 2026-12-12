@@ -37,22 +37,22 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 
 ## M2: AutoFill spike and native Argon2
 - Statically link libargon2 into the engine dylib. Benchmark it against managed Argon2. Done: on Apple silicon it is 3.4× faster at KeePass's default parameters (64 MiB, 2 iterations) and 2.5× faster at 256 MiB, 4 iterations.
-- Minimal `ASCredentialProviderViewController` extension:
+- Minimal `ASCredentialProviderViewController` extension. Done:
   - links the engine dylib
   - opens a KDBX copy from the app group container
   - fills one credential
-- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit. Done, on Apple silicon, filling from Safari. Memory is the process's physical footprint, which is what macOS counts for an extension:
+- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit. Done, on an M5 MacBook Air with 32 GB, filling from Safari. Start-up is the time from process start to the first request; unlock includes reading the cached file; memory is the process's physical footprint, which is what macOS counts for an extension, and the peak is over the process's lifetime:
 
-  | Database | Process start to window | Unlock | Memory after unlock | Peak |
+  | Database | Start-up | Unlock | Memory after unlock | Peak |
   |---|---|---|---|---|
   | 24 entries, Argon2d 64 MiB, 2 iterations | 237 ms | 56 ms | 21 MB | 87 MB |
-  | 3,003 entries with history and attachments (5.8 MB), Argon2d 64 MiB | 156 ms | 152 ms | 136 MB | 156 MB |
+  | 3,003 entries with history and attachments (5.8 MB), Argon2d 64 MiB, 2 iterations | 156 ms | 152 ms | 136 MB | 156 MB |
   | 24 entries, Argon2d 1 GiB, 2 iterations | 112 ms | 506 ms | 21 MB | 1,094 MB |
 
-  The system keeps the process for later requests. Argon2's buffer is freed after unlocking, but the managed heap keeps what parsing the database used: after a fill from the large database the idle process still had 136 MB, and the next unlock reused it (145 MB after, 215 MB peak).
+  The system keeps the process for later requests. Argon2's buffer is freed after unlocking (libargon2 allocates and frees it itself), but what parsing the database used stays: after a fill from the large database the idle process still had 136 MB, and the next unlock reused it (145 MB after, 215 MB lifetime peak). Most likely this is the managed heap: closing the session releases the database, but nothing collects it while the process is idle.
 
-  **Decided:** the engine stays in the extension's process, without an XPC helper. macOS let the extension reach 1.1 GB without ending it. No GC heap limit either: what grows is the native Argon2 buffer, which a limit doesn't cover, and the parsed database, where a limit would only make large databases fail to open. Instead the engine should give the managed heap back when a session closes (M5).
-- System Settings lists Kedge under AutoFill only if the app, not just the extension, has the credential provider entitlement. Both need a build signed with a team.
+  **Decided:** the engine stays in the extension's process, without an XPC helper. macOS let the extension reach 1.1 GB without ending it. No GC heap limit either: what grows is the native Argon2 buffer, which a limit doesn't cover, and the parsed database, where a limit would only make large databases fail to open. Instead the engine should give that memory back when a session closes (M5).
+- System Settings lists Kedge under AutoFill only if the app, not just the extension, has the credential provider entitlement, so both targets need a provisioning profile, i.e. a build signed with a team.
 
 ## M3: Everyday editing parity
 - Group create, rename, move and delete; drag and drop. Done: moves keep KeePass's semantics (only the location time changes, so synchronization carries them), and moving out of the recycle bin restores.
@@ -81,7 +81,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Populate `ASCredentialIdentityStore` from all unlocked databases' entries (no secrets).
 - Shared PSL-backed URL and domain matching (extending `apple/Shared/AutoFillCandidates.swift` or moving into a shared module with a bundled, maintainable Public Suffix List), close to KeePass/KeePassXC conventions and reused by M5b.
 - Fill from the app group cache, unlocked with Touch ID quick unlock (M4).
-- Give memory back when a session closes: the engine collects and compacts the managed heap on close, so an idle extension (and the locked app) doesn't keep the memory parsing the database took (M2 measured 136 MB idle after a 3,000-entry database).
+- Give memory back when a session closes, so an idle extension (and the locked app) doesn't keep what parsing the database took: M2 measured 136 MB idle after a 3,000-entry database. Likely `GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true)` in the engine on close, which also returns freed memory to the system. Goal: the idle footprint back near the 21 MB of a small database, read off the extension's measurement line; an engine test can check that `GC.GetGCMemoryInfo().TotalCommittedBytes` drops after close under AOT.
 - Passkeys are intentionally out of scope (no standard KDBX / KeePass 2.x representation, high complexity). TOTP (`TimeOtp-*` / `otpauth://` fields, pure Swift + CryptoKit) is deferred as an optional small follow-up.
 
 ## M5b: Local interop protocol and browser extensions (Chrome / Firefox)
