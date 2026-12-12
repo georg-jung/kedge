@@ -1,0 +1,5 @@
+# Byte-exact: a converted line ending would break a key file or a database.
+*.kdbx -text
+*.key -text
+*.keyx -text
+*.xml -text

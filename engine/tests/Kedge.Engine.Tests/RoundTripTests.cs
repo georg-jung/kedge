@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 using System.Security.Cryptography;
+using System.Xml.Linq;
 using KeePassLib;
 using KeePassLib.Keys;
 using KeePassLib.Serialization;
+using KeePassLib.Utility;
 using static Kedge.Engine.Tests.TestDatabases;
 
 namespace Kedge.Engine.Tests;
@@ -142,17 +144,56 @@ public class RoundTripTests
             KeePassLib.Cryptography.KeyDerivation.Argon2Type.ID).Uuid);
     }
 
-    /// <summary>Databases created by KeePass for Windows, see fixtures/README.md.</summary>
+    public static IEnumerable<Func<Fixture>> Fixtures() => Fixture.All().Select(f => (Func<Fixture>)(() => f));
+
+    /// <summary>
+    /// Databases created by KeePass for Windows, see fixtures/README.md. They are compared with
+    /// KeePass's own XML export: comparing two reads by our KeePassLib would not show what it
+    /// drops when reading.
+    /// </summary>
     [Test]
-    public async Task WindowsFixturesRoundTrip()
+    [MethodDataSource(nameof(Fixtures))]
+    public async Task WindowsFixturesRoundTrip(Fixture f)
     {
-        foreach (Fixture f in Fixture.All())
+        byte[] original = f.Data;
+        byte[] resaved;
+        using (Session s = Session.Open(original, f.KeyInput()))
+            resaved = s.Save();
+
+        // KDBX 3.1 has no SettingsChanged field, see EngineRoundTripPreservesAllData.
+        bool kdbx3 = FileVersion(original) < 0x00040000;
+        string Content(string xml) => ExportedContent(kdbx3 ? StripSettingsChanged(xml) : xml);
+
+        string expected = Content(f.ExpectedXml);
+        await Assert.That(Content(Xml(Load(original, f.Key())))).IsEqualTo(expected);
+        await Assert.That(Content(Xml(Load(resaved, f.Key())))).IsEqualTo(expected);
+    }
+
+    /// <summary>
+    /// The XML without what depends on the runtime that wrote it instead of on the database:
+    /// the generator, how well attachments are compressed, line endings, and the order of named items.
+    /// KeePassLib keeps those in a SortedDictionary, which sorts by culture in KeePass ("sfield", "Title")
+    /// and ordinally here (InvariantGlobalization: "Title", "sfield").
+    /// </summary>
+    private static string ExportedContent(string xml)
+    {
+        XDocument doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+        XElement meta = doc.Root!.Element("Meta")!;
+        meta.Element("Generator")!.Value = "";
+        foreach (XElement binary in meta.Element("Binaries")!.Elements("Binary"))
         {
-            byte[] resaved;
-            using (Session s = Session.Open(f.Data, f.KeyInput()))
-                resaved = s.Save();
-            await Assert.That(Xml(Load(resaved, f.Key()))).IsEqualTo(Xml(Load(f.Data, f.Key())));
+            if (binary.Attribute("Compressed") is not { } compressed) continue;
+            compressed.Remove();
+            binary.Value = Convert.ToBase64String(MemUtil.Decompress(Convert.FromBase64String(binary.Value)));
         }
+        foreach (var named in doc.Descendants("Key").Select(k => k.Parent!).GroupBy(e => (e.Parent, e.Name)).ToList())
+        {
+            List<XElement> items = named.ToList();
+            List<XElement> sorted = items.OrderBy(e => e.Element("Key")!.Value, StringComparer.Ordinal)
+                .Select(e => new XElement(e)).ToList();
+            for (int i = 0; i < items.Count; i++) items[i].ReplaceWith(sorted[i]);
+        }
+        return doc.ToString(SaveOptions.DisableFormatting);
     }
 
     [Test]
