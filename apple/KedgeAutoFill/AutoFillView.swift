@@ -5,9 +5,9 @@ import SwiftUI
 
 /// Unlock, pick an entry, fill. The footer shows the M2 measurements; they
 /// are also logged (Console.app, subsystem of the extension's bundle ID).
-/// The engine's .NET runtime starts when the library loads, before any of
-/// the extension's code runs, so it is part of "process start to window";
-/// "first engine call" is only what is left after that.
+/// Loading the engine library is part of "process start to first request";
+/// its .NET runtime starts lazily on the first call into it, so that is
+/// what "first engine call" measures.
 struct AutoFillView: View {
     @Bindable var model: AutoFillModel
     let startup: ProcessMetrics.Sample?
@@ -111,7 +111,7 @@ struct AutoFillView: View {
     private var measurements: String {
         var parts: [String] = []
         if let startup {
-            parts.append(String(format: "Process start to window %.0f ms", startup.sinceStart.milliseconds)
+            parts.append(String(format: "Process start to first request %.0f ms", startup.sinceStart.milliseconds)
                 + (request > 1 ? " (process reused, request \(request))" : ""))
         }
         parts.append(String(format: "first engine call %.0f ms", firstEngineCall.milliseconds))

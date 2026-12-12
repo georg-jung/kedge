@@ -41,17 +41,17 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
   - links the engine dylib
   - opens a KDBX copy from the app group container
   - fills one credential
-- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit. Done, on an M5 MacBook Air with 32 GB, filling from Safari. Start-up is the time from process start to the first request; unlock includes reading the cached file; memory is the process's physical footprint, which is what macOS counts for an extension, and the peak is over the process's lifetime:
+- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit. Done, on an M5 Mac with 32 GB, filling from Safari. Start-up is the time from process start to the first request, which includes loading the engine library; its .NET runtime starts lazily on the first engine call, which took 1 ms. Unlock includes reading the cached file; memory is the process's physical footprint, which is what macOS counts for an extension, and the peak is over the process's lifetime:
 
   | Database | Start-up | Unlock | Memory after unlock | Peak |
   |---|---|---|---|---|
-  | 24 entries, Argon2d 64 MiB, 2 iterations | 237 ms | 56 ms | 21 MB | 87 MB |
-  | 3,003 entries with history and attachments (5.8 MB), Argon2d 64 MiB, 2 iterations | 156 ms | 152 ms | 136 MB | 156 MB |
-  | 24 entries, Argon2d 1 GiB, 2 iterations | 112 ms | 506 ms | 21 MB | 1,094 MB |
+  | 24 entries, Argon2d 64 MiB, 2 iterations, 2 lanes | 237 ms | 56 ms | 21 MB | 87 MB |
+  | 3,003 entries with history and attachments (5.8 MB), Argon2d 64 MiB, 2 iterations, 2 lanes | 156 ms | 152 ms | 136 MB | 156 MB |
+  | 24 entries, Argon2d 1 GiB, 2 iterations, 2 lanes | 112 ms | 506 ms | 21 MB | 1,094 MB |
 
-  The system keeps the process for later requests. Argon2's buffer is freed after unlocking (libargon2 allocates and frees it itself), but what parsing the database used stays: after a fill from the large database the idle process still had 136 MB, and the next unlock reused it (145 MB after, 215 MB lifetime peak). Most likely this is the managed heap: closing the session releases the database, but nothing collects it while the process is idle.
+  The system keeps the process for later requests. Argon2's buffer is freed after unlocking (libargon2 allocates and frees it itself), but what parsing the database used stays: after a fill from the large database the idle process still had 136 MB, and the next unlock reused it (145 MB after; the lifetime peak of 215 MB is those 136 MB plus Argon2's buffer). Most likely this is the managed heap: closing the session releases the database, but nothing collects it while the process is idle.
 
-  **Decided:** the engine stays in the extension's process, without an XPC helper. macOS let the extension reach 1.1 GB without ending it. No GC heap limit either: what grows is the native Argon2 buffer, which a limit doesn't cover, and the parsed database, where a limit would only make large databases fail to open. Instead the engine should give that memory back when a session closes (M5).
+  **Decided:** the engine stays in the extension's process, without an XPC helper. macOS let the extension reach 1.1 GB without ending it. No GC heap limit either: the peak is the native Argon2 buffer, which such a limit doesn't cover, and on the parsed database it would only make large databases fail to open. Instead the engine should give that memory back when a session closes (M5).
 - System Settings lists Kedge under AutoFill only if the app, not just the extension, has the credential provider entitlement, so both targets need a provisioning profile, i.e. a build signed with a team.
 
 ## M3: Everyday editing parity
@@ -73,7 +73,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Ordinary preferences live in injectable `UserDefaults` with fail-closed defaults and strict validation (fixed enum values rather than arbitrary integers), tested with unit, layout and accessibility checks.
 
 ## M4: Touch ID and quick unlock
-- Data Protection Keychain-cached `transformed` key (never the master password / composite key), keyed by the KDF salt hash, configured in M3c's Settings window. `.biometryCurrentSet`, `ThisDeviceOnly`, shared keychain access group so AutoFill opens without running Argon2 (avoiding the 1–2 s KDF delay and Argon2 memory spike). Expiry enforced by Kedge (timeout, reboot via `kern.bootsessionuuid`, manual lock), with `expiresAt` and the boot UUID stored in Keychain item attributes (e.g. `kSecAttrGeneric`, readable without prompting Touch ID and write-protected by the access group; verify attribute-only reads, silent deletion of expired items, and `kern.bootsessionuuid` inside App Sandbox during implementation; see [architecture.md](architecture.md) §4.2).
+- Data Protection Keychain-cached `transformed` key (never the master password / composite key), keyed by the KDF salt hash, configured in M3c's Settings window. `.biometryCurrentSet`, `ThisDeviceOnly`, shared keychain access group so AutoFill opens without running Argon2 (avoiding the KDF delay, which is short at KeePass's defaults but a second or more when the parameters are tuned up, and the Argon2 memory spike). Expiry enforced by Kedge (timeout, reboot via `kern.bootsessionuuid`, manual lock), with `expiresAt` and the boot UUID stored in Keychain item attributes (e.g. `kSecAttrGeneric`, readable without prompting Touch ID and write-protected by the access group; verify attribute-only reads, silent deletion of expired items, and `kern.bootsessionuuid` inside App Sandbox during implementation; see [architecture.md](architecture.md) §4.2).
 - Read-only until full unlock: quick-unlocked sessions can browse, copy, AutoFill and serve SSH keys, with zero unsaved state in memory. Any editing action prompts for the master key *before* opening the editor or applying a mutation, upgrading the session to full read/write saving with normal fresh KDF salts.
 - Single KeePassLib patch: open with a precomputed transformed key (and read it after open/save to refresh the cache). No "keep KDF salt on save" patch and no composite-key storage opt-in.
 
