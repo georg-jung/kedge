@@ -35,13 +35,24 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - KeePassXC as a second interop oracle for the engine.
 - Coverage in the CI summary for engine, KedgeKit and app.
 
-## M2: AutoFill spike and native Argon2  ← *current*
+## M2: AutoFill spike and native Argon2
 - Statically link libargon2 into the engine dylib. Benchmark it against managed Argon2. Done: on Apple silicon it is 3.4× faster at KeePass's default parameters (64 MiB, 2 iterations) and 2.5× faster at 256 MiB, 4 iterations.
 - Minimal `ASCredentialProviderViewController` extension:
   - links the engine dylib
   - opens a KDBX copy from the app group container
   - fills one credential
-- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit.
+- Measure cold start, peak memory and KDF time inside the extension (shown at the bottom of its window and logged). **Decide:** in-process engine vs. a resident XPC helper, and whether we need a GC heap limit. Done, on Apple silicon, filling from Safari. Memory is the process's physical footprint, which is what macOS counts for an extension:
+
+  | Database | Process start to window | Unlock | Memory after unlock | Peak |
+  |---|---|---|---|---|
+  | 24 entries, Argon2d 64 MiB, 2 iterations | 237 ms | 56 ms | 21 MB | 87 MB |
+  | 3,003 entries with history and attachments (5.8 MB), Argon2d 64 MiB | 156 ms | 152 ms | 136 MB | 156 MB |
+  | 24 entries, Argon2d 1 GiB, 2 iterations | 112 ms | 506 ms | 21 MB | 1,094 MB |
+
+  The system keeps the process for later requests. Argon2's buffer is freed after unlocking, but the managed heap keeps what parsing the database used: after a fill from the large database the idle process still had 136 MB, and the next unlock reused it (145 MB after, 215 MB peak).
+
+  **Decided:** the engine stays in the extension's process, without an XPC helper. macOS let the extension reach 1.1 GB without ending it. No GC heap limit either: what grows is the native Argon2 buffer, which a limit doesn't cover, and the parsed database, where a limit would only make large databases fail to open. Instead the engine should give the managed heap back when a session closes (M5).
+- System Settings lists Kedge under AutoFill only if the app, not just the extension, has the credential provider entitlement. Both need a build signed with a team.
 
 ## M3: Everyday editing parity
 - Group create, rename, move and delete; drag and drop. Done: moves keep KeePass's semantics (only the location time changes, so synchronization carries them), and moving out of the recycle bin restores.
@@ -57,7 +68,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Recently modified view in the sidebar (entries outside the recycle bin sorted by `LastModificationTime` descending) plus an optional `Modified` column in `EntryTable` (hidden by default via `TableColumnCustomization`). Done: the view has a sort order and columns of its own, with the Modified column shown, so changing them there leaves the other views alone; the columns shown are kept with the window.
 - Custom icons (offline): pick an existing custom icon from the database, choose or paste an image (scaled to 64×64 PNG in Swift, deduplicated by bytes in `kedge_db_apply`), or reset to the standard icon from a popover in the entry editor. No separate icon-manager UI. Done: the popover also offers KeePass's 69 standard icons, and choosing one removes a custom icon, as in KeePass; an image can also be dropped on the popover, or pasted there with ⌘V; choosing an icon is part of the entry's edit (history backup and touch, as in KeePass's entry dialog); a new icon is added to the database only with the edit that uses it, without a name or modification time, so the file doesn't need KDBX 4.1. Unused icons stay in the database, as in KeePass; removing them is left to KeePass or KeePassXC.
 
-## M3c: Settings window and idle auto-lock
+## M3c: Settings window and idle auto-lock  ← *current*
 - Settings window (`⌘,`) with M3's deferred idle auto-lock preference (and later sections for M4, M5b and M6).
 - Ordinary preferences live in injectable `UserDefaults` with fail-closed defaults and strict validation (fixed enum values rather than arbitrary integers), tested with unit, layout and accessibility checks.
 
@@ -70,6 +81,7 @@ Kedge is developed largely with AI agents, so the tests are the safety net and t
 - Populate `ASCredentialIdentityStore` from all unlocked databases' entries (no secrets).
 - Shared PSL-backed URL and domain matching (extending `apple/Shared/AutoFillCandidates.swift` or moving into a shared module with a bundled, maintainable Public Suffix List), close to KeePass/KeePassXC conventions and reused by M5b.
 - Fill from the app group cache, unlocked with Touch ID quick unlock (M4).
+- Give memory back when a session closes: the engine collects and compacts the managed heap on close, so an idle extension (and the locked app) doesn't keep the memory parsing the database took (M2 measured 136 MB idle after a 3,000-entry database).
 - Passkeys are intentionally out of scope (no standard KDBX / KeePass 2.x representation, high complexity). TOTP (`TimeOtp-*` / `otpauth://` fields, pure Swift + CryptoKit) is deferred as an optional small follow-up.
 
 ## M5b: Local interop protocol and browser extensions (Chrome / Firefox)
