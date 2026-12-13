@@ -7,8 +7,9 @@
 # Reads the hand-made databases in engine/tests/fixtures and writes the content of each
 # as KeePass itself exports it (.xml). Saves copies of kp262-gui.kdbx with other KDFs,
 # ciphers and keys.
-# Salts and IVs are random, so the databases differ on each run. Commit the result;
-# don't regenerate it in CI. See engine/tests/fixtures/README.md.
+# Salts and IVs are random, so the saved copies differ on each run, and so does SettingsChanged
+# in kp262-kdbx31.xml (KeePass sets it when loading a KDBX 3.1 file). Commit the result; don't
+# regenerate it in CI. See engine/tests/fixtures/README.md.
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Run this with Windows PowerShell 5.1 (powershell.exe), not pwsh.' }
 
@@ -30,7 +31,10 @@ if (-not (Test-Path $zip)) {
         "https://sourceforge.net/projects/keepass/files/KeePass%202.x/$version/KeePass-$version.zip/download"
 }
 $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
-if ($actual -ne $sha256) { throw "SHA-256 mismatch for ${zip}: got $actual" }
+if ($actual -ne $sha256) {
+    Remove-Item $zip # so that the next run downloads it again
+    throw "SHA-256 mismatch for ${zip}: got $actual"
+}
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 Expand-Archive $zip $app
 
@@ -43,9 +47,9 @@ function New-Key([string]$Password, [string]$KeyFile) {
     return $key
 }
 
-function Open-Database([string]$File, $Key) {
+function Open-Database([string]$Path, $Key) {
     $db = New-Object KeePassLib.PwDatabase
-    $db.Open([KeePassLib.Serialization.IOConnectionInfo]::FromPath((Join-Path $fixtures $File)), $Key, $null)
+    $db.Open([KeePassLib.Serialization.IOConnectionInfo]::FromPath($Path), $Key, $null)
     return $db
 }
 
@@ -57,23 +61,24 @@ function Export-Xml($Database) {
 }
 
 function New-Variant([string]$File, [string]$Kdf, $Cipher, [string]$Password, [string]$KeyFile) {
-    $db = Open-Database 'kp262-gui.kdbx' (New-Key 'test')
+    $db = Open-Database (Join-Path $fixtures 'kp262-gui.kdbx') (New-Key 'test')
     $engine = [KeePassLib.Cryptography.KeyDerivation.KdfPool]::Engines | Where-Object { $_.Name -eq $Kdf }
     if (-not $engine) { throw "KDF not found: $Kdf" }
     $db.KdfParameters = $engine.GetDefaultParameters()
     if ($Cipher) { $db.DataCipherUuid = $Cipher.CipherUuid }
     $db.MasterKey = New-Key $Password $KeyFile
-    $target = [KeePassLib.Serialization.IOConnectionInfo]::FromPath((Join-Path $fixtures $File))
-    $db.SaveAs($target, $false, $null)
+    $temp = Join-Path $work $File
+    $db.SaveAs([KeePassLib.Serialization.IOConnectionInfo]::FromPath($temp), $false, $null)
 
     # Only the encryption may differ: the expected XML is shared by all variants.
-    $xml = Export-Xml (Open-Database $File (New-Key $Password $KeyFile))
+    $xml = Export-Xml (Open-Database $temp (New-Key $Password $KeyFile))
     if ([Convert]::ToBase64String($xml) -ne $expected) { throw "$File doesn't have the content of kp262-gui.kdbx" }
+    Move-Item $temp (Join-Path $fixtures $File) -Force
     Write-Output "$File ($Kdf)"
 }
 
 foreach ($name in 'kp262-gui', 'kp262-kdbx40', 'kp262-kdbx31') {
-    $xml = Export-Xml (Open-Database "$name.kdbx" (New-Key 'test'))
+    $xml = Export-Xml (Open-Database (Join-Path $fixtures "$name.kdbx") (New-Key 'test'))
     [IO.File]::WriteAllBytes((Join-Path $fixtures "$name.xml"), $xml)
 }
 $expected = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $fixtures 'kp262-gui.xml')))

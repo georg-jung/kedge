@@ -158,6 +158,23 @@ public static class TestDatabases
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    /// <summary>
+    /// What the XML does not contain because it is in the outer header: cipher, compression,
+    /// KDF parameters and public custom data. Without the KDF's salt, which changes on each save.
+    /// </summary>
+    public static string HeaderSettings(PwDatabase pd)
+    {
+        var kdf = new VariantDictionary();
+        pd.KdfParameters.CopyTo(kdf);
+        kdf.Remove(Argon2Kdf.ParamSalt);
+        kdf.Remove(AesKdf.ParamSeed);
+        return string.Join('\n',
+            "Cipher " + pd.DataCipherUuid.ToHexString(),
+            "Compression " + pd.Compression,
+            "KDF " + Convert.ToHexString(VariantDictionary.Serialize(kdf)),
+            "PublicCustomData " + Convert.ToHexString(VariantDictionary.Serialize(pd.PublicCustomData)));
+    }
+
     public static PwEntry FindEntry(PwDatabase pd, string uuid)
         => pd.RootGroup.FindEntry(new PwUuid(MemUtil.HexStringToByteArray(uuid)), true);
 

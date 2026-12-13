@@ -50,6 +50,7 @@ public class RoundTripTests
             actual = StripSettingsChanged(actual);
         }
         await Assert.That(actual).IsEqualTo(expected);
+        await Assert.That(HeaderSettings(Load(resaved, Key()))).IsEqualTo(HeaderSettings(Load(original, Key())));
     }
 
     [Test]
@@ -167,11 +168,13 @@ public class RoundTripTests
         string expected = Content(f.ExpectedXml);
         await Assert.That(Content(Xml(Load(original, f.Key())))).IsEqualTo(expected);
         await Assert.That(Content(Xml(Load(resaved, f.Key())))).IsEqualTo(expected);
+        await Assert.That(HeaderSettings(Load(resaved, f.Key()))).IsEqualTo(HeaderSettings(Load(original, f.Key())));
     }
 
     /// <summary>
     /// The XML without what depends on the runtime that wrote it instead of on the database:
-    /// the generator, how well attachments are compressed, line endings, and the order of named items.
+    /// the generator, how well attachments are compressed, line endings, and the order of named items
+    /// (which also numbers the attachments, so their content is put in place of the number).
     /// KeePassLib keeps those in a SortedDictionary, which sorts by culture in KeePass ("sfield", "Title")
     /// and ordinally here (InvariantGlobalization: "Title", "sfield").
     /// </summary>
@@ -180,12 +183,18 @@ public class RoundTripTests
         XDocument doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
         XElement meta = doc.Root!.Element("Meta")!;
         meta.Element("Generator")!.Value = "";
-        foreach (XElement binary in meta.Element("Binaries")!.Elements("Binary"))
+        XElement binaries = meta.Element("Binaries")!;
+        Dictionary<string, XElement> pool = binaries.Elements("Binary").ToDictionary(b => b.Attribute("ID")!.Value);
+        foreach (XElement value in doc.Descendants("Value").Where(v => v.Attribute("Ref") != null).ToList())
         {
-            if (binary.Attribute("Compressed") is not { } compressed) continue;
-            compressed.Remove();
-            binary.Value = Convert.ToBase64String(MemUtil.Decompress(Convert.FromBase64String(binary.Value)));
+            XElement binary = pool[value.Attribute("Ref")!.Value];
+            byte[] data = Convert.FromBase64String(binary.Value);
+            // Whether attachments are compressed is a setting of the database, so it stays.
+            XAttribute? compressed = binary.Attribute("Compressed");
+            if (compressed != null) data = MemUtil.Decompress(data);
+            value.ReplaceWith(new XElement("Value", compressed, Convert.ToBase64String(data)));
         }
+        binaries.RemoveNodes();
         foreach (var named in doc.Descendants("Key").Select(k => k.Parent!).GroupBy(e => (e.Parent, e.Name)).ToList())
         {
             List<XElement> items = named.ToList();
