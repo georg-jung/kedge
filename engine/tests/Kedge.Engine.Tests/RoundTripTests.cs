@@ -29,7 +29,9 @@ public class RoundTripTests
     public async Task EngineRoundTripPreservesAllData(Kdf kdf, bool chaCha20, uint forceVersion)
     {
         CompositeKey key = Key();
-        byte[] original = Save(CreateRich(key, kdf, chaCha20), forceVersion);
+        PwDatabase created = CreateRich(key, kdf, chaCha20);
+        string settings = HeaderSettings(created);
+        byte[] original = Save(created, forceVersion);
         if (forceVersion != 0) await Assert.That(FileVersion(original)).IsEqualTo(forceVersion);
 
         byte[] resaved;
@@ -40,8 +42,14 @@ public class RoundTripTests
         await Assert.That(FileVersion(resaved) >= 0x00040000).IsTrue();
         await Assert.That(resaved.AsSpan().SequenceEqual(original)).IsFalse();
 
-        string expected = Xml(Load(original, Key()));
-        string actual = Xml(Load(resaved, Key()));
+        PwDatabase before = Load(original, Key());
+        PwDatabase after = Load(resaved, Key());
+        // Compared with the database as created: two reads would not show what reading drops.
+        await Assert.That(HeaderSettings(before)).IsEqualTo(settings);
+        await Assert.That(HeaderSettings(after)).IsEqualTo(settings);
+
+        string expected = Xml(before);
+        string actual = Xml(after);
         if (forceVersion != 0)
         {
             // KDBX 3.1 has no SettingsChanged field: KeePassLib stamps "now" when loading such a
@@ -50,7 +58,6 @@ public class RoundTripTests
             actual = StripSettingsChanged(actual);
         }
         await Assert.That(actual).IsEqualTo(expected);
-        await Assert.That(HeaderSettings(Load(resaved, Key()))).IsEqualTo(HeaderSettings(Load(original, Key())));
     }
 
     [Test]
@@ -165,10 +172,13 @@ public class RoundTripTests
         bool kdbx3 = FileVersion(original) < 0x00040000;
         string Content(string xml) => ExportedContent(kdbx3 ? StripSettingsChanged(xml) : xml);
 
+        PwDatabase before = Load(original, f.Key());
+        PwDatabase after = Load(resaved, f.Key());
+        await Assert.That(HeaderSettings(after)).IsEqualTo(HeaderSettings(before));
+
         string expected = Content(f.ExpectedXml);
-        await Assert.That(Content(Xml(Load(original, f.Key())))).IsEqualTo(expected);
-        await Assert.That(Content(Xml(Load(resaved, f.Key())))).IsEqualTo(expected);
-        await Assert.That(HeaderSettings(Load(resaved, f.Key()))).IsEqualTo(HeaderSettings(Load(original, f.Key())));
+        await Assert.That(Content(Xml(before))).IsEqualTo(expected);
+        await Assert.That(Content(Xml(after))).IsEqualTo(expected);
     }
 
     /// <summary>

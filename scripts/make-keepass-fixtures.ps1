@@ -72,7 +72,7 @@ function New-Variant([string]$File, [string]$Kdf, $Cipher, [string]$Password, [s
 
     # Only the encryption may differ: the expected XML is shared by all variants.
     $xml = Export-Xml (Open-Database $temp (New-Key $Password $KeyFile))
-    if ([Convert]::ToBase64String($xml) -ne $expected) { throw "$File doesn't have the content of kp262-gui.kdbx" }
+    if ([Convert]::ToBase64String($xml) -cne $expected) { throw "$File doesn't have the content of kp262-gui.kdbx" }
     Move-Item $temp (Join-Path $fixtures $File) -Force
     Write-Output "$File ($Kdf)"
 }
