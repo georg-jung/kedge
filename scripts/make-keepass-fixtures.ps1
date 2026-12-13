@@ -87,7 +87,9 @@ $keyx = Join-Path $fixtures 'kp262-argon2id-keyfile.keyx'
 if (-not (Test-Path $keyx)) { [KeePassLib.Keys.KcpKeyFile]::Create($keyx, $null) | Out-Null }
 $legacy = Join-Path $fixtures 'kp262-keyfile-only.key'
 if (-not (Test-Path $legacy)) {
-    [IO.File]::WriteAllBytes($legacy, [KeePassLib.Cryptography.CryptoRandom]::Instance.GetRandomBytes(32))
+    $bytes = [KeePassLib.Cryptography.CryptoRandom]::Instance.GetRandomBytes(32)
+    $bytes[0] = 0 # GitHub ignores .gitattributes in diffs and takes a file without a NUL for text
+    [IO.File]::WriteAllBytes($legacy, $bytes)
 }
 
 $chaCha20 = New-Object KeePassLib.Cryptography.Cipher.ChaCha20Engine
