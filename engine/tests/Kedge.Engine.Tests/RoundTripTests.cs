@@ -201,7 +201,7 @@ public class RoundTripTests
             byte[] data = Convert.FromBase64String(binary.Value);
             // Whether attachments are compressed is a setting of the database, so it stays.
             XAttribute? compressed = binary.Attribute("Compressed");
-            if (compressed != null) data = MemUtil.Decompress(data);
+            if (compressed?.Value == "True") data = MemUtil.Decompress(data);
             value.ReplaceWith(new XElement("Value", compressed, Convert.ToBase64String(data)));
         }
         binaries.RemoveNodes();
