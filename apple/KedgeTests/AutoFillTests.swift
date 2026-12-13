@@ -279,3 +279,19 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         #expect(source.data == original)
     }
 }
+
+struct AutoFillMeasurementsTests {
+    @Test func firstRequestShowsTheColdStart() {
+        #expect(AutoFillMeasurements.start(request: 1, sinceStart: .milliseconds(237), firstEngineCall: .milliseconds(1))
+            == "Process start to first request 237 ms · first engine call 1 ms")
+        #expect(AutoFillMeasurements.start(request: 1, sinceStart: nil, firstEngineCall: .milliseconds(1))
+            == "first engine call 1 ms")
+    }
+
+    /// The system reuses the process: its age isn't a start-up time, and the
+    /// engine is already running.
+    @Test func reusedProcessShowsNoStartTimes() {
+        #expect(AutoFillMeasurements.start(request: 2, sinceStart: .seconds(54), firstEngineCall: .zero)
+            == "Process reused, request 2")
+    }
+}

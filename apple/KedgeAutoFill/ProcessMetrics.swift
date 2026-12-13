@@ -28,9 +28,3 @@ enum ProcessMetrics {
                       peakFootprint: usage.ri_lifetime_max_phys_footprint)
     }
 }
-
-extension Duration {
-    var milliseconds: Double {
-        Double(components.seconds) * 1000 + Double(components.attoseconds) / 1e15
-    }
-}
