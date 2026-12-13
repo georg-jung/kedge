@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
-/// Wording of the AutoFill extension's measurement line (M2).
+/// Wording of the AutoFill extension's measurement line (M2 spike). Only the
+/// extension uses it; it is in Shared so that the app's tests can reach it.
+/// Goes when the line does.
 enum AutoFillMeasurements {
     /// How the extension started. Only a process's first request is a cold
     /// start: later ones would show the process's age and an engine that is
