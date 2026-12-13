@@ -81,6 +81,10 @@ targets:
         com.apple.security.files.bookmarks.app-scope: true
         com.apple.security.application-groups:
           - "$(KEDGE_APP_GROUP)"
+        # The app needs this as well as the extension: without it, System
+        # Settings doesn't list Kedge under AutoFill, even though the
+        # extension is registered and can be turned on with pluginkit.
+        com.apple.developer.authentication-services.autofill-credential-provider: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(KEDGE_BUNDLE_ID_PREFIX).Kedge"

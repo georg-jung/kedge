@@ -22,7 +22,7 @@ Kedge.app (sandboxed)
 - The engine is a plain dylib with a C ABI. It has no runtime of its own to install and needs no JIT, so no `allow-jit` entitlement. It works under the hardened runtime and in the sandbox.
 - The app and the extension each load their own copy of the engine in their own process. They share data only through the **app group container**, which holds database caches and settings, and the **keychain access group**, which holds quick-unlock keys.
 - The extension can't open the user's database file: the app's bookmarks to it don't work in another process. So the app copies every version it reads or writes into the app group container (`AutoFill/database.kdbx`, `apple/Shared/AutoFillCache.swift`), and the extension opens that copy. It is the same encrypted file. M2 spike: one database, the one unlocked or saved last.
-- The AutoFill extension is short-lived and runs under tight memory limits. If the M2 spike shows that a cold start is too slow, we will add a resident helper that serves the extension over XPC **(open, decided by the M2 spike)**.
+- The AutoFill extension runs the engine in its own process, without a resident XPC helper. Each request is short, but the system may keep the process between requests. The M2 spike measured 110–240 ms from process start to the first request, 56 ms to unlock at KeePass's default Argon2 parameters (150 ms with 3,000 entries), and on a 32 GB Mac macOS let the extension reach 1.1 GB with Argon2 at 1 GiB without ending it ([milestones.md](milestones.md), M2).
 
 ## 3. The .NET / Swift boundary
 
@@ -63,7 +63,7 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 Conventions:
 - Every function returns an `int32_t` status (`KEDGE_OK`, `KEDGE_E_KEY`, `KEDGE_E_FORMAT`, …). On failure, an engine-allocated UTF-8 JSON error `{code, message}` is returned in an out buffer.
 - **The engine allocates all output buffers, and `kedge_buffer_free` frees them.** The free zeroes the memory first, so it is safe for secrets.
-- Handles are opaque. Inside the engine they are `GCHandle`s. Each handle serializes its own calls with a lock because KeePassLib is not thread-safe. Swift calls the engine from an `actor`, never from the main thread, because opening can take 1–2 s of KDF.
+- Handles are opaque. Inside the engine they are `GCHandle`s. Each handle serializes its own calls with a lock because KeePassLib is not thread-safe. Swift calls the engine from an `actor`, never from the main thread, because the KDF can take a second or more when its parameters are tuned up.
 - Structured data is JSON with source-generated `System.Text.Json` on the .NET side (AOT-safe, no reflection) and `Codable` on the Swift side. A database with thousands of entries comes to a few MB, which takes milliseconds to parse.
 
 ### 3.2 Secrets never sit in the snapshot
@@ -82,11 +82,11 @@ KeePass unlocks like this:
 
 ```
 composite   = SHA-256(H(password) ‖ H(keyfile) ‖ …)        cheap
-transformed = KDF(composite, kdf-params incl. salt)          slow (1–2 s by design)
+transformed = KDF(composite, kdf-params incl. salt)          slow by design
 file keys   = f(master seed in header, transformed)          cheap; master seed is new on every save
 ```
 
-**Plan.** Cache `transformed` in a Data Protection Keychain item, keyed by a hash of the KDF parameters (salt included). Protect its secret data with `.biometryCurrentSet` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, and share it through the keychain access group so the AutoFill extension can open without running Argon2 (no 1–2 s KDF stall or Argon2 memory spike). Kedge enforces an expiry: a timeout, reboot (compare `kern.bootsessionuuid`, which does not shift on clock adjustments), or manual lock deletes the item. Store `expiresAt` and the boot UUID in item attributes (e.g. `kSecAttrGeneric`) rather than the biometry-protected data blob or `UserDefaults`, so Kedge can check expiry without triggering Touch ID while only Kedge's keychain access group can write them (verify attribute-only reads, silent deletion of expired items, and `kern.bootsessionuuid` inside App Sandbox during M4). Kedge never stores the master password or composite key.
+**Plan.** Cache `transformed` in a Data Protection Keychain item, keyed by a hash of the KDF parameters (salt included). Protect its secret data with `.biometryCurrentSet` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, and share it through the keychain access group so the AutoFill extension can open without running Argon2 (no KDF stall or Argon2 memory spike). Kedge enforces an expiry: a timeout, reboot (compare `kern.bootsessionuuid`, which does not shift on clock adjustments), or manual lock deletes the item. Store `expiresAt` and the boot UUID in item attributes (e.g. `kSecAttrGeneric`) rather than the biometry-protected data blob or `UserDefaults`, so Kedge can check expiry without triggering Touch ID while only Kedge's keychain access group can write them (verify attribute-only reads, silent deletion of expired items, and `kern.bootsessionuuid` inside App Sandbox during M4). Kedge never stores the master password or composite key.
 
 **The catch — and keeping it simple.** Upstream KeePassLib **re-randomizes the KDF salt on every save** (`kdf.Randomize(...)` in `KdbxFile.Write.cs`), so a cached `transformed` key is bound to one salt and cannot encrypt a new save with a fresh salt or open a version saved elsewhere:
 - **Quick-unlocked sessions are read-only.** They can browse, copy, AutoFill and serve SSH keys, with zero unsaved changes in memory. Any editing action asks for the master key *before* opening the editor or applying a mutation, upgrading the session to a normal read/write session.
@@ -130,7 +130,7 @@ Guards around it:
   - `InvariantGlobalization`, so ICU isn't loaded
   - `UseSystemResourceKeys`
   - no `System.Net`
-  - a GC heap hard limit in the extension if the spike says we need one
+  - no GC heap hard limit: the M2 peak is the native Argon2 buffer, which such a limit doesn't cover, and on the parsed database it would only make large databases fail to open ([milestones.md](milestones.md), M2)
 - **Argon2** runs through the reference **libargon2** (portable C, vendored in `engine/native/argon2`), statically linked into every Native AOT build by `engine/native/Argon2.targets`. JIT runs, such as `make engine-test`, normally use KeePassLib's managed Argon2. That managed code is the oracle the native path is tested against under AOT (`Argon2Tests`).
 - Native AOT cannot cross-compile from Linux or Windows to macOS. The macOS dylib is built on macOS, locally or in CI. Engine tests and a `linux-x64` AOT smoke build run anywhere.
 
