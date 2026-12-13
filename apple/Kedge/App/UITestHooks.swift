@@ -10,6 +10,8 @@ import AppKit
 /// - `KEDGE_UITEST_PASSWORD` (environment) unlocks it with that password.
 /// - `-KedgeUITestAppearance light|dark` sets the app's appearance,
 ///   whatever the Mac's (the screenshots take both).
+/// - `-KedgeUITestIdleTimeout <seconds>` locks after that time without use,
+///   whatever the setting (whose shortest time is a minute).
 ///
 /// Most tests start in the unlocked browser this way. One test still opens
 /// and unlocks the way a user does.
@@ -25,6 +27,11 @@ enum UITestHooks {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
         }
+    }
+
+    static var idleTimeout: Duration? {
+        let seconds = UserDefaults.standard.double(forKey: "KedgeUITestIdleTimeout")
+        return isActive && seconds > 0 ? .seconds(seconds) : nil
     }
 
     private static var databaseTaken = false

@@ -25,13 +25,17 @@ final class ScreenshotTests: XCTestCase {
         // A screen that can't be reached is reported (shown(_:_:)); the
         // others are still taken.
 
-        // The launcher, with no database open.
+        // The launcher, with no database open, and Settings.
         var app = launch(nil)
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
         if shown(launcher, "launcher") {
             take("launcher", launcher)
             app.typeKey("n", modifierFlags: [.command, .option])
             if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
+        }
+        app.typeKey(",", modifierFlags: .command)
+        if shown(app.element("settings.idleLock"), "settings") {
+            take("settings", app.windows.containing(.any, identifier: "settings.idleLock").firstMatch)
         }
         app.terminate()
 

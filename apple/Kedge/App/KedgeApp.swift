@@ -29,6 +29,8 @@ struct KedgeApp: App {
         }
         .windowResizability(.contentSize)
         .keyboardShortcut("g", modifiers: [.command, .option])
+
+        Settings { SettingsView() }
     }
 }
 
@@ -120,11 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Back from another app: check the open databases for changes made
     /// there, also where the file presenter misses them (some network and
     /// synced volumes). Cheap when nothing changed: one read and a hash.
+    /// First, lock what is due: a locked database isn't read.
     func applicationDidBecomeActive(_ notification: Notification) {
+        IdleLock.shared.appBecameActive()
         for document in DatabaseDocument.openDocuments.values {
             Task { await document.reloadIfChanged() }
         }
     }
+
+    func applicationDidResignActive(_ notification: Notification) { IdleLock.shared.appResignedActive() }
 
     /// Don't quit while a database has changes that couldn't be saved.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

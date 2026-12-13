@@ -381,4 +381,17 @@ struct LayoutTests {
         defer { hosted.close() }
         expectApart(keys, in: hosted)
     }
+
+    // MARK: Settings
+
+    /// The rows show without scrolling, the explanation under its control.
+    @Test func settingsFitWithoutScrolling() async throws {
+        let name = "KedgeLayoutTests-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let hosted = await HostedView(SettingsView().defaultAppStorage(store), size: .minimumHeight)
+        defer { hosted.close() }
+        expectFormFits(hosted, "settings")
+        expectApart(["settings.idleLock", "settings.idleLockNote"], in: hosted)
+    }
 }

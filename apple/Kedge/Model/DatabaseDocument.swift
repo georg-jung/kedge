@@ -84,6 +84,8 @@ final class DatabaseDocument {
     /// or written is copied there (M2 spike: the last one wins). nil keeps
     /// no copy.
     var autoFillCache: (any AutoFillStore)?
+    /// Told when this document unlocks. Tests set their own.
+    @ObservationIgnored var idleLock = IdleLock.shared
 
     /// Open documents, for the quit guard and Lock All.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
@@ -120,7 +122,7 @@ final class DatabaseDocument {
         return documents.filter(\.mustNotClose)
     }
 
-    /// Lock (⌘L) and automatic locking (sleep, screen lock). Each document
+    /// Lock (⌘L) and automatic locking (sleep, screen lock, `IdleLock`). Each document
     /// locks as soon as that loses nothing: what's saved right away (an
     /// unlock still running too; the Mac may be asleep before any save
     /// finishes), one being saved when its save is done, and one with an open
@@ -189,9 +191,8 @@ final class DatabaseDocument {
         self.session = session
         self.baseVersion = version
         self.snapshot = try await session.snapshot()
-        self.phase = .unlocked
         Self.openDocuments[ObjectIdentifier(self)] = self
-        observeSource()
+        didUnlock()
     }
 
     /// For tests: any source, no bookmarks or recents.
@@ -223,8 +224,7 @@ final class DatabaseDocument {
             self.session = session
             self.baseVersion = stored.version
             self.snapshot = snapshot
-            phase = .unlocked
-            observeSource()
+            didUnlock()
             remember(keyFileBookmark: keyFile?.bookmark)
             await copyForAutoFill(stored.data)
             guard gen == generation else { return } // locked meanwhile
@@ -239,6 +239,12 @@ final class DatabaseDocument {
             phase = .locked
             self.error = error.localizedDescription
         }
+    }
+
+    private func didUnlock() {
+        phase = .unlocked
+        observeSource()
+        idleLock.databaseUnlocked()
     }
 
     /// Drops the session (and with it all key material in the engine) and
