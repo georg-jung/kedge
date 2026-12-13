@@ -1,1 +1,9 @@
-[]
+[
+  { "file": "kp262-gui.kdbx", "password": "test", "keyFile": null, "expected": "kp262-gui.xml", "createdBy": "KeePass 2.62 (Windows), by hand in the GUI" },
+  { "file": "kp262-kdbx40.kdbx", "password": "test", "keyFile": null, "expected": "kp262-kdbx40.xml", "createdBy": "KeePass 2.62 (Windows), by hand in the GUI" },
+  { "file": "kp262-kdbx31.kdbx", "password": "test", "keyFile": null, "expected": "kp262-kdbx31.xml", "createdBy": "KeePass 2.62 (Windows), kp262-gui.kdbx exported by hand as KeePass KDBX (2.34)" },
+  { "file": "kp262-argon2d.kdbx", "password": "test", "keyFile": null, "expected": "kp262-gui.xml", "createdBy": "KeePass 2.62 (Windows), kp262-gui.kdbx saved by scripts/make-keepass-fixtures.ps1" },
+  { "file": "kp262-aes-chacha.kdbx", "password": "test", "keyFile": null, "expected": "kp262-gui.xml", "createdBy": "KeePass 2.62 (Windows), kp262-gui.kdbx saved by scripts/make-keepass-fixtures.ps1" },
+  { "file": "kp262-argon2id-keyfile.kdbx", "password": "test", "keyFile": "kp262-argon2id-keyfile.keyx", "expected": "kp262-gui.xml", "createdBy": "KeePass 2.62 (Windows), kp262-gui.kdbx saved by scripts/make-keepass-fixtures.ps1" },
+  { "file": "kp262-keyfile-only.kdbx", "password": null, "keyFile": "kp262-keyfile-only.key", "expected": "kp262-gui.xml", "createdBy": "KeePass 2.62 (Windows), kp262-gui.kdbx saved by scripts/make-keepass-fixtures.ps1" }
+]
