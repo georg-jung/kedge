@@ -13,9 +13,15 @@ kit-test: engine
 xcode: engine
 	cd apple && xcodegen generate
 
+# The app, ad-hoc signed without entitlements and the hardened runtime, as
+# `make ui-test` and CI build it, so it needs no development team. It runs, but
+# without the sandbox and the app group, and AutoFill doesn't work: the app and
+# the AutoFill extension both have the credential provider entitlement, which
+# needs a team. For a real build, set DEVELOPMENT_TEAM in
+# apple/Config/Local.xcconfig and build from Xcode (see README.md).
 app: xcode
 	xcodebuild -project apple/Kedge.xcodeproj -scheme Kedge -configuration Debug \
-	  -derivedDataPath apple/build CODE_SIGN_IDENTITY=- build
+	  -derivedDataPath apple/build CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS= ENABLE_HARDENED_RUNTIME=NO build
 
 # The app's unit tests, built as CI builds them.
 app-test: xcode

@@ -47,7 +47,9 @@ make xcode       # generate apple/Kedge.xcodeproj
 open apple/Kedge.xcodeproj
 ```
 
-For signing, put `DEVELOPMENT_TEAM = <your team ID>` into `apple/Config/Local.xcconfig`, which is not committed.
+A build with entitlements needs a development team, so running the app from Xcode does too: the app and the AutoFill extension both have the credential provider entitlement, which Xcode signs only with a development certificate. Put `DEVELOPMENT_TEAM = <your team ID>` into `apple/Config/Local.xcconfig`, which is not committed. Without a team, `make app` builds an ad-hoc signed app into `apple/build/Build/Products/Debug/` that runs without the sandbox, the app group and AutoFill. `make app-test`, `make ui-test` and CI need no team either.
+
+To try AutoFill, copy a team-signed build to `/Applications`, open it once, and turn Kedge on in System Settings › General › AutoFill & Passwords.
 
 The engine tests (TUnit) run on any OS with the .NET 10 SDK, either JIT or as a Native AOT binary:
 
