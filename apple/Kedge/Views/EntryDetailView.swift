@@ -87,7 +87,12 @@ struct EntryDetailView: View {
             if !entry.attachments.isEmpty || editable {
                 Section("Attachments") {
                     ForEach(entry.attachments) { attachment in
-                        LabeledContent(attachment.name) {
+                        // Not a LabeledContent: that makes the file name the size's
+                        // accessibility label, dropping "Size", and macOS 27's audit
+                        // calls a name like "recovery-codes.txt" not human-readable.
+                        HStack {
+                            Text(attachment.name)
+                            Spacer()
                             let size = attachment.size.formatted(.byteCount(style: .file))
                             HStack {
                                 Text(size)

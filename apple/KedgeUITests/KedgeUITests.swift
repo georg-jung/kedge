@@ -105,7 +105,10 @@ final class KedgeUITests: XCTestCase {
 
         XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 15))
         app.typeKey("f", modifierFlags: .command)
-        app.typeText("git octo")
+        // Pasted into the field ⌘F focused, not typed: on macOS 27 (seen with
+        // a German keyboard layout), typeText sends some lowercase letters as
+        // shortcuts, so c, x, s… are lost and q quits the app.
+        app.paste("git octo")
 
         let summary = app.element("search.summary")
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
