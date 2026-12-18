@@ -29,7 +29,7 @@ final class KedgeUITests: XCTestCase {
         app.launchEnvironment["KEDGE_UITEST_PASSWORD"] = TestDatabase.password
         app.launch()
         addTeardownBlock { database.remove() }
-        XCTAssertTrue(app.element("entries").waitForExistence(timeout: 20), "unlocked browser", file: file, line: line)
+        XCTAssertTrue(app.element("entries").appears(timeout: 20), "unlocked browser", file: file, line: line)
         return app
     }
 
@@ -39,7 +39,7 @@ final class KedgeUITests: XCTestCase {
     /// have a button of the same label (the attachment's Remove).
     private func confirm(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let button = app.windows.sheets.buttons.matching(identifier: title).firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(title) button in the confirmation dialog", file: file, line: line)
+        XCTAssertTrue(button.appears(timeout: 5), "\(title) button in the confirmation dialog", file: file, line: line)
         button.click()
     }
 
@@ -52,16 +52,16 @@ final class KedgeUITests: XCTestCase {
         // No error yet, so the one below comes from the wrong password.
         XCTAssertFalse(app.element("unlock.error").exists)
         app.unlock(password: "wrong")
-        XCTAssertTrue(app.element("unlock.error").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.element("unlock.error").appears(timeout: 15))
         XCTAssertFalse(app.element("entries").exists, "still locked")
 
         app.unlock()
-        XCTAssertTrue(app.element("entries").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("entries").appears(timeout: 15))
+        XCTAssertTrue(app.text("GitHub").appears(timeout: 5))
 
         // Lock All locks it again.
         app.typeKey("l", modifierFlags: .command)
-        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("unlock.password").appears(timeout: 10))
         XCTAssertFalse(app.element("entries").exists)
     }
 
@@ -71,6 +71,7 @@ final class KedgeUITests: XCTestCase {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db, arguments: ["-KedgeUITestIdleTimeout", "15"])
         defer { app.terminate() }
+        // XCTest's wait: polling faster gains nothing on a 15 s timer.
         XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 45))
         XCTAssertFalse(app.element("entries").exists)
     }
@@ -81,7 +82,7 @@ final class KedgeUITests: XCTestCase {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)
         defer { app.terminate() }
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 15))
 
         // The entry was modified this year: its date is in the table.
         let year = String(Calendar.current.component(.year, from: Date()))
@@ -93,9 +94,9 @@ final class KedgeUITests: XCTestCase {
         }
         XCTAssertFalse(date.exists, "no Modified column in All Entries")
         select("Recently Modified")
-        XCTAssertTrue(date.waitForExistence(timeout: 5), "Modified column in Recently Modified")
+        XCTAssertTrue(date.appears(timeout: 5), "Modified column in Recently Modified")
         select("All Entries")
-        XCTAssertTrue(date.waitForNonExistence(timeout: 5), "no Modified column back in All Entries")
+        XCTAssertTrue(date.disappears(timeout: 5), "no Modified column back in All Entries")
     }
 
     func testSearchFiltersAndCanBeCleared() async throws {
@@ -103,7 +104,7 @@ final class KedgeUITests: XCTestCase {
         let app = launchUnlocked(db)
         defer { app.terminate() }
 
-        XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.text("GitHub").appears(timeout: 15))
         app.typeKey("f", modifierFlags: .command)
         // Pasted into the field ⌘F focused, not typed: on macOS 27 (seen with
         // a German keyboard layout), typeText sends some lowercase letters as
@@ -111,14 +112,14 @@ final class KedgeUITests: XCTestCase {
         app.paste("git octo")
 
         let summary = app.element("search.summary")
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.appears(timeout: 5))
         XCTAssertTrue(summary.shownText.contains("1 result"), "summary: \(summary.debugDescription)")
         XCTAssertTrue(app.text("GitHub").exists)
-        XCTAssertTrue(app.text("Mail").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.text("Mail").disappears(timeout: 5))
 
         app.element("search.clear").click()
-        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.text("Mail").waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.disappears(timeout: 5))
+        XCTAssertTrue(app.text("Mail").appears(timeout: 5))
         XCTAssertTrue(app.text("Bank").exists)
     }
 
@@ -130,14 +131,14 @@ final class KedgeUITests: XCTestCase {
         // Cancel closes the editor and leaves the window usable (this once hung).
         app.typeKey("n", modifierFlags: .command)
         let cancel = app.element("editor.cancel")
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        XCTAssertTrue(cancel.appears(timeout: 10))
         cancel.click()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "editor closes on Cancel")
+        XCTAssertTrue(cancel.disappears(timeout: 5), "editor closes on Cancel")
 
         // Add
         app.typeKey("n", modifierFlags: .command)
         app.fillEditor(title: "Bank", userName: "me", password: "s3cret")
-        XCTAssertTrue(app.text("Bank").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.text("Bank").appears(timeout: 5))
         await eventually("new entry saved") {
             try await db.read().entries(titled: "Bank").first?.userName == "me"
         }
@@ -145,22 +146,22 @@ final class KedgeUITests: XCTestCase {
         // Edit, with a generated password: the new entry is selected after adding.
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
-        XCTAssertTrue(generate.waitForExistence(timeout: 10))
-        let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
-        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        XCTAssertTrue(generate.appears(timeout: 10))
+        // The form is disabled until the entry is loaded.
+        XCTAssertTrue(generate.becomesEnabled(timeout: 10), "editor loaded")
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
         // Escape closes the generator, not the editor with it.
         generate.click()
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertTrue(use.appears(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Escape closes the generator")
+        XCTAssertTrue(use.disappears(timeout: 5), "Escape closes the generator")
+        // XCTest's wait: it runs the full second either way.
         XCTAssertFalse(app.element("editor.cancel").waitForNonExistence(timeout: 1), "the editor stays open")
         generate.click()
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertTrue(use.appears(timeout: 5))
         // Return is Use Password (the editor's Save doesn't take it meanwhile).
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "Return uses the password and closes the generator")
+        XCTAssertTrue(use.disappears(timeout: 5), "Return uses the password and closes the generator")
         app.fillEditor(userName: "someone")
         await eventually("edit saved, with the generated password (20 characters by default)") {
             let entry = try await db.read().entries(titled: "Bank").first
@@ -178,9 +179,9 @@ final class KedgeUITests: XCTestCase {
 
         // ...then permanently, from the recycle bin, after confirming.
         let bin = app.element("sidebar").staticTexts.matching(NSPredicate(format: "label == 'Recycle Bin' OR value == 'Recycle Bin'")).firstMatch
-        XCTAssertTrue(bin.waitForExistence(timeout: 5))
+        XCTAssertTrue(bin.appears(timeout: 5))
         bin.click()
-        XCTAssertTrue(app.row("Bank").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.row("Bank").appears(timeout: 5))
         app.row("Bank").click()
         app.typeKey(.delete, modifierFlags: [])
         confirm("Delete", in: app)
@@ -208,22 +209,21 @@ final class KedgeUITests: XCTestCase {
         }
         let app = launchUnlocked(db)
         defer { app.terminate() }
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 10))
         app.row("GitHub").click()
 
         for hasIcon in [true, false] {
             app.typeKey("e", modifierFlags: .command)
             let commit = app.element("editor.commit")
-            XCTAssertTrue(commit.waitForExistence(timeout: 10))
-            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-            while !commit.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(commit.appears(timeout: 10))
+            XCTAssertTrue(commit.becomesEnabled(timeout: 10), "editor loaded")
             app.element("editor.icon").click()
             let paste = app.element("icon.paste")
-            XCTAssertTrue(paste.waitForExistence(timeout: 5))
+            XCTAssertTrue(paste.appears(timeout: 5))
             (hasIcon ? paste : app.element("icon.standard.1")).click() // World
-            XCTAssertTrue(paste.waitForNonExistence(timeout: 5), "the popover closes")
+            XCTAssertTrue(paste.disappears(timeout: 5), "the popover closes")
             commit.click()
-            XCTAssertTrue(commit.waitForNonExistence(timeout: 10), "editor closes")
+            XCTAssertTrue(commit.disappears(timeout: 10), "editor closes")
             await eventually(hasIcon ? "pasted icon saved" : "standard icon saved") {
                 let snapshot = try await db.read()
                 // The icon stays in the database when no entry uses it, as in KeePass.
@@ -247,10 +247,10 @@ final class KedgeUITests: XCTestCase {
         // creates it, once.
         app.typeKey("n", modifierFlags: [.command, .shift])
         let name = app.element("group.name")
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.appears(timeout: 10))
         name.replaceText("Work")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(name.waitForNonExistence(timeout: 5), "sheet closes")
+        XCTAssertTrue(name.disappears(timeout: 5), "sheet closes")
         await eventually("group saved at the top level") {
             let snapshot = try await db.read()
             return snapshot.groups.contains { $0.name == "Work" && $0.parent == snapshot.rootGroup }
@@ -258,9 +258,9 @@ final class KedgeUITests: XCTestCase {
 
         // Drag the entry onto the group.
         sidebarText("All Entries").click()
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 5))
         let work = sidebarText("Work")
-        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        XCTAssertTrue(work.appears(timeout: 5))
         app.row("GitHub").click(forDuration: 0.5, thenDragTo: work)
         await eventually("entry dragged into the group") {
             let snapshot = try await db.read()
@@ -271,7 +271,7 @@ final class KedgeUITests: XCTestCase {
         // Rename the group from the sidebar.
         work.rightClick()
         app.menuItems.matching(NSPredicate(format: "title == 'Rename…'")).firstMatch.click()
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.appears(timeout: 10))
         name.replaceText("Job")
         app.element("group.commit").click()
         await eventually("rename saved") {
@@ -281,14 +281,14 @@ final class KedgeUITests: XCTestCase {
         // Move the entry back to the top level from its context menu
         // ("Move To" lists groups indented; the top level is the database).
         sidebarText("All Entries").click()
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 5))
         app.row("GitHub").rightClick()
         let moveTo = app.menuItems.matching(NSPredicate(format: "title == 'Move To'")).firstMatch
-        XCTAssertTrue(moveTo.waitForExistence(timeout: 5))
+        XCTAssertTrue(moveTo.appears(timeout: 5))
         moveTo.hover()
         // Within the submenu: the Window menu lists a window titled "UITest" too.
         let top = moveTo.descendants(matching: .menuItem).matching(NSPredicate(format: "title == 'UITest'")).firstMatch
-        XCTAssertTrue(top.waitForExistence(timeout: 5))
+        XCTAssertTrue(top.appears(timeout: 5))
         top.click()
         await eventually("entry moved back to the top level") {
             let snapshot = try await db.read()
@@ -315,33 +315,33 @@ final class KedgeUITests: XCTestCase {
 
         app.row("GitHub").click()
         let add = app.element("detail.addAttachments")
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.appears(timeout: 5))
         add.click()
         app.choose(file)
         await eventually("attachment saved") { try await attachments() == ["recovery-codes.txt"] }
 
         // Text is shown by Kedge itself, not Quick Look.
         app.element("detail.preview").click()
-        XCTAssertTrue(app.element("detail.inlinePreview").waitForExistence(timeout: 5), "preview opens in Kedge")
+        XCTAssertTrue(app.element("detail.inlinePreview").appears(timeout: 5), "preview opens in Kedge")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.element("detail.inlinePreview").waitForNonExistence(timeout: 5), "Escape closes it")
+        XCTAssertTrue(app.element("detail.inlinePreview").disappears(timeout: 5), "Escape closes it")
 
         // Removed after confirming.
         let remove = app.element("detail.removeAttachment")
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertTrue(remove.appears(timeout: 5))
         remove.click()
         confirm("Remove", in: app)
         await eventually("attachment removed") { try await attachments() == [] }
 
         // The history opens on the newest earlier version: the one with the attachment.
         let history = app.element("detail.history")
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.appears(timeout: 5))
         history.click()
         let restore = app.element("history.restore")
-        XCTAssertTrue(restore.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.text("recovery-codes.txt").waitForExistence(timeout: 5), "the version with the attachment is shown")
+        XCTAssertTrue(restore.appears(timeout: 10))
+        XCTAssertTrue(app.text("recovery-codes.txt").appears(timeout: 5), "the version with the attachment is shown")
         restore.click()
-        XCTAssertTrue(restore.waitForNonExistence(timeout: 5), "sheet closes")
+        XCTAssertTrue(restore.disappears(timeout: 5), "sheet closes")
         await eventually("restore saved, every earlier state kept in the history") {
             let entry = try await db.read().entries(titled: "GitHub").first
             return entry?.attachments.map(\.name) == ["recovery-codes.txt"] && entry?.historyCount == 3
@@ -366,7 +366,7 @@ final class KedgeUITests: XCTestCase {
             let snapshot = try await db.read()
             return !snapshot.entries(titled: "From Elsewhere").isEmpty && !snapshot.entries(titled: "From Kedge").isEmpty
         }
-        XCTAssertTrue(app.text("From Elsewhere").waitForExistence(timeout: 5), "merged entry shown")
+        XCTAssertTrue(app.text("From Elsewhere").appears(timeout: 5), "merged entry shown")
         XCTAssertFalse(app.element("banner.message").exists)
     }
 
@@ -375,17 +375,17 @@ final class KedgeUITests: XCTestCase {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db)
         defer { app.terminate() }
-        XCTAssertTrue(app.text("GitHub").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.text("GitHub").appears(timeout: 15))
 
         try await db.editElsewhere { session, root in
             try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Written in Place")])))
         }
-        XCTAssertTrue(app.text("Written in Place").waitForExistence(timeout: 10), "a change written in place")
+        XCTAssertTrue(app.text("Written in Place").appears(timeout: 10), "a change written in place")
 
         try await db.editElsewhere(replacing: true) { session, root in
             try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("Replaced")])))
         }
-        XCTAssertTrue(app.text("Replaced").waitForExistence(timeout: 10), "a file replaced by another")
+        XCTAssertTrue(app.text("Replaced").appears(timeout: 10), "a file replaced by another")
 
         // Kedge's own save replaces the file too; changes after it still show.
         app.typeKey("n", modifierFlags: .command)
@@ -394,7 +394,7 @@ final class KedgeUITests: XCTestCase {
         try await db.editElsewhere { session, root in
             try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [StandardField.title: FieldValue("After Kedge Saved")])))
         }
-        XCTAssertTrue(app.text("After Kedge Saved").waitForExistence(timeout: 10), "a change after Kedge saved")
+        XCTAssertTrue(app.text("After Kedge Saved").appears(timeout: 10), "a change after Kedge saved")
     }
 
     func testADeletedFilePausesSavingAndOffersACopy() async throws {
@@ -408,7 +408,7 @@ final class KedgeUITests: XCTestCase {
 
         // The banner is also shown for other failures; this must be the paused state.
         let banner = app.element("banner.message")
-        XCTAssertTrue(banner.waitForExistence(timeout: 15))
+        XCTAssertTrue(banner.appears(timeout: 15))
         XCTAssertTrue(banner.shownText.contains("moved or deleted"), "banner: \(banner.debugDescription)")
         XCTAssertTrue(app.element("banner.saveCopy").exists)
         XCTAssertTrue(app.element("banner.discard").exists)
@@ -438,82 +438,80 @@ final class KedgeUITests: XCTestCase {
         defer { app.terminate() }
         continueAfterFailure = true // every screen's findings, not just the first
 
-        XCTAssertTrue(app.row("GitHub").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 10))
         // Before searching: with the search field active, Escape clears it
         // instead of closing the popover.
         app.row("GitHub").click()
         app.element("detail.preview").click()
         let copy = app.element("preview.copy")
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.appears(timeout: 5))
         try app.auditAccessibility("text attachment preview")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(copy.disappears(timeout: 5))
 
         // One audit for the browser: search active, an entry selected.
         app.searchFields.firstMatch.replaceText("git")
-        XCTAssertTrue(app.element("search.summary").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("search.summary").appears(timeout: 5))
         app.row("GitHub").click()
-        XCTAssertTrue(app.element("detail.history").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("detail.history").appears(timeout: 5))
         try app.auditAccessibility("browser, search and entry selected")
         app.element("search.clear").click()
-        XCTAssertTrue(app.element("search.summary").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.element("search.summary").disappears(timeout: 5))
 
         app.row("GitHub").click()
         app.element("detail.history").click()
         let restore = app.element("history.restore")
-        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        XCTAssertTrue(restore.appears(timeout: 10))
         try app.auditAccessibility("history")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(restore.disappears(timeout: 5))
 
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
-        XCTAssertTrue(generate.waitForExistence(timeout: 10))
-        let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        XCTAssertTrue(generate.appears(timeout: 10))
+        XCTAssertTrue(generate.becomesEnabled(timeout: 10), "editor loaded") // disabled until the entry is loaded
         app.element("editor.showPassword").click()
-        XCTAssertTrue(app.textFields["editor.password"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["editor.password"].appears(timeout: 5))
         generate.click()
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertTrue(use.appears(timeout: 5))
         try app.auditAccessibility("editor with the password shown, generator popover")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(use.disappears(timeout: 5))
         app.element("editor.icon").click()
         let chooseImage = app.element("icon.choose")
-        XCTAssertTrue(chooseImage.waitForExistence(timeout: 5))
+        XCTAssertTrue(chooseImage.appears(timeout: 5))
         try app.auditAccessibility("icon popover")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(chooseImage.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(chooseImage.disappears(timeout: 5))
         let cancel = app.element("editor.cancel")
         cancel.click()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(cancel.disappears(timeout: 5))
 
         // Locked first, so the browser isn't audited again behind the generator.
         app.typeKey("l", modifierFlags: .command)
-        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("unlock.password").appears(timeout: 10))
         app.dismissAutoFill()
         app.typeKey("g", modifierFlags: [.command, .option])
         let generator = app.windows.matching(NSPredicate(format: "title == 'Password Generator'")).firstMatch
-        XCTAssertTrue(generator.waitForExistence(timeout: 5))
+        XCTAssertTrue(generator.appears(timeout: 5))
         try app.auditAccessibility("unlock, generator window")
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(generator.disappears(timeout: 5))
 
         app.typeKey(",", modifierFlags: .command)
         let idleLock = app.element("settings.idleLock")
-        XCTAssertTrue(idleLock.waitForExistence(timeout: 5))
+        XCTAssertTrue(idleLock.appears(timeout: 5))
         try app.auditAccessibility("settings")
         idleLock.click() // the audit ignores that it reports no action
-        XCTAssertTrue(app.menuItems["5 Minutes"].waitForExistence(timeout: 5), "the picker's menu opens")
+        XCTAssertTrue(app.menuItems["5 Minutes"].appears(timeout: 5), "the picker's menu opens")
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(idleLock.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(idleLock.disappears(timeout: 5))
 
         app.typeKey("n", modifierFlags: [.command, .option])
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch
-        XCTAssertTrue(launcher.sheets.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(launcher.sheets.firstMatch.appears(timeout: 10))
         // The launcher under it is audited too.
         try app.auditAccessibility("new database and launcher", ignoringParentChildWithoutElement: true)
     }

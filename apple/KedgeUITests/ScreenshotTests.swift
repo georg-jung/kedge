@@ -34,7 +34,7 @@ final class ScreenshotTests: XCTestCase {
             if shown(launcher.sheets.firstMatch, "New Database sheet") {
                 take("new-database", launcher)
                 app.typeKey(.escape, modifierFlags: []) // closed before Settings opens
-                _ = launcher.sheets.firstMatch.waitForNonExistence(timeout: 5)
+                _ = launcher.sheets.firstMatch.disappears(timeout: 5)
             }
         }
         app.typeKey(",", modifierFlags: .command)
@@ -63,7 +63,7 @@ final class ScreenshotTests: XCTestCase {
             if shown(app.element("detail.inlinePreview"), "attachment preview") {
                 take("preview", window, app.popovers.firstMatch)
                 app.typeKey(.escape, modifierFlags: [])
-                _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
+                _ = app.popovers.firstMatch.disappears(timeout: 5)
             }
         }
 
@@ -75,7 +75,7 @@ final class ScreenshotTests: XCTestCase {
             if shown(confirm, "remove attachment dialog") {
                 take("remove-attachment", window)
                 app.typeKey(.escape, modifierFlags: []) // cancels: the history below needs the attachment
-                _ = confirm.waitForNonExistence(timeout: 5)
+                _ = confirm.disappears(timeout: 5)
             }
         }
 
@@ -85,7 +85,7 @@ final class ScreenshotTests: XCTestCase {
             if shown(window.sheets.firstMatch, "history sheet") {
                 take("history", window)
                 app.typeKey(.escape, modifierFlags: [])
-                _ = window.sheets.firstMatch.waitForNonExistence(timeout: 5)
+                _ = window.sheets.firstMatch.disappears(timeout: 5)
             }
         }
 
@@ -99,8 +99,7 @@ final class ScreenshotTests: XCTestCase {
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
         if shown(generate, "editor") {
-            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-            while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            _ = generate.becomesEnabled(timeout: 10) // disabled until the entry is loaded
             take("editor", window)
             // The revealed password is a text field (monospaced, its label not).
             app.element("editor.showPassword").click()
@@ -110,17 +109,17 @@ final class ScreenshotTests: XCTestCase {
             if shown(popover, "generator popover") {
                 take("generator-popover", window, popover)
                 app.typeKey(.escape, modifierFlags: [])
-                _ = popover.waitForNonExistence(timeout: 5)
+                _ = popover.disappears(timeout: 5)
             }
             app.element("editor.icon").click()
             if shown(app.element("icon.choose"), "icon popover") {
                 take("icon-popover", window, app.popovers.firstMatch)
                 app.typeKey(.escape, modifierFlags: [])
-                _ = app.popovers.firstMatch.waitForNonExistence(timeout: 5)
+                _ = app.popovers.firstMatch.disappears(timeout: 5)
             }
             let cancel = app.element("editor.cancel")
-            if cancel.waitForExistence(timeout: 2) { cancel.click() }
-            _ = app.element("editor.title").waitForNonExistence(timeout: 5)
+            if cancel.appears(timeout: 2) { cancel.click() }
+            _ = app.element("editor.title").disappears(timeout: 5)
         }
 
         // Saving paused: the file is gone when Kedge saves an edit. Changes
@@ -141,7 +140,7 @@ final class ScreenshotTests: XCTestCase {
     /// to find out why.
     private func shown(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,
                        file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        if element.waitForExistence(timeout: timeout) { return true }
+        if element.appears(timeout: timeout) { return true }
         XCTFail("not shown: \(what)", file: file, line: line)
         let name = "failed-\(what.replacingOccurrences(of: " ", with: "-"))-\(appearance)"
         let screen = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
