@@ -6,7 +6,7 @@ This document records the decisions and the reasons behind them. Anything marked
 
 1. **Data safety comes before features.** A KDBX file written by Kedge must be one that Windows KeePass would have written from the same data. We get there by not reimplementing anything: KDBX, crypto, KDFs and merge all come from upstream KeePassLib.
 2. **Concurrent edits are normal.** The same file is edited from Windows KeePass, and later through OneDrive. Every write is an optimistic write: if the file changed underneath us, we reload it, merge, and then write. We never overwrite blindly.
-3. **Native and frugal.** Apple silicon only. No timers or polling unless something needs them. We react to file presenter callbacks, app activation, sleep and lock notifications instead.
+3. **Native and frugal.** Apple silicon only. No timers or polling unless something needs them. We react to file presenter callbacks, app activation, sleep and lock notifications instead. Locking when idle needs a timer (`IdleLock`): one, only while a database is unlocked, set for the earliest moment the lock can be due rather than checking at intervals.
 4. **Familiar to KeePass users, but a Mac app.** KeePass concepts (groups, entries, standard fields, custom strings, attachments, history, recycle bin, tags, expiry) stay recognizable. Behavior follows macOS conventions: window tabs instead of a custom tab strip, ⌘-shortcuts, AutoFill instead of Auto-Type, the sandbox, the keychain.
 
 ## 2. Process model

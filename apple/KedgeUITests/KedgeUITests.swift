@@ -22,10 +22,10 @@ final class KedgeUITests: XCTestCase {
     }
 
     /// Launches with the database already open and unlocked.
-    private func launchUnlocked(_ database: TestDatabase, file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
+    private func launchUnlocked(_ database: TestDatabase, arguments: [String] = [], file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication.kedge()
-        app.launchArguments += ["-KedgeUITestOpen", database.url.path]
+        app.launchArguments += ["-KedgeUITestOpen", database.url.path] + arguments
         app.launchEnvironment["KEDGE_UITEST_PASSWORD"] = TestDatabase.password
         app.launch()
         addTeardownBlock { database.remove() }
@@ -62,6 +62,16 @@ final class KedgeUITests: XCTestCase {
         // Lock All locks it again.
         app.typeKey("l", modifierFlags: .command)
         XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("entries").exists)
+    }
+
+    /// Left alone, the database locks by itself (the real timer and the
+    /// Mac's real idle time; only the time to wait is shortened).
+    func testLocksWhenNotUsed() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db, arguments: ["-KedgeUITestIdleTimeout", "15"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 45))
         XCTAssertFalse(app.element("entries").exists)
     }
 
@@ -487,6 +497,16 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("unlock, generator window")
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(generator.waitForNonExistence(timeout: 5))
+
+        app.typeKey(",", modifierFlags: .command)
+        let idleLock = app.element("settings.idleLock")
+        XCTAssertTrue(idleLock.waitForExistence(timeout: 5))
+        try app.auditAccessibility("settings")
+        idleLock.click() // the audit ignores that it reports no action
+        XCTAssertTrue(app.menuItems["5 Minutes"].waitForExistence(timeout: 5), "the picker's menu opens")
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(idleLock.waitForNonExistence(timeout: 5))
 
         app.typeKey("n", modifierFlags: [.command, .option])
         let launcher = app.windows.matching(NSPredicate(format: "title == 'Welcome to Kedge'")).firstMatch

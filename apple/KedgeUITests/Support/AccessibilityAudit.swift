@@ -47,6 +47,11 @@ private extension XCUIAccessibilityAuditIssue {
         // An NSPopover has no description of its own.
         if auditType == .sufficientElementDescription, type == .popover { return true }
 
+        // macOS 27 reports a SwiftUI menu Picker (an NSPopUpButton) as having
+        // no action, though a click opens its menu: the audit test clicks
+        // the Settings picker to show it.
+        if auditType == .action, type == .popUpButton { return true }
+
         // Unnamed groups that SwiftUI and AppKit put around content that is
         // named itself: the rows, cells and section headers of a List or
         // Table, the panes of a split view, a popover's or a sheet's content,

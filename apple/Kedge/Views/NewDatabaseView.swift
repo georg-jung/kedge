@@ -32,7 +32,7 @@ struct NewDatabaseView: View {
                 if working { ProgressView().controlSize(.small) }
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Create…") { Task { await create() } }
+                Button("Create…") { create() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!valid || working)
             }
@@ -41,9 +41,15 @@ struct NewDatabaseView: View {
         .frame(width: 420)
     }
 
-    private func create() async {
+    /// The panel comes before the task: a modal panel inside one holds up
+    /// every other task, such as another database's save.
+    private func create() {
         guard let url = FilePanels.chooseNewDatabaseLocation(suggestedName: name + ".kdbx") else { return }
         working = true
+        Task { await create(at: url) }
+    }
+
+    private func create(at url: URL) async {
         defer { working = false }
         do {
             let session = try await DatabaseSession.create(key: CompositeKey(password: password),
