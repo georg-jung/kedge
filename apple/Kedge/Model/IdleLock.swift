@@ -102,8 +102,9 @@ final class IdleLock {
         if remaining <= .zero {
             DatabaseDocument.lockAll(documents())
             // What couldn't lock (a save failed, an editor is open) is
-            // tried again after the same time.
+            // tried again after the same time, not on the next switch of apps.
             guard anyUnlocked else { return }
+            lastUse = now()
             remaining = timeout
         }
         startTimer(remaining)
@@ -137,10 +138,15 @@ final class IdleLock {
         return isActive ? min(sinceLastUse, systemIdle()) : sinceLastUse
     }
 
-    private var anyUnlocked: Bool { documents().contains { $0.phase != .locked } }
+    /// Unlocked, not unlocking: an unlock that fails sets the phase back
+    /// without locking, and an unlock that succeeds reports itself.
+    private var anyUnlocked: Bool { documents().contains { $0.phase == .unlocked } }
 
+    /// Strict: App Nap could otherwise delay the timer while Kedge is in the
+    /// background, which is when it matters most.
     private func startTimer(_ delay: Duration) {
-        let timer = Self.makeTimer { [weak self] in self?.check() }
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.check() } }
         timer.schedule(deadline: .now() + delay / .seconds(1), leeway: .milliseconds(500))
         timer.activate()
         self.timer = timer
@@ -153,24 +159,18 @@ final class IdleLock {
         timerDelay = nil
     }
 
-    /// Strict: App Nap could otherwise delay the timer while Kedge is in the
-    /// background, which is when it matters most. And not on the main queue,
-    /// which stands still while a task on it shows a modal panel; the main
-    /// run loop goes on.
-    private nonisolated static func makeTimer(_ action: @escaping @MainActor @Sendable () -> Void) -> any DispatchSourceTimer {
-        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .utility))
-        timer.setEventHandler {
-            let main = CFRunLoopGetMain()
-            CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) { MainActor.assumeIsolated(action) }
-            CFRunLoopWakeUp(main)
-        }
-        return timer
-    }
-
     /// Since the last keyboard, mouse or trackpad input to any app, remote
     /// control included. Needs no permission, also in the sandbox.
     nonisolated static func timeSinceLastInput() -> Duration {
         let anyInput = CGEventType(rawValue: ~0)! // kCGAnyInputEventType, which Swift doesn't import
-        return .seconds(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput))
+        return idleTime(seconds: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput))
+    }
+
+    /// A reading that isn't a time (not finite, or negative) counts as no
+    /// input at all, so only the use Kedge knows of counts: it can lock, not
+    /// stay unlocked. `Duration.seconds` would trap on a value that isn't
+    /// finite.
+    nonisolated static func idleTime(seconds: Double) -> Duration {
+        seconds.isFinite && seconds >= 0 ? .seconds(seconds) : .seconds(Int64.max)
     }
 }

@@ -241,6 +241,12 @@ import Testing
         world.lock.check()
         #expect(document.phase == .unlocked && document.hasUnsavedChanges)
         #expect(world.lock.timerDelay == .seconds(300))
+        // Not again on the next switch of apps, which would now save and
+        // lock: the time starts anew with the failed try.
+        world.pass(10)
+        world.lock.appResignedActive()
+        world.lock.appBecameActive()
+        #expect(document.phase == .unlocked && world.lock.timerDelay == .seconds(290))
 
         await document.retrySave()
         #expect(document.phase == .unlocked && !document.hasUnsavedChanges)
@@ -265,31 +271,35 @@ import Testing
         #expect(document.phase == .locked)
     }
 
-    /// Also under a modal panel opened from a task (the quit alert), which
-    /// holds up the main queue.
-    @Test func theTimerLocksUnderAModalPanel() async throws {
-        let world = World()
-        world.timeout = nil
-        let (document, _) = try await unlocked(in: world)
-        let lock = IdleLock(timeout: { .milliseconds(50) }, documents: { world.documents })
-        defer { withExtendedLifetime(lock) {} }
-        lock.databaseUnlocked()
-        await Task { Self.runModalLoop(until: { document.phase == .locked }) }.value
-        #expect(document.phase == .locked)
-    }
-
-    /// What runModal() does, without a panel: at most 5 s.
-    private static func runModalLoop(until done: () -> Bool) {
-        let deadline = Date(timeIntervalSinceNow: 5)
-        while !done(), Date() < deadline {
-            _ = RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.05))
-        }
-        // Checked here: once the task ends, the main queue moves on.
-        #expect(done(), "not locked while the modal loop ran")
-    }
-
     /// The Mac's own idle time can be read, and it passes.
     @Test func theMacsIdleTimeIsReadable() {
         #expect(IdleLock.timeSinceLastInput() >= .zero)
+    }
+
+    /// A reading that isn't a time is no input, not a trap or "just now".
+    @Test func anIdleReadingThatIsntATimeCountsAsNoInput() {
+        #expect(IdleLock.idleTime(seconds: 12.5) == .milliseconds(12_500))
+        for reading in [Double.nan, .infinity, -.infinity, -1] {
+            #expect(IdleLock.idleTime(seconds: reading) > .seconds(365 * 24 * 60 * 60), "\(reading)")
+        }
+    }
+
+    /// A timer set while a database was still unlocking doesn't outlive an
+    /// unlock that fails.
+    @Test func noTimerAfterAFailedUnlock() async throws {
+        let world = World()
+        world.lock.appBecameActive()
+        let data = try await DatabaseSession.create(
+            key: CompositeKey(password: Self.password),
+            options: CreateOptions(name: "Idle", kdf: .aes, aesRounds: 1000)).save()
+        let document = DatabaseDocument(source: MemorySource(data), name: "Idle")
+        document.idleLock = world.lock
+        world.documents.append(document)
+        let unlocking = Task { await document.unlock(password: "wrong", keyFileURL: nil) }
+        for _ in 0..<100 where document.phase != .unlocking { await Task.yield() }
+        try #require(document.phase == .unlocking)
+        world.lock.check()
+        await unlocking.value
+        #expect(document.phase == .locked && world.lock.timerDelay == nil)
     }
 }

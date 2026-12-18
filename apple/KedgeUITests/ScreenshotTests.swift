@@ -31,7 +31,11 @@ final class ScreenshotTests: XCTestCase {
         if shown(launcher, "launcher") {
             take("launcher", launcher)
             app.typeKey("n", modifierFlags: [.command, .option])
-            if shown(launcher.sheets.firstMatch, "New Database sheet") { take("new-database", launcher) }
+            if shown(launcher.sheets.firstMatch, "New Database sheet") {
+                take("new-database", launcher)
+                app.typeKey(.escape, modifierFlags: []) // closed before Settings opens
+                _ = launcher.sheets.firstMatch.waitForNonExistence(timeout: 5)
+            }
         }
         app.typeKey(",", modifierFlags: .command)
         if shown(app.element("settings.idleLock"), "settings") {
