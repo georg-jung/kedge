@@ -71,7 +71,8 @@ final class KedgeUITests: XCTestCase {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
         let app = launchUnlocked(db, arguments: ["-KedgeUITestIdleTimeout", "15"])
         defer { app.terminate() }
-        XCTAssertTrue(app.element("unlock.password").appears(timeout: 45))
+        // XCTest's wait: polling faster gains nothing on a 15 s timer.
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 45))
         XCTAssertFalse(app.element("entries").exists)
     }
 
@@ -151,7 +152,8 @@ final class KedgeUITests: XCTestCase {
         XCTAssertTrue(use.appears(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(use.disappears(timeout: 5), "Escape closes the generator")
-        XCTAssertFalse(app.element("editor.cancel").disappears(timeout: 1), "the editor stays open")
+        // XCTest's wait: it runs the full second either way.
+        XCTAssertFalse(app.element("editor.cancel").waitForNonExistence(timeout: 1), "the editor stays open")
         generate.click()
         XCTAssertTrue(use.appears(timeout: 5))
         // Return is Use Password (the editor's Save doesn't take it meanwhile).
