@@ -206,8 +206,9 @@ extension XCUIElement {
     /// Whether the element is gone within `timeout`, checked every 0.1 s.
     func disappears(timeout: TimeInterval) -> Bool { poll(timeout) { !exists } }
 
-    /// Whether the element is enabled within `timeout`, checked every 0.1 s.
-    func becomesEnabled(timeout: TimeInterval) -> Bool { poll(timeout) { isEnabled } }
+    /// Whether the element exists and is enabled within `timeout`, checked
+    /// every 0.1 s. (`isEnabled` of a missing element fails the test.)
+    func becomesEnabled(timeout: TimeInterval) -> Bool { poll(timeout) { exists && isEnabled } }
 
     private func poll(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
