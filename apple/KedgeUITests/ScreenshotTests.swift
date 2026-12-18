@@ -99,8 +99,7 @@ final class ScreenshotTests: XCTestCase {
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
         if shown(generate, "editor") {
-            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-            while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            _ = generate.becomesEnabled(timeout: 10) // disabled until the entry is loaded
             take("editor", window)
             // The revealed password is a text field (monospaced, its label not).
             app.element("editor.showPassword").click()

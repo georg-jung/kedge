@@ -143,9 +143,8 @@ final class KedgeUITests: XCTestCase {
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
         XCTAssertTrue(generate.appears(timeout: 10))
-        let loaded = Date().addingTimeInterval(10) // the form is disabled until the entry is loaded
-        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        // The form is disabled until the entry is loaded.
+        XCTAssertTrue(generate.becomesEnabled(timeout: 10), "editor loaded")
         let use = app.buttons.matching(identifier: "generator.use").firstMatch
         // Escape closes the generator, not the editor with it.
         generate.click()
@@ -212,8 +211,7 @@ final class KedgeUITests: XCTestCase {
             app.typeKey("e", modifierFlags: .command)
             let commit = app.element("editor.commit")
             XCTAssertTrue(commit.appears(timeout: 10))
-            let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-            while !commit.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(commit.becomesEnabled(timeout: 10), "editor loaded")
             app.element("editor.icon").click()
             let paste = app.element("icon.paste")
             XCTAssertTrue(paste.appears(timeout: 5))
@@ -466,9 +464,7 @@ final class KedgeUITests: XCTestCase {
         app.typeKey("e", modifierFlags: .command)
         let generate = app.element("editor.generate")
         XCTAssertTrue(generate.appears(timeout: 10))
-        let loaded = Date().addingTimeInterval(10) // disabled until the entry is loaded
-        while !generate.isEnabled, Date() < loaded { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(generate.isEnabled, "editor loaded")
+        XCTAssertTrue(generate.becomesEnabled(timeout: 10), "editor loaded") // disabled until the entry is loaded
         app.element("editor.showPassword").click()
         XCTAssertTrue(app.textFields["editor.password"].appears(timeout: 5))
         generate.click()

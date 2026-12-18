@@ -145,7 +145,7 @@ extension XCUIApplication {
 
         // Go to selects the file; then click the panel's Open, if it is still
         // up. Clicked, not Return: XCTest took 5 s to send a Return there,
-        // a click takes under one.
+        // a click under a second.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         if panel.exists { panel.buttons["OKButton"].click() }
         XCTAssertTrue(panel.disappears(timeout: 5), "open panel closes", file: file, line: line)
@@ -181,9 +181,7 @@ extension XCUIApplication {
         XCTAssertTrue(commit.appears(timeout: 10), "entry editor", file: file, line: line)
         // The editor loads the entry asynchronously and replaces the form when
         // done; Add/Save is enabled from then on. Typing earlier could be lost.
-        let deadline = Date().addingTimeInterval(10)
-        while !commit.isEnabled, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
-        XCTAssertTrue(commit.isEnabled, "editor loaded", file: file, line: line)
+        XCTAssertTrue(commit.becomesEnabled(timeout: 10), "editor loaded", file: file, line: line)
         // Reveal the password first: a plain text field gets no password
         // AutoFill popup (see unlock), and Escape would cancel the sheet.
         if password != nil { element("editor.showPassword").click() }
@@ -201,20 +199,20 @@ extension XCUIElement {
     /// A text element's text: SwiftUI puts it in the label or the value.
     var shownText: String { "\(label) \((value as? String) ?? "")" }
 
-    /// Whether the element exists within `timeout`. Use this, not
-    /// `waitForExistence`: when the element isn't there at once, XCTest's
-    /// wait checks again only after about a second, so a sheet that is up
-    /// in 50 ms costs a second. This checks every 0.1 s.
-    func appears(timeout: TimeInterval) -> Bool { poll(timeout) { $0.exists } }
+    /// Whether the element exists within `timeout`, checked every 0.1 s.
+    /// Not `waitForExistence`: it checks only about once a second.
+    func appears(timeout: TimeInterval) -> Bool { poll(timeout) { exists } }
 
-    /// Whether the element is gone within `timeout`; `waitForNonExistence`
-    /// waits as `waitForExistence` does (see `appears`).
-    func disappears(timeout: TimeInterval) -> Bool { poll(timeout) { !$0.exists } }
+    /// Whether the element is gone within `timeout`, checked every 0.1 s.
+    func disappears(timeout: TimeInterval) -> Bool { poll(timeout) { !exists } }
 
-    private func poll(_ timeout: TimeInterval, until condition: (XCUIElement) -> Bool) -> Bool {
+    /// Whether the element is enabled within `timeout`, checked every 0.1 s.
+    func becomesEnabled(timeout: TimeInterval) -> Bool { poll(timeout) { isEnabled } }
+
+    private func poll(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
-            if condition(self) { return true }
+            if condition() { return true }
             if Date() >= deadline { return false }
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
