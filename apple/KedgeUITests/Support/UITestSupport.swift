@@ -124,35 +124,36 @@ extension XCUIApplication {
     /// path, confirm.
     func openDatabase(_ url: URL, file: StaticString = #filePath, line: UInt = #line) {
         let open = element("launcher.open")
-        XCTAssertTrue(open.waitForExistence(timeout: 10), "launcher window", file: file, line: line)
+        XCTAssertTrue(open.appears(timeout: 10), "launcher window", file: file, line: line)
         open.click()
         choose(url, file: file, line: line)
         let unlock = element("unlock.password")
-        XCTAssertTrue(unlock.waitForExistence(timeout: 10), "unlock view", file: file, line: line)
+        XCTAssertTrue(unlock.appears(timeout: 10), "unlock view", file: file, line: line)
     }
 
     /// Picks a file in the Open panel that is coming up: ⌘⇧G, enter the
     /// path, confirm.
     func choose(_ url: URL, file: StaticString = #filePath, line: UInt = #line) {
         let panel = dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 10), "open panel", file: file, line: line)
+        XCTAssertTrue(panel.appears(timeout: 10), "open panel", file: file, line: line)
         typeKey("g", modifierFlags: [.command, .shift])
         // Go to Folder opens as a sheet; a paste before it is up is lost.
         // Not asserted: how the panel exposes it differs between macOS versions.
-        _ = sheets.firstMatch.waitForExistence(timeout: 2)
+        _ = sheets.firstMatch.appears(timeout: 2)
         paste(url.path)
         typeKey(.return, modifierFlags: [])
 
-        // Go to selects the file; Return again is the panel's Open. Only if
-        // the panel is still up, so a stray Return can't reach the window.
+        // Go to selects the file; then click the panel's Open, if it is still
+        // up. Clicked, not Return: XCTest took 5 s to send a Return there,
+        // a click takes under one.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        if panel.exists { typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "open panel closes", file: file, line: line)
+        if panel.exists { panel.buttons["OKButton"].click() }
+        XCTAssertTrue(panel.disappears(timeout: 5), "open panel closes", file: file, line: line)
     }
 
     func unlock(password: String = TestDatabase.password, file: StaticString = #filePath, line: UInt = #line) {
         let field = element("unlock.password")
-        XCTAssertTrue(field.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(field.appears(timeout: 10), file: file, line: line)
         // Focusing a password field opens macOS's password AutoFill popup
         // (Passwords and any installed provider). It takes keystrokes, and a
         // key or Return there picks a provider, whose UI then takes over.
@@ -177,7 +178,7 @@ extension XCUIApplication {
                     file: StaticString = #filePath, line: UInt = #line) {
         let titleField = element("editor.title")
         let commit = element("editor.commit")
-        XCTAssertTrue(commit.waitForExistence(timeout: 10), "entry editor", file: file, line: line)
+        XCTAssertTrue(commit.appears(timeout: 10), "entry editor", file: file, line: line)
         // The editor loads the entry asynchronously and replaces the form when
         // done; Add/Save is enabled from then on. Typing earlier could be lost.
         let deadline = Date().addingTimeInterval(10)
@@ -191,7 +192,7 @@ extension XCUIApplication {
             element(identifier).replaceText(value)
         }
         commit.click()
-        XCTAssertTrue(titleField.waitForNonExistence(timeout: 10), "editor closes", file: file, line: line)
+        XCTAssertTrue(titleField.disappears(timeout: 10), "editor closes", file: file, line: line)
     }
 }
 
@@ -199,6 +200,25 @@ extension XCUIApplication {
 extension XCUIElement {
     /// A text element's text: SwiftUI puts it in the label or the value.
     var shownText: String { "\(label) \((value as? String) ?? "")" }
+
+    /// Whether the element exists within `timeout`. Use this, not
+    /// `waitForExistence`: when the element isn't there at once, XCTest's
+    /// wait checks again only after about a second, so a sheet that is up
+    /// in 50 ms costs a second. This checks every 0.1 s.
+    func appears(timeout: TimeInterval) -> Bool { poll(timeout) { $0.exists } }
+
+    /// Whether the element is gone within `timeout`; `waitForNonExistence`
+    /// waits as `waitForExistence` does (see `appears`).
+    func disappears(timeout: TimeInterval) -> Bool { poll(timeout) { !$0.exists } }
+
+    private func poll(_ timeout: TimeInterval, until condition: (XCUIElement) -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if condition(self) { return true }
+            if Date() >= deadline { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+    }
 
     /// Replaces a text field's contents: clears it with Delete and Forward
     /// Delete, then pastes. Pasting is one event: typed text raced the Go to
