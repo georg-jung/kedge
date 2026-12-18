@@ -84,7 +84,7 @@ final class DatabaseDocument {
     /// or written is copied there (M2 spike: the last one wins). nil keeps
     /// no copy.
     var autoFillCache: (any AutoFillStore)?
-    /// Told when this document unlocks. Tests set their own.
+    /// Told when this document unlocks and locks. Tests set their own.
     @ObservationIgnored var idleLock = IdleLock.shared
 
     /// Open documents, for the quit guard and Lock All.
@@ -270,6 +270,7 @@ final class DatabaseDocument {
         snapshot = nil
         baseVersion = nil
         phase = .locked
+        idleLock.databaseLocked()
     }
 
     /// Throws away changes that couldn't be saved by locking.

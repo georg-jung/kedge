@@ -69,9 +69,9 @@ final class KedgeUITests: XCTestCase {
     /// Mac's real idle time; only the time to wait is shortened).
     func testLocksWhenNotUsed() async throws {
         let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
-        let app = launchUnlocked(db, arguments: ["-KedgeUITestIdleTimeout", "5"])
+        let app = launchUnlocked(db, arguments: ["-KedgeUITestIdleTimeout", "15"])
         defer { app.terminate() }
-        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 30))
+        XCTAssertTrue(app.element("unlock.password").waitForExistence(timeout: 45))
         XCTAssertFalse(app.element("entries").exists)
     }
 

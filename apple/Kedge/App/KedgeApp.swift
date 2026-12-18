@@ -100,6 +100,9 @@ struct KedgeCommands: Commands {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Told when Kedge becomes or stops being the active app. Tests set their own.
+    var idleLock = IdleLock.shared
+
     // Quick Look copies of attachments, left by a quit or crash during a preview.
     func applicationDidFinishLaunching(_ notification: Notification) {
         AttachmentFiles.removeTemporaryCopies()
@@ -124,13 +127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// synced volumes). Cheap when nothing changed: one read and a hash.
     /// First, lock what is due: a locked database isn't read.
     func applicationDidBecomeActive(_ notification: Notification) {
-        IdleLock.shared.appBecameActive()
+        idleLock.appBecameActive()
         for document in DatabaseDocument.openDocuments.values {
             Task { await document.reloadIfChanged() }
         }
     }
 
-    func applicationDidResignActive(_ notification: Notification) { IdleLock.shared.appResignedActive() }
+    func applicationDidResignActive(_ notification: Notification) { idleLock.appResignedActive() }
 
     /// Don't quit while a database has changes that couldn't be saved.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

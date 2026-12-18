@@ -111,7 +111,7 @@ struct EntryDetailView: View {
                                             .accessibilityLabel(shown.id)
                                             .accessibilityIdentifier("detail.inlinePreview")
                                     }
-                                Button { Task { await save(attachment) } } label: { Label("Save As…", systemImage: "square.and.arrow.down") }
+                                Button { save(attachment) } label: { Label("Save As…", systemImage: "square.and.arrow.down") }
                                     .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)
                                     .help("Save As…")
@@ -224,11 +224,15 @@ struct EntryDetailView: View {
         }
     }
 
-    private func save(_ attachment: AttachmentRecord) async {
-        guard let url = FilePanels.chooseAttachmentLocation(suggestedName: attachment.name),
-              let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
-        do { try AttachmentFiles.write(bytes, to: url) }
-        catch { document.error = error.localizedDescription }
+    /// The panel comes before the task: a modal panel inside one holds up
+    /// every other task, such as a save that a lock is waiting for.
+    private func save(_ attachment: AttachmentRecord) {
+        guard let url = FilePanels.chooseAttachmentLocation(suggestedName: attachment.name) else { return }
+        Task {
+            guard let bytes = await document.attachment(attachment.name, of: entry.uuid, version: version) else { return }
+            do { try AttachmentFiles.write(bytes, to: url) }
+            catch { document.error = error.localizedDescription }
+        }
     }
 
     /// A modal panel, like the app's other panels: no menu command can

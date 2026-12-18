@@ -52,8 +52,8 @@ enum IdleTimeout: String, CaseIterable, Identifiable {
 
 /// Locks all databases when Kedge hasn't been used for the time set in
 /// Settings. While Kedge is the active app, any input on the Mac counts as
-/// using it (so VoiceOver's commands, menus and Open panels do, too); once
-/// another app is active, nothing does.
+/// using it (so VoiceOver's commands, menus and Open panels do, too); while
+/// another app is, nothing does. Unlocking a database always counts.
 ///
 /// No polling: one timer, only while a database is unlocked, set for the
 /// earliest moment the lock can be due. If Kedge was used meanwhile, it is
@@ -72,8 +72,11 @@ final class IdleLock {
     private let systemIdle: () -> Duration
     private let now: () -> ContinuousClock.Instant
 
-    /// When another app became active; nil while Kedge is.
-    private var inactiveSince: ContinuousClock.Instant?
+    /// Whether Kedge is the active app, as far as it was told.
+    private var isActive = false
+    /// The last use known for sure. While Kedge is active, the Mac's last
+    /// input can be a later one.
+    private var lastUse: ContinuousClock.Instant
     private var timer: (any DispatchSourceTimer)?
     /// How long the running timer was set for; nil if none runs. For tests.
     private(set) var timerDelay: Duration?
@@ -87,18 +90,15 @@ final class IdleLock {
         self.documents = documents
         self.systemIdle = systemIdle
         self.now = now
-        inactiveSince = now() // until the app reports that it is active
+        lastUse = now()
     }
 
     /// Locks if that is due, else sets the timer for when it can be. Call it
     /// when the setting changes.
     func check() {
-        timer?.cancel()
-        timer = nil
-        timerDelay = nil
+        stopTimer()
         guard let timeout = timeout(), anyUnlocked else { return }
-        let idle = inactiveSince.map { now() - $0 } ?? systemIdle()
-        var remaining = timeout - idle
+        var remaining = timeout - unused
         if remaining <= .zero {
             DatabaseDocument.lockAll(documents())
             // What couldn't lock (a save failed, an editor is open) is
@@ -110,32 +110,61 @@ final class IdleLock {
     }
 
     func databaseUnlocked() {
-        if inactiveSince != nil { inactiveSince = now() } // it was used just now
+        lastUse = now()
         check()
     }
 
+    func databaseLocked() {
+        if !anyUnlocked { stopTimer() }
+    }
+
+    /// Losing focus isn't use: another app can come to the front by itself.
     func appResignedActive() {
-        inactiveSince = now()
+        lastUse = now() - unused
+        isActive = false
         check()
     }
 
     /// Checks before coming back counts as use: the timer may be late.
     func appBecameActive() {
         check()
-        inactiveSince = nil
+        isActive = true
+    }
+
+    /// How long Kedge hasn't been used.
+    private var unused: Duration {
+        let sinceLastUse = now() - lastUse
+        return isActive ? min(sinceLastUse, systemIdle()) : sinceLastUse
     }
 
     private var anyUnlocked: Bool { documents().contains { $0.phase != .locked } }
 
-    /// Strict: App Nap would otherwise delay the timer while Kedge is in the
-    /// background, which is when it matters most.
     private func startTimer(_ delay: Duration) {
-        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
-        timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.check() } }
+        let timer = Self.makeTimer { [weak self] in self?.check() }
         timer.schedule(deadline: .now() + delay / .seconds(1), leeway: .milliseconds(500))
         timer.activate()
         self.timer = timer
         timerDelay = delay
+    }
+
+    private func stopTimer() {
+        timer?.cancel()
+        timer = nil
+        timerDelay = nil
+    }
+
+    /// Strict: App Nap could otherwise delay the timer while Kedge is in the
+    /// background, which is when it matters most. And not on the main queue,
+    /// which stands still while a task on it shows a modal panel; the main
+    /// run loop goes on.
+    private nonisolated static func makeTimer(_ action: @escaping @MainActor @Sendable () -> Void) -> any DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .utility))
+        timer.setEventHandler {
+            let main = CFRunLoopGetMain()
+            CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) { MainActor.assumeIsolated(action) }
+            CFRunLoopWakeUp(main)
+        }
+        return timer
     }
 
     /// Since the last keyboard, mouse or trackpad input to any app, remote

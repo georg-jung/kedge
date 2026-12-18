@@ -394,4 +394,22 @@ struct LayoutTests {
         expectFormFits(hosted, "settings")
         expectApart(["settings.idleLock", "settings.idleLockNote"], in: hosted)
     }
+
+    /// Another choice applies at once, not when the timer set for the old
+    /// one fires.
+    @Test func aChangedIdleTimeAppliesAtOnce() async throws {
+        let name = "KedgeLayoutTests-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let document = try await unlockedDocument()
+        let lock = IdleLock(timeout: { IdleTimeout.stored(in: store).duration }, documents: { [document] })
+        lock.databaseUnlocked()
+        let before = try #require(lock.timerDelay)
+        #expect(before > .seconds(14 * 60))
+        let hosted = await HostedView(SettingsView(idleLock: lock).defaultAppStorage(store), size: .minimumHeight)
+        defer { hosted.close() }
+        store.set(IdleTimeout.fiveMinutes.rawValue, forKey: IdleTimeout.defaultsKey)
+        #expect(await hosted.wait { lock.timerDelay.map { $0 <= .seconds(5 * 60) } ?? false })
+        document.lock()
+    }
 }

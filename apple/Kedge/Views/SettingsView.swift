@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The Settings window (⌘,).
 struct SettingsView: View {
+    /// Told about another choice. Tests pass their own.
+    var idleLock = IdleLock.shared
     @AppStorage(IdleTimeout.defaultsKey) private var idleTimeout = IdleTimeout.standard
 
     var body: some View {
@@ -30,6 +32,6 @@ struct SettingsView: View {
         .frame(width: 520)
         // As tall as its rows, so the window fits them instead of scrolling.
         .fixedSize(horizontal: false, vertical: true)
-        .onChange(of: idleTimeout) { IdleLock.shared.check() }
+        .onChange(of: idleTimeout) { idleLock.check() }
     }
 }

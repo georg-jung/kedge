@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-import Foundation
+import AppKit
 import KedgeCore
 import SwiftUI
 import Testing
@@ -129,6 +129,31 @@ import Testing
         #expect(document.phase == .locked)
     }
 
+    /// Another app coming to the front by itself isn't use either: the time
+    /// already unused still counts, however often it happens.
+    @Test func losingFocusDoesNotStartTheTimeAnew() async throws {
+        let (world, document, _) = try await activeWorld()
+        world.pass(200)
+        world.lock.appResignedActive()
+        #expect(world.lock.timerDelay == .seconds(100))
+        world.pass(50)
+        world.lock.appBecameActive()
+        world.pass(40)
+        world.lock.appResignedActive()
+        #expect(document.phase == .unlocked && world.lock.timerDelay == .seconds(10))
+        world.pass(10)
+        world.lock.check()
+        #expect(document.phase == .locked)
+    }
+
+    /// Nor does it call off a lock that is due already (a late timer).
+    @Test func losingFocusWhenTheLockIsDueLocks() async throws {
+        let (world, document, _) = try await activeWorld()
+        world.pass(301)
+        world.lock.appResignedActive()
+        #expect(document.phase == .locked)
+    }
+
     /// Coming back in time counts as use; too late, with the timer late too
     /// (App Nap), locks before anything is shown.
     @Test func comingBackLocksOnlyWhenItIsTooLate() async throws {
@@ -149,11 +174,11 @@ import Testing
         #expect(document.phase == .locked)
     }
 
-    /// A slow unlock finishing after the user went to another app isn't
-    /// undone at once, however long Kedge was in the background.
-    @Test func unlockingCountsAsUse() async throws {
+    /// A slow unlock isn't undone at once, however long ago the last input
+    /// was, whether or not Kedge is still the active app.
+    @Test(arguments: [true, false]) func unlockingCountsAsUse(active: Bool) async throws {
         let world = World()
-        world.lock.appResignedActive()
+        if active { world.lock.appBecameActive() } else { world.lock.appResignedActive() }
         world.pass(1000)
         let (document, _) = try await unlocked(in: world)
         #expect(document.phase == .unlocked && world.lock.timerDelay == .seconds(300))
@@ -179,10 +204,29 @@ import Testing
     }
 
     @Test func noTimerWhileEverythingIsLocked() async throws {
-        let (world, document, _) = try await activeWorld()
-        document.lock()
-        world.lock.check()
+        let (world, first, _) = try await activeWorld()
+        let (second, _) = try await unlocked(in: world)
+        first.lock()
+        #expect(world.lock.timerDelay != nil)
+        second.lock()
         #expect(world.lock.timerDelay == nil)
+    }
+
+    /// The app delegate reports both switches.
+    @Test func theAppDelegateReportsSwitchingApps() async throws {
+        let (world, document, _) = try await activeWorld()
+        let delegate = AppDelegate()
+        delegate.idleLock = world.lock
+        world.pass(10)
+        world.input()
+        delegate.applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
+        world.pass(100)
+        world.input() // in the other app
+        world.lock.check()
+        #expect(world.lock.timerDelay == .seconds(200))
+        delegate.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        world.lock.check()
+        #expect(document.phase == .unlocked && world.lock.timerDelay == .seconds(300))
     }
 
     /// Changes that can't be saved aren't lost: the database stays unlocked,
@@ -211,6 +255,7 @@ import Testing
         world.timeout = nil
         let (document, _) = try await unlocked(in: world)
         let lock = IdleLock(timeout: { .milliseconds(50) }, documents: { world.documents })
+        defer { withExtendedLifetime(lock) {} } // its timer doesn't keep it
         lock.databaseUnlocked()
         #expect(document.phase == .unlocked)
         let deadline = ContinuousClock.now + .seconds(20)
@@ -218,6 +263,29 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(document.phase == .locked)
+    }
+
+    /// Also under a modal panel opened from a task (the quit alert), which
+    /// holds up the main queue.
+    @Test func theTimerLocksUnderAModalPanel() async throws {
+        let world = World()
+        world.timeout = nil
+        let (document, _) = try await unlocked(in: world)
+        let lock = IdleLock(timeout: { .milliseconds(50) }, documents: { world.documents })
+        defer { withExtendedLifetime(lock) {} }
+        lock.databaseUnlocked()
+        await Task { Self.runModalLoop(until: { document.phase == .locked }) }.value
+        #expect(document.phase == .locked)
+    }
+
+    /// What runModal() does, without a panel: at most 5 s.
+    private static func runModalLoop(until done: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while !done(), Date() < deadline {
+            _ = RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        // Checked here: once the task ends, the main queue moves on.
+        #expect(done(), "not locked while the modal loop ran")
     }
 
     /// The Mac's own idle time can be read, and it passes.
