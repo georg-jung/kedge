@@ -502,6 +502,9 @@ final class KedgeUITests: XCTestCase {
         let idleLock = app.element("settings.idleLock")
         XCTAssertTrue(idleLock.waitForExistence(timeout: 5))
         try app.auditAccessibility("settings")
+        idleLock.click() // the audit ignores that it reports no action
+        XCTAssertTrue(app.menuItems["5 Minutes"].waitForExistence(timeout: 5), "the picker's menu opens")
+        app.typeKey(.escape, modifierFlags: [])
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(idleLock.waitForNonExistence(timeout: 5))
 
