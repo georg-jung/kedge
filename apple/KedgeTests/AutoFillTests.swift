@@ -16,14 +16,13 @@ private func temporaryCache() throws -> (AutoFillCache, URL) {
 }
 
 /// A database with these entries (title, user, password, URL), saved.
-private func database(_ entries: [(String, String, String, String)], deleting deleted: [String] = [],
-                      protectingUserNames protectUser: Bool = false) async throws -> Data {
+private func database(_ entries: [(String, String, String, String)], deleting deleted: [String] = []) async throws -> Data {
     let session = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf)
     let root = try await session.snapshot().rootGroup
     for (title, user, pass, url) in entries {
         try await session.apply(.addEntry(group: root, changes: EntryChanges(fields: [
             StandardField.title: FieldValue(title),
-            StandardField.userName: FieldValue(user, protected: protectUser ? true : nil),
+            StandardField.userName: FieldValue(user),
             StandardField.password: FieldValue(pass, protected: true),
             StandardField.url: FieldValue(url),
         ])))
@@ -41,6 +40,15 @@ private func database(_ entries: [(String, String, String, String)], deleting de
 /// with 1 MiB.
 private func duplicateUuidsDatabase() throws -> Data {
     let url = try #require(Bundle(for: MemorySource.self).url(forResource: "duplicate-uuids", withExtension: "kdbx"))
+    return try Data(contentsOf: url)
+}
+
+/// Fixtures/protected-username.kdbx: KeePass's "protect user name" setting on,
+/// one entry (GitHub, octocat, s3cret, https://github.com). Written with
+/// KeePassLib, which decides on save from that setting whether UserName is
+/// protected; Kedge can't set it. Password "correct horse", Argon2id with 1 MiB.
+private func protectedUserNameDatabase() throws -> Data {
+    let url = try #require(Bundle(for: MemorySource.self).url(forResource: "protected-username", withExtension: "kdbx"))
     return try Data(contentsOf: url)
 }
 
@@ -171,8 +179,7 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
     @Test func protectedUserNameIsFetchedForFill() async throws {
         let (cache, dir) = try temporaryCache()
         defer { try? FileManager.default.removeItem(at: dir) }
-        try await cache.store(try await database([("GitHub", "octocat", "s3cret", "https://github.com")],
-                                                 protectingUserNames: true), name: "Vault")
+        try await cache.store(try protectedUserNameDatabase(), name: "Vault")
         let model = AutoFillModel(cache: cache, sites: ["https://github.com/login"])
         await model.load()
         await model.unlock(password: password)
