@@ -40,6 +40,22 @@ private func withOptionalBytes<R>(_ bytes: SecureBytes?, _ body: (UnsafeRawBuffe
     return try bytes.withUnsafeBytes { try body($0) }
 }
 
+/// A database's transformed key (the KDF's output) for one set of KDF
+/// parameters, salt included, and the id of those parameters. Quick unlock
+/// caches it to open that version of the file again without the KDF
+/// (docs/architecture.md §4.2).
+public struct TransformedKey: Sendable {
+    /// SHA-256 of the KDF parameters: what `DatabaseSession.kdfID(of:)` gives
+    /// for the file this key opens.
+    public let kdfID: Data
+    public let key: SecureBytes
+
+    public init(kdfID: Data, key: SecureBytes) {
+        self.kdfID = kdfID
+        self.key = key
+    }
+}
+
 /// One open database: a KeePassLib `PwDatabase` inside the engine.
 ///
 /// An actor, so engine calls never run on the main thread. Opening, saving
@@ -51,9 +67,14 @@ public actor DatabaseSession {
 
     private let storage: Handle
     private var handle: OpaquePointer { storage.raw }
+    /// Opened with a transformed key: it reads, but `apply`, `save`, `merge`
+    /// and `reload` throw `.readOnly`. Editing needs a session opened with the
+    /// composite key.
+    public nonisolated let isReadOnly: Bool
 
-    private init(handle: OpaquePointer) {
+    private init(handle: OpaquePointer, readOnly: Bool = false) {
         storage = Handle(raw: handle)
+        isReadOnly = readOnly
     }
 
     deinit {
@@ -75,6 +96,35 @@ public actor DatabaseSession {
             }
         }
         return DatabaseSession(handle: try unwrap(db))
+    }
+
+    /// Opens with a transformed key from an earlier session's
+    /// `transformedKey()`, without running the KDF. The session is read-only.
+    /// Throws `.invalidKey` if the key doesn't open this file, e.g. because
+    /// it was saved since (every save gives it a new salt).
+    public static func open(_ data: Data, transformedKey: SecureBytes) async throws -> DatabaseSession {
+        try checkABI()
+        var db: OpaquePointer?
+        try data.withUnsafeBytes { bytes in
+            try transformedKey.withUnsafeBytes { key in
+                try call { err in
+                    kedge_db_open_transformed(bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count),
+                                              key.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(key.count), &db, err)
+                }
+            }
+        }
+        return DatabaseSession(handle: try unwrap(db), readOnly: true)
+    }
+
+    /// The id of a database file's KDF parameters, salt included: its
+    /// transformed key is cached under it. Reads only the file's header.
+    public static func kdfID(of data: Data) throws -> Data {
+        try checkABI()
+        return try data.withUnsafeBytes { bytes in
+            try callReturningData { out, err in
+                kedge_db_kdf_id(bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), Int64(bytes.count), out, err)
+            }
+        }
     }
 
     /// Creates a new, empty database. Nothing is written anywhere until you
@@ -169,6 +219,16 @@ public actor DatabaseSession {
         }
     }
 
+    /// The transformed key for the database's current KDF parameters, to
+    /// cache for quick unlock: known after opening, after each save and after
+    /// a reload. Throws `.notFound` after `create`, until the next save, and
+    /// possibly after `merge` (of a version with other KDF parameters) or a
+    /// failed `reload`.
+    public func transformedKey() throws -> TransformedKey {
+        let (id, key) = try callReturningDataAndSecret { id, key, err in kedge_db_transformed_key(handle, id, key, err) }
+        return TransformedKey(kdfID: id, key: key)
+    }
+
     // MARK: - Plumbing
 
     private static let encoder: JSONEncoder = {
@@ -226,4 +286,19 @@ private func callReturningSecret(
     defer { kedge_buffer_free(&out) } // zeroes the engine's copy
     try call { err in body(&out, err) }
     return SecureBytes(copying: UnsafeRawBufferPointer(start: out.data, count: Int(out.length)))
+}
+
+private func callReturningDataAndSecret(
+    _ body: (UnsafeMutablePointer<kedge_buffer>, UnsafeMutablePointer<kedge_buffer>, UnsafeMutablePointer<kedge_buffer>) -> Int32
+) throws -> (Data, SecureBytes) {
+    var data = kedge_buffer(data: nil, length: 0)
+    var secret = kedge_buffer(data: nil, length: 0)
+    defer {
+        kedge_buffer_free(&data)
+        kedge_buffer_free(&secret) // zeroes the engine's copy
+    }
+    try call { err in body(&data, &secret, err) }
+    guard let bytes = data.data else { throw EngineError.internal("Engine returned no data.") }
+    return (Data(bytes: bytes, count: Int(data.length)),
+            SecureBytes(copying: UnsafeRawBufferPointer(start: secret.data, count: Int(secret.length))))
 }

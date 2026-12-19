@@ -43,6 +43,34 @@ public static unsafe class Exports
         });
     }
 
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_open_transformed")]
+    public static int OpenTransformed(byte* data, long length, byte* transformedKey, long keyLength, IntPtr* outDb, KedgeBuffer* outError)
+    {
+        return Guard(outError, () =>
+        {
+            if (outDb == null) throw Arg("NULL argument.");
+            *outDb = IntPtr.Zero;
+            Session s = Session.OpenTransformed(Span(data, length), Span(transformedKey, keyLength));
+            *outDb = GCHandle.ToIntPtr(GCHandle.Alloc(s));
+        });
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_kdf_id")]
+    public static int KdfId(byte* data, long length, KedgeBuffer* outId, KedgeBuffer* outError)
+        => Guard(outError, () => { NonNull(outId); Return(outId, Session.KdfId(Span(data, length))); });
+
+    [UnmanagedCallersOnly(EntryPoint = "kedge_db_transformed_key")]
+    public static int TransformedKey(IntPtr db, KedgeBuffer* outKdfId, KedgeBuffer* outKey, KedgeBuffer* outError)
+        => Guard(outError, () =>
+        {
+            NonNull(outKdfId);
+            NonNull(outKey);
+            (byte[] id, byte[] key) = Get(db).TransformedKey();
+            ReturnSecret(outKey, key); // first: it zeroes key, also when it fails
+            try { Return(outKdfId, id); }
+            catch { FreeBuffer(outKey); throw; }
+        });
+
     [UnmanagedCallersOnly(EntryPoint = "kedge_db_create")]
     public static int Create(KedgeKey* key, byte* optionsJson, long optionsLength, IntPtr* outDb, KedgeBuffer* outError)
     {

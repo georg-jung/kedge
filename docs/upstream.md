@@ -56,13 +56,11 @@ Tracked in the commit log. This summary is kept current by hand:
 | AOT-safe platform detection in NativeLib | `RuntimeInformation` instead of spawning `uname` (slow, sandbox-hostile) |
 | read and write XML key files without XmlSerializer | `XmlSerializer` is not AOT-compatible; implementation lives in `engine/src/KeePassLib/Compat/KfxFileXml.cs` |
 | use Kedge's statically linked libargon2 | `Argon2Kdf` calls the libargon2 linked into Kedge's AOT builds instead of looking for a shared library; managed fallback as upstream. Import in `engine/src/KeePassLib/Compat/NativeArgon2.cs` |
+| open with a precomputed transformed key | `CompositeKey` remembers the last transformed key with its KDF parameters and can be made from one alone, for read-only quick unlock; such a key throws for other parameters, so it can't save (docs/architecture.md §4.2) |
 
 libargon2 itself is not part of KeePassLib. It is vendored unmodified in `engine/native/argon2/` (version and source in `VERSION`) and used under CC0 1.0.
 
 Outside upstream, `engine/src/KeePassLib/KeePassLib.csproj` excludes `Translation/*`, `Utility/GfxUtil.cs`, `Utility/MessageService.cs` and `Utility/MonoWorkarounds.cs`. Headless stand-ins for the last two live in `engine/src/KeePassLib/Compat/`.
-
-### Planned (later milestones)
-- **M4:** open with a precomputed transformed key (read-only quick unlock, and read it after full open/save to refresh the cache).
 
 ### Reference: Keepass2Android
 Keepass2Android maintains a fork of KeePassLib for Android. We don't use it, but it maps the platform-specific areas well: System.Drawing (custom icons), DPAPI (`KcpUserAccount`), `IOConnection`, WinForms/native workarounds, and Argon2 through native code.

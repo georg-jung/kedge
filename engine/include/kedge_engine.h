@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 5
+#define KEDGE_ABI_VERSION 6
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -44,6 +44,7 @@ typedef enum kedge_status {
     KEDGE_E_NOT_FOUND   = 4,  /* entry/group/field does not exist */
     KEDGE_E_COMMAND     = 5,  /* the command in kedge_db_apply could not be executed */
     KEDGE_E_DIFFERENT_DATABASE = 6, /* kedge_db_merge: the other file is another database */
+    KEDGE_E_READ_ONLY   = 7,  /* the session was opened with a transformed key (see below) */
     KEDGE_E_INTERNAL    = 99
 } kedge_status;
 
@@ -78,6 +79,48 @@ int32_t kedge_abi_version(void);
 /* Decrypts and parses a KDBX (3.1 or 4.x) file. */
 int32_t kedge_db_open(const uint8_t *data, int64_t length, const kedge_key *key,
                       kedge_db *out_db, kedge_buffer *out_error);
+
+/*
+ * Quick unlock (docs/architecture.md §4.2). The KDF turns the composite key
+ * into a 32-byte transformed key, which with the file's master seed gives
+ * its encryption keys. The host may cache it (Kedge: in the keychain,
+ * behind Touch ID) to open the same file again without running the KDF.
+ * It belongs to the KDF parameters, salt included, and every save
+ * randomizes the salt, so a cached key opens only the version it was made
+ * for.
+ */
+
+/* Identifies the KDF parameters of a database file, salt included: the id
+ * its transformed key is cached under (32 bytes, SHA-256). Reads only the
+ * outer header and needs no key. */
+int32_t kedge_db_kdf_id(const uint8_t *data, int64_t length, kedge_buffer *out_id,
+                        kedge_buffer *out_error);
+
+/*
+ * Opens a database with a transformed key (32 bytes), without running the
+ * KDF. KEDGE_E_KEY if it doesn't open this file (a wrong key, or a key for
+ * other KDF parameters). The session is read-only: kedge_db_apply,
+ * kedge_db_save and kedge_db_merge fail with KEDGE_E_READ_ONLY. To edit,
+ * open the file with its composite key instead. kedge_db_reload fails with
+ * KEDGE_E_READ_ONLY too: a version saved since has a new salt, which the
+ * key doesn't open. Duplicate UUIDs are repaired in memory only: the
+ * snapshot doesn't say modified.
+ */
+int32_t kedge_db_open_transformed(const uint8_t *data, int64_t length,
+                                  const uint8_t *transformed_key, int64_t key_length,
+                                  kedge_db *out_db, kedge_buffer *out_error);
+
+/*
+ * The transformed key for the database's current KDF parameters, and their
+ * id (as kedge_db_kdf_id gives it for the saved file): to refresh the
+ * cache. Known after kedge_db_open, after each kedge_db_save and after
+ * kedge_db_reload; KEDGE_E_NOT_FOUND after kedge_db_create until the next
+ * save, and possibly after kedge_db_merge (of a version with other KDF
+ * parameters) or a failed kedge_db_reload. Free out_key with
+ * kedge_buffer_free, which zeroes it.
+ */
+int32_t kedge_db_transformed_key(kedge_db db, kedge_buffer *out_kdf_id,
+                                 kedge_buffer *out_key, kedge_buffer *out_error);
 
 /*
  * Creates a new, empty database. options_json may be NULL or

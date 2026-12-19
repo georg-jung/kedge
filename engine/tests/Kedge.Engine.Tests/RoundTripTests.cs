@@ -231,9 +231,6 @@ public class RoundTripTests
         await Assert.That(snap.Database.Modified).IsTrue();
     }
 
-    private static string StripSettingsChanged(string xml)
-        => System.Text.RegularExpressions.Regex.Replace(xml, "<SettingsChanged>[^<]*</SettingsChanged>", "<SettingsChanged/>");
-
     private static byte[] KfxBytes(ulong version, byte[] key)
     {
         using var ms = new MemoryStream();
