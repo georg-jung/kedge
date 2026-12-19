@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change to this header or to the JSON schemas. */
-#define KEDGE_ABI_VERSION 6
+#define KEDGE_ABI_VERSION 7
 
 typedef enum kedge_status {
     KEDGE_OK            = 0,
@@ -156,18 +156,22 @@ int32_t kedge_db_history(kedge_db db, const char *entry_uuid,
 /*
  * Applies ONE mutation. Request: a single command object with an "op"
  * discriminator: {"op":"addEntry","group":uuid,"changes":{...}},
- * {"op":"updateEntry","uuid":...,"changes":{...}}, {"op":"deleteEntry","uuid":...},
+ * {"op":"updateEntry","uuid":...,"changes":{...}}, {"op":"deleteEntry","uuid":...,"permanently":bool?},
  * {"op":"moveEntry","uuid":...,"group":...}, {"op":"addGroup","parent":...,"name":...},
  * {"op":"renameGroup","uuid":...,"name":...}, {"op":"moveGroup","uuid":...,"parent":...},
- * {"op":"deleteGroup","uuid":...} or {"op":"restoreEntry","uuid":...,"version":n}
+ * {"op":"deleteGroup","uuid":...,"permanently":bool?} or {"op":"restoreEntry","uuid":...,"version":n}
  * (n indexes the history as kedge_db_history lists it; the current state
  * goes into the history first, as KeePass's Restore does). Response: {"created":"<uuid>" (addEntry and
  * addGroup only), "changed":bool}; changed is false for a no-op (an edit that
- * changes nothing, a move to where the item is), which then also doesn't mark
+ * changes nothing, a move to where the item is, an unconfirmed delete that
+ * can't go to the recycle bin), which then also doesn't mark
  * the database modified. A failed
  * command changes nothing: the engine
- * validates everything before its first mutation. Deletion follows KeePass's
- * recycle bin rules. Field values in "changes" are plain strings:
+ * validates everything before its first mutation. A delete moves the item to
+ * the recycle bin, as KeePass does; with "permanently":true (the user
+ * confirmed it) it deletes for good, wherever the item is. Without it, a
+ * delete where the item is in the bin or the bin is off changes nothing.
+ * Field values in "changes" are plain strings:
  * {"fields":{"Password":{"value":"...","protected":bool?}}}. Attachments are
  * base64: {"attachments":{"name":"<base64>"},"removeAttachments":["name"]};
  * one with an existing name replaces it. Tags are normalized like KeePass

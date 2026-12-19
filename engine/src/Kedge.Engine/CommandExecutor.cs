@@ -204,10 +204,9 @@ internal static class CommandExecutor
         bool onlyPermanent = !pd.RecycleBinEnabled
                              || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
         if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
-        bool permanent = c.Permanently;
 
         pgParent.Entries.Remove(pe);
-        if (permanent)
+        if (c.Permanently)
         {
             pd.DeletedObjects.Add(new PwDeletedObject(pe.Uuid, DateTime.UtcNow));
         }
@@ -295,9 +294,8 @@ internal static class CommandExecutor
                              || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
                                                           || pgRecycleBin.IsContainedIn(pg)));
         if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
-        bool permanent = c.Permanently;
-        if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
-        else if (!permanent)
+        if (!c.Permanently && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
+        else if (!c.Permanently)
         {
             // A new recycle bin goes at the top level: check against a stand-in
             // that holds the group, without taking it from its parent.
@@ -307,7 +305,7 @@ internal static class CommandExecutor
         }
 
         pgParent.Groups.Remove(pg);
-        if (permanent)
+        if (c.Permanently)
         {
             if (pgRecycleBin != null && (pg == pgRecycleBin || pgRecycleBin.IsContainedIn(pg)))
             {

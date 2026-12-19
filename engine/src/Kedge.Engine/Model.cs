@@ -276,5 +276,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 }

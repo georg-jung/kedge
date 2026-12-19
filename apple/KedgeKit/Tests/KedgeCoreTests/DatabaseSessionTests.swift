@@ -133,9 +133,8 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot() == before)
     }
 
-    /// History versions and their secrets, and restoring one.
-    /// A delete that would be permanent needs `permanently`: a repeated
-    /// delete of an entry now in the recycle bin changes nothing.
+    /// A delete that can't go to the recycle bin needs `permanently`: a
+    /// repeated delete of an item now in the bin changes nothing.
     @Test func permanentDeleteNeedsConfirmation() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
         let root = try await db.snapshot().rootGroup
@@ -145,8 +144,16 @@ private let key = CompositeKey(password: "pässwörd 🔑")
         #expect(try await db.snapshot().entries.contains { $0.uuid == entry })
         #expect(try await db.apply(.deleteEntry(entry, permanently: true)).changed)
         #expect(try await db.snapshot().entries.contains { $0.uuid == entry } == false)
+
+        let group = try #require(try await db.apply(.addGroup(parent: root, name: "G")).created)
+        #expect(try await db.apply(.deleteGroup(group)).changed)
+        #expect(try await db.apply(.deleteGroup(group)).changed == false)
+        #expect(try await db.snapshot().groups.contains { $0.uuid == group })
+        #expect(try await db.apply(.deleteGroup(group, permanently: true)).changed)
+        #expect(try await db.snapshot().groups.contains { $0.uuid == group } == false)
     }
 
+    /// History versions and their secrets, and restoring one.
     @Test func historyAndRestore() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
         let root = try await db.snapshot().rootGroup
