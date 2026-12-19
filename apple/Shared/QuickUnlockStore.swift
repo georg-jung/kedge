@@ -66,11 +66,13 @@ struct QuickUnlockLease: Codable, Equatable, Sendable {
 /// The Data Protection Keychain, in the app group's access group, so the
 /// AutoFill extension can read what the app stores. Each key is readable
 /// only with Touch ID, by the fingerprints enrolled when it was stored
-/// (`.biometryCurrentSet`), only on this Mac and while it is unlocked. The
-/// lease is in the item's generic attribute, which the access group protects
-/// from other apps, and which can be read without Touch ID.
+/// (`.biometryCurrentSet`), only on this Mac and while it is unlocked. Its
+/// lease is in a second item without Touch ID (macOS asks for Touch ID even
+/// to read a protected item's attributes), in the same access group, which
+/// protects it from other apps.
 struct KeychainQuickUnlockStore: QuickUnlockStore {
     static let service = "Kedge Quick Unlock"
+    static let leaseService = "Kedge Quick Unlock Lease"
 
     let accessGroup: String
     var now: @Sendable () -> Date = { Date() }
@@ -96,39 +98,48 @@ struct KeychainQuickUnlockStore: QuickUnlockStore {
         kdfID.map { String(format: "%02x", $0) }.joined()
     }
 
-    private var baseQuery: [String: Any] {
+    private func baseQuery(_ service: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: service,
             kSecAttrAccessGroup as String: accessGroup,
             kSecUseDataProtectionKeychain as String: true,
         ]
     }
 
-    private func query(_ kdfID: Data) -> [String: Any] {
-        var query = baseQuery
+    private func query(_ kdfID: Data, _ service: String = service) -> [String: Any] {
+        var query = baseQuery(service)
         query[kSecAttrAccount as String] = Self.account(kdfID)
         return query
+    }
+
+    /// The key and its lease.
+    private func delete(_ kdfID: Data) {
+        SecItemDelete(query(kdfID) as CFDictionary)
+        SecItemDelete(query(kdfID, Self.leaseService) as CFDictionary)
     }
 
     func hasKey(for kdfID: Data) async -> Bool {
         (try? await Self.offMain { lease(kdfID) != nil }) ?? false
     }
 
-    /// The item's lease, without Touch ID; nil, and the item removed, if it
-    /// is no longer valid.
+    /// The key's lease, never with a prompt; nil, and the key removed, if
+    /// it is missing or no longer valid.
     private func lease(_ kdfID: Data) -> QuickUnlockLease? {
-        var request = query(kdfID)
+        var request = query(kdfID, Self.leaseService)
         request[kSecReturnAttributes as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
-        // Attributes need no authentication: no Touch ID. (An LAContext that
-        // doesn't allow interaction makes the keychain refuse even them.)
+        // The lease item needs no authentication; should it ever, this fails
+        // instead of asking for Touch ID.
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        request[kSecUseAuthenticationContext as String] = context
         var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let attributes = result as? [String: Any] else { return nil }
-        guard let lease = QuickUnlockLease(encoded: attributes[kSecAttrGeneric as String] as? Data),
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        guard status == errSecSuccess, let attributes = result as? [String: Any],
+              let lease = QuickUnlockLease(encoded: attributes[kSecAttrGeneric as String] as? Data),
               lease.isValid(now: now(), bootSession: bootSession()) else {
-            SecItemDelete(query(kdfID) as CFDictionary)
+            delete(kdfID)
             return nil
         }
         return lease
@@ -159,7 +170,7 @@ struct KeychainQuickUnlockStore: QuickUnlockStore {
             case errSecItemNotFound:
                 // Fingerprints were added or removed since: `.biometryCurrentSet`
                 // makes the key unreadable. Clear it away.
-                SecItemDelete(query(kdfID) as CFDictionary)
+                delete(kdfID)
                 return nil
             default:
                 throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
@@ -181,23 +192,35 @@ struct KeychainQuickUnlockStore: QuickUnlockStore {
             // The keychain takes a Data: a copy that can't be wiped reliably
             // once it is in the dictionary. It is freed right after.
             let data = key.key.withUnsafeBytes { Data($0) }
+            delete(key.kdfID)
             var item = query(key.kdfID)
-            SecItemDelete(item as CFDictionary)
             item[kSecAttrAccessControl as String] = access
-            item[kSecAttrGeneric as String] = lease.encoded
             item[kSecAttrLabel as String] = Self.service
             item[kSecValueData as String] = data
-            let status = SecItemAdd(item as CFDictionary, nil)
-            guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+            var status = SecItemAdd(item as CFDictionary, nil)
+            if status == errSecSuccess {
+                var leaseItem = query(key.kdfID, Self.leaseService)
+                leaseItem[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                leaseItem[kSecAttrGeneric as String] = lease.encoded
+                leaseItem[kSecAttrLabel as String] = Self.leaseService
+                status = SecItemAdd(leaseItem as CFDictionary, nil)
+            }
+            guard status == errSecSuccess else {
+                delete(key.kdfID)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+            }
         }
     }
 
     func remove(kdfID: Data) async {
-        _ = try? await Self.offMain { SecItemDelete(query(kdfID) as CFDictionary) }
+        _ = try? await Self.offMain { delete(kdfID) }
     }
 
     func removeAll() async {
-        _ = try? await Self.offMain { SecItemDelete(baseQuery as CFDictionary) }
+        _ = try? await Self.offMain {
+            SecItemDelete(baseQuery(Self.service) as CFDictionary)
+            SecItemDelete(baseQuery(Self.leaseService) as CFDictionary)
+        }
     }
 
     /// Keychain calls block, while Touch ID asks for seconds: never on the

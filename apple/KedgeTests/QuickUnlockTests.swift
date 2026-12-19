@@ -673,6 +673,23 @@ struct KeychainQuickUnlockStoreTests {
         #expect(!(await store.hasKey(for: id)))
     }
 
+    /// The lease is a second item; without it, the key goes too.
+    @Test func aKeyWithoutItsLeaseIsRemoved() async throws {
+        let store = try #require(KeychainQuickUnlockStore.appGroup())
+        let id = randomID()
+        defer { Task { await store.remove(kdfID: id) } }
+        try await store.store(key(id), expiresAt: Date() + 60)
+        let account = id.map { String(format: "%02x", $0) }.joined()
+        func item(_ service: String) -> [String: Any] {
+            [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+             kSecAttrAccessGroup as String: store.accessGroup, kSecAttrAccount as String: account,
+             kSecUseDataProtectionKeychain as String: true]
+        }
+        #expect(SecItemDelete(item(KeychainQuickUnlockStore.leaseService) as CFDictionary) == errSecSuccess)
+        #expect(!(await store.hasKey(for: id)))
+        #expect(SecItemDelete(item(KeychainQuickUnlockStore.service) as CFDictionary) == errSecItemNotFound)
+    }
+
     @Test func storingReplacesAndRemovingRemoves() async throws {
         let store = try #require(KeychainQuickUnlockStore.appGroup())
         let id = randomID()
