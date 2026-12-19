@@ -212,4 +212,22 @@ public class GroupCommandTests
             await Assert.That(s.Snapshot().Groups.Count).IsEqualTo(groupsBefore);
         }
     }
+
+    /// Without a recycle bin, deleting creates one at the top level: a group
+    /// that fits at the top level but not one level below fails the same way.
+    [Test]
+    public async Task TooDeepDeleteWithoutRecycleBinFailsAndChangesNothing()
+    {
+        using Session s = Open();
+        Chain(s, 126);
+        string level1 = GroupId(s, "Level 1"); // at the top level, height 125
+        await Assert.That(s.Snapshot().Database.RecycleBinGroup).IsNull();
+        string before = Xml(s.Database);
+        int groupsBefore = s.Snapshot().Groups.Count;
+
+        var ex = Assert.Throws<EngineException>(() => s.Apply(new DeleteGroupCommand { Uuid = level1 }));
+        await Assert.That(ex.Status).IsEqualTo(EngineStatus.Command);
+        await Assert.That(Xml(s.Database)).IsEqualTo(before);
+        await Assert.That(s.Snapshot().Groups.Count).IsEqualTo(groupsBefore);
+    }
 }
