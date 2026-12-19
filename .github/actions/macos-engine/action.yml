@@ -1,0 +1,40 @@
+name: macOS engine library (Native AOT)
+description: Restores or builds build/engine/osx-arm64/libKedgeEngine.dylib and links build/engine/current.
+
+outputs:
+  cache-hit:
+    description: Whether the engine library was restored from cache.
+    value: ${{ steps.engine.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # The engine changes rarely: reuse the dylib while its sources are the
+    # same. Saved right after the build, so a failure later still keeps it.
+    - name: Restore engine
+      id: engine
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          build/engine/osx-arm64/libKedgeEngine.dylib
+          build/engine/osx-arm64/include
+        key: engine-osx-arm64-${{ hashFiles('engine/src/**', 'engine/upstream/**', 'engine/native/**', 'engine/include/**', 'engine/Directory.Build.*', 'scripts/build-engine.sh') }}
+    - uses: actions/setup-dotnet@v6
+      if: steps.engine.outputs.cache-hit != 'true'
+      with:
+        dotnet-version: 10.0.x
+    - name: Build engine library (osx-arm64, Native AOT)
+      if: steps.engine.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/build-engine.sh osx-arm64
+    - name: Save engine
+      if: steps.engine.outcome == 'success' && steps.engine.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          build/engine/osx-arm64/libKedgeEngine.dylib
+          build/engine/osx-arm64/include
+        key: ${{ steps.engine.outputs.cache-primary-key }}
+    - name: Link engine
+      shell: bash
+      run: ln -sfn osx-arm64 build/engine/current && ls -l build/engine/current/
