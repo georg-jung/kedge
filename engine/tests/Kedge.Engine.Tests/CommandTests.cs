@@ -164,6 +164,28 @@ public class CommandTests
         await Assert.That(Xml(s.Database)).IsEqualTo(before);
     }
 
+    /// <summary>
+    /// A confirmed permanent delete deletes for good, also where the item has
+    /// left the recycle bin since (another client restored it).
+    /// </summary>
+    [Test]
+    public async Task ConfirmedPermanentDeleteIsPermanentOutsideTheRecycleBin()
+    {
+        using Session s = Open();
+        string root = Entry(s, "Root Entry").Uuid;
+        string internet = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid;
+        string example = Entry(s, "Example").Uuid;
+
+        Run(s, new DeleteEntryCommand { Uuid = root, Permanently = true });
+        Run(s, new DeleteGroupCommand { Uuid = internet, Permanently = true });
+        SnapshotDto snap = s.Snapshot();
+        await Assert.That(snap.Database.RecycleBinGroup).IsNull(); // none was created
+        await Assert.That(snap.Entries.Any(e => e.Uuid == root || e.Uuid == example)).IsFalse();
+        await Assert.That(snap.Groups.Any(g => g.Uuid == internet)).IsFalse();
+        var deleted = s.Database.DeletedObjects.Select(d => d.Uuid.ToHexString()).ToHashSet();
+        await Assert.That(new[] { root, internet, example }.All(deleted.Contains)).IsTrue();
+    }
+
     [Test]
     public async Task TagsAreNormalizedLikeKeePass()
     {

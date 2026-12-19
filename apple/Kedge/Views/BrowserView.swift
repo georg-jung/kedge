@@ -203,8 +203,9 @@ struct BrowserView: View {
     }
 
     /// Moving to the recycle bin needs no confirmation (like the Trash);
-    /// permanent deletion does. Without it, the engine deletes nothing that
-    /// has become permanent since this snapshot (a second press, a reload).
+    /// permanent deletion does. The engine decides on its current state:
+    /// confirmed, it deletes for good; unconfirmed, never (a second press or
+    /// a reload may have put the item in the bin since this snapshot).
     private func delete(_ target: BrowserItem) {
         if index.deletesPermanently(target) { confirmDeletion = target } else { perform(target) }
     }

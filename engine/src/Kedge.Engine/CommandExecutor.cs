@@ -201,9 +201,10 @@ internal static class CommandExecutor
             ?? throw new EngineException(EngineStatus.Command, "Entry has no parent group.");
         PwGroup? pgRecycleBin = pd.RootGroup.FindGroup(pd.RecycleBinUuid, true);
 
-        bool permanent = !pd.RecycleBinEnabled
-                         || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
-        if (permanent && !c.Permanently) return new CommandResultDto { Changed = false };
+        bool onlyPermanent = !pd.RecycleBinEnabled
+                             || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
+        if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
+        bool permanent = c.Permanently;
 
         pgParent.Entries.Remove(pe);
         if (permanent)
@@ -290,10 +291,11 @@ internal static class CommandExecutor
             ?? throw new EngineException(EngineStatus.Command, "The root group cannot be deleted.");
         PwGroup? pgRecycleBin = pd.RootGroup.FindGroup(pd.RecycleBinUuid, true);
 
-        bool permanent = !pd.RecycleBinEnabled
-                         || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
-                                                      || pgRecycleBin.IsContainedIn(pg)));
-        if (permanent && !c.Permanently) return new CommandResultDto { Changed = false };
+        bool onlyPermanent = !pd.RecycleBinEnabled
+                             || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
+                                                          || pgRecycleBin.IsContainedIn(pg)));
+        if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
+        bool permanent = c.Permanently;
         if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
         else if (!permanent)
         {

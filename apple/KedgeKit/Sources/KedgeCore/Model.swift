@@ -179,10 +179,9 @@ public struct EntryChanges: Codable, Sendable, Equatable {
 
 /// One mutation for `DatabaseSession.apply(_:)`. The engine applies KeePass
 /// semantics: history backup and touch on edit; delete moves to the recycle
-/// bin, or deletes permanently (recorded for sync) if the recycle bin is
-/// disabled or the item is already in it, but only with `permanently` (the
-/// user confirmed it): otherwise such a delete changes nothing, as the
-/// confirmation was decided from an outdated snapshot; a move keeps the item's times
+/// bin, or with `permanently` (the user confirmed it) deletes for good,
+/// recorded for sync; without it, a delete where the item can't go to the
+/// bin (it's in it, or the bin is off) changes nothing; a move keeps the item's times
 /// except the location change, and moving out of the recycle bin restores.
 public enum DatabaseCommand: Encodable, Sendable, Equatable {
     case addEntry(group: ItemID, changes: EntryChanges = EntryChanges())

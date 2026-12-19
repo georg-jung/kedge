@@ -167,10 +167,11 @@ public sealed class DeleteEntryCommand : CommandDto
 {
     public required string Uuid { get; set; }
     /// <summary>
-    /// The user confirmed a permanent deletion. Without it, a delete that
-    /// would be permanent (in the recycle bin, or with the bin off) changes
-    /// nothing: the app asked from a snapshot in which it was still a move to
-    /// the bin, and a repeated delete or another client got there first.
+    /// The user confirmed a permanent deletion: delete for good, wherever the
+    /// item is now. Without it the item goes to the recycle bin, and where
+    /// that isn't possible (it's in the bin, or the bin is off) nothing
+    /// changes: the app decided from an outdated snapshot, after a repeated
+    /// delete or another client's change.
     /// </summary>
     public bool Permanently { get; set; }
 }
