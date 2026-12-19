@@ -41,6 +41,54 @@ namespace KeePassLib.Keys
 	{
 		private readonly List<IUserKey> m_lUserKeys = new List<IUserKey>();
 
+#if KEDGE
+		// KEDGE: the last transformed key (the KDF's output) and the KDF
+		// parameters it belongs to, salt included. A database can be opened
+		// with a transformed key alone, and the host reads it after opening
+		// or saving to refresh its cache (Kedge's quick unlock). Forgotten
+		// when the user keys change.
+		private byte[] m_pbKedgeKdfParams = null;
+		private ProtectedBinary m_pbKedgeKey32 = null;
+		private bool m_bKedgeTransformedOnly = false;
+
+		// KEDGE: a key that is only a transformed key, without user keys. It
+		// works for exactly these KDF parameters, so it opens that version of
+		// a database and nothing else. GenerateKey32 throws for any other
+		// parameters, so it can't encrypt a save, which randomizes the salt.
+		public static CompositeKey KedgeFromTransformedKey(KdfParameters p,
+			ProtectedBinary pbKey32)
+		{
+			if(p == null) throw new ArgumentNullException("p");
+			if(pbKey32 == null) throw new ArgumentNullException("pbKey32");
+			if(pbKey32.Length != 32) throw new ArgumentOutOfRangeException("pbKey32");
+
+			CompositeKey k = new CompositeKey();
+			k.m_pbKedgeKdfParams = KdfParameters.SerializeExt(p);
+			k.m_pbKedgeKey32 = pbKey32;
+			k.m_bKedgeTransformedOnly = true;
+			return k;
+		}
+
+		// KEDGE: the transformed key for these KDF parameters, if it is the
+		// last one derived (or the one given); otherwise null.
+		public ProtectedBinary KedgeGetTransformedKey(KdfParameters p)
+		{
+			if(p == null) throw new ArgumentNullException("p");
+			if(m_pbKedgeKey32 == null) return null;
+			if(!MemUtil.ArraysEqual(m_pbKedgeKdfParams,
+				KdfParameters.SerializeExt(p))) return null;
+			return m_pbKedgeKey32;
+		}
+
+		// KEDGE: other user keys make another key.
+		private void KedgeForget()
+		{
+			m_pbKedgeKdfParams = null;
+			m_pbKedgeKey32 = null;
+			m_bKedgeTransformedOnly = false;
+		}
+#endif
+
 		/// <summary>
 		/// List of all user keys contained in the current composite key.
 		/// </summary>
@@ -89,6 +137,9 @@ namespace KeePassLib.Keys
 			Debug.Assert(pKey != null); if(pKey == null) throw new ArgumentNullException("pKey");
 
 			m_lUserKeys.Add(pKey);
+#if KEDGE
+			KedgeForget();
+#endif
 		}
 
 		/// <summary>
@@ -101,7 +152,13 @@ namespace KeePassLib.Keys
 			Debug.Assert(pKey != null); if(pKey == null) throw new ArgumentNullException("pKey");
 
 			Debug.Assert(m_lUserKeys.IndexOf(pKey) >= 0);
+#if KEDGE
+			if(!m_lUserKeys.Remove(pKey)) return false;
+			KedgeForget();
+			return true;
+#else
 			return m_lUserKeys.Remove(pKey);
+#endif
 		}
 
 		/// <summary>
@@ -236,6 +293,17 @@ namespace KeePassLib.Keys
 		{
 			if(p == null) { Debug.Assert(false); throw new ArgumentNullException("p"); }
 
+#if KEDGE
+			// KEDGE: a transformed-only key has nothing to derive from: its
+			// key for its parameters, and nothing for any others.
+			if(m_bKedgeTransformedOnly)
+			{
+				ProtectedBinary pbKedge = KedgeGetTransformedKey(p);
+				if(pbKedge != null) return pbKedge;
+				throw new InvalidOperationException("The key is only a transformed key for other KDF parameters.");
+			}
+#endif
+
 			byte[] pbRaw32 = null, pbTrf32 = null;
 			ProtectedBinary pbRet = null;
 
@@ -267,6 +335,11 @@ namespace KeePassLib.Keys
 				if(pbTrf32 != null) MemUtil.ZeroByteArray(pbTrf32);
 			}
 
+#if KEDGE
+			// KEDGE: see m_pbKedgeKey32.
+			m_pbKedgeKdfParams = KdfParameters.SerializeExt(p);
+			m_pbKedgeKey32 = pbRet;
+#endif
 			return pbRet;
 		}
 
