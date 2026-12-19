@@ -134,6 +134,19 @@ private let key = CompositeKey(password: "pässwörd 🔑")
     }
 
     /// History versions and their secrets, and restoring one.
+    /// A delete that would be permanent needs `permanently`: a repeated
+    /// delete of an entry now in the recycle bin changes nothing.
+    @Test func permanentDeleteNeedsConfirmation() async throws {
+        let db = try await DatabaseSession.create(key: key, options: fastKdf)
+        let root = try await db.snapshot().rootGroup
+        let entry = try #require(try await db.apply(.addEntry(group: root)).created)
+        #expect(try await db.apply(.deleteEntry(entry)).changed) // into the recycle bin
+        #expect(try await db.apply(.deleteEntry(entry)).changed == false)
+        #expect(try await db.snapshot().entries.contains { $0.uuid == entry })
+        #expect(try await db.apply(.deleteEntry(entry, permanently: true)).changed)
+        #expect(try await db.snapshot().entries.contains { $0.uuid == entry } == false)
+    }
+
     @Test func historyAndRestore() async throws {
         let db = try await DatabaseSession.create(key: key, options: fastKdf)
         let root = try await db.snapshot().rootGroup

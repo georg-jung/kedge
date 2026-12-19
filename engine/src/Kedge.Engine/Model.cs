@@ -166,11 +166,20 @@ public sealed class UpdateEntryCommand : CommandDto
 public sealed class DeleteEntryCommand : CommandDto
 {
     public required string Uuid { get; set; }
+    /// <summary>
+    /// The user confirmed a permanent deletion. Without it, a delete that
+    /// would be permanent (in the recycle bin, or with the bin off) changes
+    /// nothing: the app asked from a snapshot in which it was still a move to
+    /// the bin, and a repeated delete or another client got there first.
+    /// </summary>
+    public bool Permanently { get; set; }
 }
 
 public sealed class DeleteGroupCommand : CommandDto
 {
     public required string Uuid { get; set; }
+    /// <inheritdoc cref="DeleteEntryCommand.Permanently"/>
+    public bool Permanently { get; set; }
 }
 
 public sealed class MoveEntryCommand : CommandDto

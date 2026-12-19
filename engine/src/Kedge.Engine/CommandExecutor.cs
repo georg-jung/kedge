@@ -203,6 +203,7 @@ internal static class CommandExecutor
 
         bool permanent = !pd.RecycleBinEnabled
                          || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
+        if (permanent && !c.Permanently) return new CommandResultDto { Changed = false };
 
         pgParent.Entries.Remove(pe);
         if (permanent)
@@ -292,6 +293,7 @@ internal static class CommandExecutor
         bool permanent = !pd.RecycleBinEnabled
                          || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
                                                       || pgRecycleBin.IsContainedIn(pg)));
+        if (permanent && !c.Permanently) return new CommandResultDto { Changed = false };
         if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
         else if (!permanent)
         {

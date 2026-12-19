@@ -180,13 +180,15 @@ public struct EntryChanges: Codable, Sendable, Equatable {
 /// One mutation for `DatabaseSession.apply(_:)`. The engine applies KeePass
 /// semantics: history backup and touch on edit; delete moves to the recycle
 /// bin, or deletes permanently (recorded for sync) if the recycle bin is
-/// disabled or the item is already in it; a move keeps the item's times
+/// disabled or the item is already in it, but only with `permanently` (the
+/// user confirmed it): otherwise such a delete changes nothing, as the
+/// confirmation was decided from an outdated snapshot; a move keeps the item's times
 /// except the location change, and moving out of the recycle bin restores.
 public enum DatabaseCommand: Encodable, Sendable, Equatable {
     case addEntry(group: ItemID, changes: EntryChanges = EntryChanges())
     case updateEntry(ItemID, changes: EntryChanges)
-    case deleteEntry(ItemID)
-    case deleteGroup(ItemID)
+    case deleteEntry(ItemID, permanently: Bool = false)
+    case deleteGroup(ItemID, permanently: Bool = false)
     case moveEntry(ItemID, to: ItemID)
     case addGroup(parent: ItemID, name: String)
     case renameGroup(ItemID, name: String)
@@ -197,7 +199,7 @@ public enum DatabaseCommand: Encodable, Sendable, Equatable {
     case restoreEntry(ItemID, version: Int)
 
     private enum Key: String, CodingKey {
-        case op, uuid, group, changes, parent, name, version
+        case op, uuid, group, changes, parent, name, version, permanently
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -211,12 +213,14 @@ public enum DatabaseCommand: Encodable, Sendable, Equatable {
             try c.encode("updateEntry", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
             try c.encode(changes, forKey: .changes)
-        case let .deleteEntry(uuid):
+        case let .deleteEntry(uuid, permanently):
             try c.encode("deleteEntry", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
-        case let .deleteGroup(uuid):
+            if permanently { try c.encode(true, forKey: .permanently) }
+        case let .deleteGroup(uuid, permanently):
             try c.encode("deleteGroup", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
+            if permanently { try c.encode(true, forKey: .permanently) }
         case let .moveEntry(uuid, group):
             try c.encode("moveEntry", forKey: .op)
             try c.encode(uuid, forKey: .uuid)
