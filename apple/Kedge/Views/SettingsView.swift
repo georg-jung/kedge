@@ -43,8 +43,10 @@ struct SettingsView: View {
                 Group {
                     if quickUnlock.isSupported {
                         note("After you unlock a database with its master password, Touch ID can unlock it again for this long. It then only reads: to make changes, you enter the master password. Lock All (⌘L) and restarting the Mac end it.")
-                    } else {
+                    } else if quickUnlock.canBeChosen {
                         note("This Mac has no Touch ID, or no fingerprints are set up.")
+                    } else {
+                        note("This build of Kedge can't keep keys in the keychain.")
                     }
                 }
                 .layoutTag("settings.quickUnlockNote")

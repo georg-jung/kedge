@@ -56,7 +56,7 @@ final class QuickUnlock {
     /// nil if this build can't keep keys behind Touch ID.
     let store: (any QuickUnlockStore)?
     private let timeout: () -> QuickUnlockTimeout
-    let now: () -> Date
+    private let now: () -> Date
     private let hasBiometry: () -> Bool
 
     /// Tests pass their own store, setting and time.

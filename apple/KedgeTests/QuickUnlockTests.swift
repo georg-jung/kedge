@@ -342,26 +342,22 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         #expect(source.data == before)
     }
 
-    /// Cancelled while the master key is being checked: the check finishes,
-    /// but the session stays read-only, nothing is written and no key kept.
-    @Test func cancellingWhileTheMasterKeyIsCheckedChangesNothing() async throws {
+    /// No Cancel while the master key is being checked (the sheet disables
+    /// it): a check that finished after Cancel would act on a request that
+    /// was cancelled, or on the next one.
+    @Test func cancellingWaitsForTheMasterKeyCheck() async throws {
         let document = try await quickUnlocked()
-        let before = source.data
-        let keys = Array(await store.items.keys)
-        let edit = Task { await add("Never", to: document) }
+        let edit = Task { await add("Mine", to: document) }
         try await waitUntil { document.needsMasterKey }
         await source.readGate.close()
         let enter = Task { await document.enterMasterKey(password: password, keyFileURL: nil) }
         try await waitUntil { document.isEnteringMasterKey }
         document.cancelMasterKey()
-        #expect(await edit.value == nil)
+        #expect(document.needsMasterKey)
         await source.readGate.open()
         await enter.value
-        #expect(document.isReadOnly)
-        #expect(!document.isEnteringMasterKey)
-        #expect(!document.hasUnsavedChanges)
-        #expect(source.data == before)
-        #expect(Array(await store.items.keys) == keys)
+        #expect(await edit.value?.changed == true)
+        #expect(!document.isReadOnly)
     }
 
     @Test func lockingWhileAskingForTheMasterKeyCancelsTheEdit() async throws {
@@ -394,9 +390,9 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         let document = try await quickUnlocked()
         let edit = Task { await add("Never", to: document) }
         try await waitUntil { document.needsMasterKey }
-        let wrong = Task { await document.enterMasterKey(password: "wrong", keyFileURL: nil) }
+        await document.enterMasterKey(password: "wrong", keyFileURL: nil)
+        #expect(document.masterKeyError != nil)
         document.cancelMasterKey()
-        await wrong.value
         _ = await edit.value
         #expect(document.masterKeyError == nil)
 

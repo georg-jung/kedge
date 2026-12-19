@@ -414,6 +414,7 @@ struct LayoutTests {
         let store = try #require(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
         for quickUnlock in [QuickUnlock(store: MemoryQuickUnlockStore(), timeout: { .off }),
+                            QuickUnlock(store: MemoryQuickUnlockStore(), timeout: { .off }, hasBiometry: { false }),
                             QuickUnlock(store: nil, timeout: { .off })] {
             let hosted = await HostedView(SettingsView(quickUnlock: quickUnlock).defaultAppStorage(store), size: .minimumHeight)
             defer { hosted.close() }

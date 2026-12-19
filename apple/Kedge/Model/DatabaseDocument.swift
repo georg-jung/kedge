@@ -794,7 +794,10 @@ final class DatabaseDocument {
         return entered && gen == generation && !isReadOnly
     }
 
+    /// Not while the master key is checked: that check would then finish for
+    /// a request that was cancelled, or for the next one.
     func cancelMasterKey() {
+        guard !isEnteringMasterKey else { return }
         finishMasterKeyRequest(false)
     }
 
@@ -830,8 +833,7 @@ final class DatabaseDocument {
             let stored = try await source.read()
             let session = try await Self.open(stored.data, password: password, keyFile: keyFile?.data)
             let snapshot = try await session.snapshot()
-            // Cancelled meanwhile: the session stays read-only.
-            guard gen == generation, needsMasterKey else { return }
+            guard gen == generation else { return }
             guard snapshot.rootGroup == self.snapshot?.rootGroup else {
                 lockForChange(String(localized: "The file now holds a different database. Unlock to open it."))
                 return
@@ -846,8 +848,7 @@ final class DatabaseDocument {
             await keepTransformedKey(of: session, generation: gen)
             if hasUnsavedChanges, gen == generation { await save() }
         } catch {
-            // Not if cancelled meanwhile: the next edit's sheet would show it.
-            guard gen == generation, needsMasterKey else { return }
+            guard gen == generation else { return }
             masterKeyError = error.localizedDescription
         }
     }

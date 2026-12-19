@@ -36,6 +36,7 @@ struct MasterKeySheet: View {
                 if busy { ProgressView().controlSize(.small) }
                 Button("Cancel") { document.cancelMasterKey() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
                     .accessibilityIdentifier("masterKey.cancel")
                     .layoutTag("masterKey.cancel")
                 Button("Unlock", action: submit)
