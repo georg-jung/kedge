@@ -72,6 +72,16 @@ private func loaded(custom: [FieldRecord] = [], values: [String: String] = [:], 
         #expect(changes.fields?["Renamed"]?.value == "v") // new names are trimmed
     }
 
+    /// KeePass compares bytes: a canonically equivalent password ("é" as one
+    /// code point instead of "e" + combining accent) is a change.
+    @Test func canonicallyEquivalentValuesAreChanges() {
+        var form = loaded(values: ["Password": "caf\u{65}\u{301}"])
+        #expect(form.changes.isEmpty)
+        form.password = "caf\u{e9}"
+        #expect(form.password == "caf\u{65}\u{301}") // equal to Swift
+        #expect(form.changes.fields?["Password"]?.value.hasSameBytes(as: "caf\u{e9}") == true)
+    }
+
     @Test func protectionChangeAloneIsSent() {
         var form = loaded(custom: [field("Hint", "h")])
         form.custom[0].isProtected = true
