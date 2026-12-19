@@ -59,7 +59,8 @@ typedef struct kedge_buffer {
  * - password: UTF-8 bytes of the master password. has_password distinguishes
  *   "empty password" (has_password=1, length 0) from "no password".
  * - key_file: the key file's full contents, in any format KeePass supports
- *   (XML v1/v2, 32-byte binary, 64 hex chars, or any file, hashed). NULL if none.
+ *   (XML v1/v2, 32-byte binary, 64 hex chars, or any file, hashed). NULL if
+ *   none, with key_file_length 0.
  */
 typedef struct kedge_key {
     const uint8_t *password;
@@ -80,7 +81,8 @@ int32_t kedge_db_open(const uint8_t *data, int64_t length, const kedge_key *key,
                       kedge_db *out_db, kedge_buffer *out_error);
 
 /*
- * Creates a new, empty database. options_json may be NULL or
+ * Creates a new, empty database. options_json may be NULL or empty (length
+ * 0), or
  * {"name": "...", "kdf": "argon2d" | "argon2id" | "aes",
  *  "argon2Memory": bytes, "argon2Iterations": n, "argon2Parallelism": n,
  *  "aesRounds": n}

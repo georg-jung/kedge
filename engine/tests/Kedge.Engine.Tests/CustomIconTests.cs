@@ -178,4 +178,21 @@ public class CustomIconTests
         await Fails(EngineStatus.Command, new() { Icon = (int)PwIcon.Count });
         await Fails(EngineStatus.Command, new() { Icon = -1, CustomIconPng = NewPng });
     }
+
+    /// <summary>
+    /// A group's custom icon reaches the snapshot as "customIcon". No command sets
+    /// one, so KedgeKit's AbiContractTests can't produce it; it checks the key.
+    /// </summary>
+    [Test]
+    public async Task AGroupsCustomIconIsInTheSnapshot()
+    {
+        PwDatabase pd = CreateRich(Key());
+        PwUuid icon = pd.CustomIcons[0].Uuid;
+        pd.RootGroup.Groups.GetAt(0).CustomIconUuid = icon;
+        using Session s = Session.Open(Save(pd), KeyInput());
+
+        string uuid = pd.RootGroup.Groups.GetAt(0).Uuid.ToHexString();
+        await Assert.That(s.Snapshot().Groups.Single(g => g.Uuid == uuid).CustomIcon).IsEqualTo(icon.ToHexString());
+        await Assert.That(System.Text.Encoding.UTF8.GetString(s.SnapshotJson())).Contains($"\"customIcon\":\"{icon.ToHexString()}\"");
+    }
 }

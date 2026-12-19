@@ -51,9 +51,11 @@ public static unsafe class Exports
             if (outDb == null || key == null) throw Arg("NULL argument.");
             *outDb = IntPtr.Zero;
             CreateOptionsDto? options = null;
-            if (optionsJson != null && optionsLength > 0)
+            // NULL or empty means no options; a bad length or NULL with a length is an error, as for every buffer.
+            ReadOnlySpan<byte> json = Span(optionsJson, optionsLength);
+            if (!json.IsEmpty)
             {
-                try { options = JsonSerializer.Deserialize(Span(optionsJson, optionsLength), EngineJson.Default.CreateOptionsDto); }
+                try { options = JsonSerializer.Deserialize(json, EngineJson.Default.CreateOptionsDto); }
                 catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw Arg("Invalid options JSON: " + ex.Message); }
             }
             Session s = Session.Create(ToKeyInput(key), options);
@@ -159,13 +161,18 @@ public static unsafe class Exports
         return GCHandle.FromIntPtr(db).Target as Session ?? throw Arg("Invalid database handle.");
     }
 
-    private static KeyInput ToKeyInput(KedgeKey* key) => new()
+    private static KeyInput ToKeyInput(KedgeKey* key)
     {
-        HasPassword = key->HasPassword != 0,
-        Password = key->HasPassword != 0 ? Span(key->Password, key->PasswordLength) : default,
-        HasKeyFile = key->KeyFile != null,
-        KeyFile = key->KeyFile != null ? Span(key->KeyFile, key->KeyFileLength) : default,
-    };
+        // A NULL key file means none; with a length it's a caller's bug, not a password-only key.
+        if (key->KeyFile == null && key->KeyFileLength != 0) throw Arg("NULL key file with a length.");
+        return new KeyInput
+        {
+            HasPassword = key->HasPassword != 0,
+            Password = key->HasPassword != 0 ? Span(key->Password, key->PasswordLength) : default,
+            HasKeyFile = key->KeyFile != null,
+            KeyFile = key->KeyFile != null ? Span(key->KeyFile, key->KeyFileLength) : default,
+        };
+    }
 
     private static ReadOnlySpan<byte> Span(byte* p, long length)
     {
