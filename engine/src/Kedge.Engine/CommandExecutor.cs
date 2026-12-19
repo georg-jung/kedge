@@ -201,11 +201,12 @@ internal static class CommandExecutor
             ?? throw new EngineException(EngineStatus.Command, "Entry has no parent group.");
         PwGroup? pgRecycleBin = pd.RootGroup.FindGroup(pd.RecycleBinUuid, true);
 
-        bool permanent = !pd.RecycleBinEnabled
-                         || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
+        bool onlyPermanent = !pd.RecycleBinEnabled
+                             || (pgRecycleBin != null && (pgParent == pgRecycleBin || pgParent.IsContainedIn(pgRecycleBin)));
+        if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
 
         pgParent.Entries.Remove(pe);
-        if (permanent)
+        if (c.Permanently)
         {
             pd.DeletedObjects.Add(new PwDeletedObject(pe.Uuid, DateTime.UtcNow));
         }
@@ -289,11 +290,12 @@ internal static class CommandExecutor
             ?? throw new EngineException(EngineStatus.Command, "The root group cannot be deleted.");
         PwGroup? pgRecycleBin = pd.RootGroup.FindGroup(pd.RecycleBinUuid, true);
 
-        bool permanent = !pd.RecycleBinEnabled
-                         || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
-                                                      || pgRecycleBin.IsContainedIn(pg)));
-        if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
-        else if (!permanent)
+        bool onlyPermanent = !pd.RecycleBinEnabled
+                             || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
+                                                          || pgRecycleBin.IsContainedIn(pg)));
+        if (onlyPermanent && !c.Permanently) return new CommandResultDto { Changed = false };
+        if (!c.Permanently && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
+        else if (!c.Permanently)
         {
             // A new recycle bin goes at the top level: check against a stand-in
             // that holds the group, without taking it from its parent.
@@ -303,7 +305,7 @@ internal static class CommandExecutor
         }
 
         pgParent.Groups.Remove(pg);
-        if (permanent)
+        if (c.Permanently)
         {
             if (pgRecycleBin != null && (pg == pgRecycleBin || pgRecycleBin.IsContainedIn(pg)))
             {

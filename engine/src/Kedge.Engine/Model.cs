@@ -166,11 +166,21 @@ public sealed class UpdateEntryCommand : CommandDto
 public sealed class DeleteEntryCommand : CommandDto
 {
     public required string Uuid { get; set; }
+    /// <summary>
+    /// The user confirmed a permanent deletion: delete for good, wherever the
+    /// item is now. Without it the item goes to the recycle bin, and where
+    /// that isn't possible (it's in the bin, or the bin is off) nothing
+    /// changes: the app decided from an outdated snapshot, after a repeated
+    /// delete or another client's change.
+    /// </summary>
+    public bool Permanently { get; set; }
 }
 
 public sealed class DeleteGroupCommand : CommandDto
 {
     public required string Uuid { get; set; }
+    /// <inheritdoc cref="DeleteEntryCommand.Permanently"/>
+    public bool Permanently { get; set; }
 }
 
 public sealed class MoveEntryCommand : CommandDto
@@ -266,5 +276,5 @@ public sealed class UtcSecondsConverter : JsonConverter<DateTime>
 public static class Abi
 {
     /// <summary>Must match KEDGE_ABI_VERSION in include/kedge_engine.h.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 }

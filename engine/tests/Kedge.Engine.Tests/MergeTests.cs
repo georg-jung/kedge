@@ -38,7 +38,7 @@ public class MergeTests
         kedge.Database.RecycleBinEnabled = false; // delete for good, as the oracle comparison expects
         kedge.Apply(new UpdateEntryCommand { Uuid = example, Changes = new() { Fields = Fields(("UserName", "alice-kedge")) } });
         kedge.Apply(new AddEntryCommand { Group = internet, Changes = new() { Fields = Fields(("Title", "Added in Kedge")) } });
-        kedge.Apply(new DeleteEntryCommand { Uuid = mail });
+        kedge.Apply(new DeleteEntryCommand { Uuid = mail, Permanently = true });
         byte[] kedgeBytes = kedge.Save();
 
         Thread.Sleep(1100); // KDBX times have one-second resolution; make "Windows" strictly newer.

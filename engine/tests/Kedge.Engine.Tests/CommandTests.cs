@@ -133,9 +133,57 @@ public class CommandTests
         await Assert.That(binGroup.Icon).IsEqualTo((int)PwIcon.TrashBin);
         await Assert.That(s.Database.DeletedObjects.Count()).IsEqualTo(deletedBefore);
 
-        Run(s, new DeleteEntryCommand { Uuid = uuid }); // in the bin: permanent
+        Run(s, new DeleteEntryCommand { Uuid = uuid, Permanently = true }); // in the bin: permanent
         await Assert.That(s.Snapshot().Entries.Any(e => e.Uuid == uuid)).IsFalse();
         await Assert.That(s.Database.DeletedObjects.Any(d => d.Uuid.ToHexString() == uuid)).IsTrue();
+    }
+
+    /// <summary>
+    /// The app asks for confirmation from its snapshot. A delete it sent as a
+    /// move to the recycle bin changes nothing where it would be permanent: a
+    /// second press before the snapshot caught up, or another client moved
+    /// the item to the bin first.
+    /// </summary>
+    [Test]
+    public async Task PermanentDeleteNeedsConfirmation()
+    {
+        using Session s = Open();
+        string mail = Entry(s, "Mail").Uuid;
+        string internet = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid;
+        Run(s, new DeleteEntryCommand { Uuid = mail });
+        Run(s, new DeleteGroupCommand { Uuid = internet });
+        string before = Xml(s.Database);
+
+        await Assert.That(Run(s, new DeleteEntryCommand { Uuid = mail }).Changed).IsFalse();
+        await Assert.That(Run(s, new DeleteGroupCommand { Uuid = internet }).Changed).IsFalse();
+        await Assert.That(Xml(s.Database)).IsEqualTo(before);
+
+        s.Database.RecycleBinEnabled = false; // every delete is permanent
+        before = Xml(s.Database);
+        await Assert.That(Run(s, new DeleteEntryCommand { Uuid = Entry(s, "Root Entry").Uuid }).Changed).IsFalse();
+        await Assert.That(Xml(s.Database)).IsEqualTo(before);
+    }
+
+    /// <summary>
+    /// A confirmed permanent delete deletes for good, also where the item has
+    /// left the recycle bin since (another client restored it).
+    /// </summary>
+    [Test]
+    public async Task ConfirmedPermanentDeleteIsPermanentOutsideTheRecycleBin()
+    {
+        using Session s = Open();
+        string root = Entry(s, "Root Entry").Uuid;
+        string internet = s.Snapshot().Groups.Single(g => g.Name == "Internet").Uuid;
+        string example = Entry(s, "Example").Uuid;
+
+        Run(s, new DeleteEntryCommand { Uuid = root, Permanently = true });
+        Run(s, new DeleteGroupCommand { Uuid = internet, Permanently = true });
+        SnapshotDto snap = s.Snapshot();
+        await Assert.That(snap.Database.RecycleBinGroup).IsNull(); // none was created
+        await Assert.That(snap.Entries.Any(e => e.Uuid == root || e.Uuid == example)).IsFalse();
+        await Assert.That(snap.Groups.Any(g => g.Uuid == internet)).IsFalse();
+        var deleted = s.Database.DeletedObjects.Select(d => d.Uuid.ToHexString()).ToHashSet();
+        await Assert.That(new[] { root, internet, example }.All(deleted.Contains)).IsTrue();
     }
 
     [Test]
@@ -158,7 +206,7 @@ public class CommandTests
         Run(s, new DeleteEntryCommand { Uuid = Entry(s, "Mail").Uuid });
         string bin = s.Snapshot().Database.RecycleBinGroup!;
         await Assert.That(bin).IsNotNull();
-        Run(s, new DeleteGroupCommand { Uuid = bin });
+        Run(s, new DeleteGroupCommand { Uuid = bin, Permanently = true });
         await Assert.That(s.Snapshot().Database.RecycleBinGroup).IsNull();
         await Assert.That(s.Snapshot().Groups.Any(g => g.Uuid == bin)).IsFalse();
     }
@@ -171,7 +219,7 @@ public class CommandTests
         SnapshotDto snap = s.Snapshot();
         GroupDto internet = snap.Groups.Single(g => g.Name == "Internet");
         string example = snap.Entries.Single(e => e.Fields.Any(f => f.Key == "Title" && f.Value == "Example")).Uuid;
-        Run(s, new DeleteGroupCommand { Uuid = internet.Uuid });
+        Run(s, new DeleteGroupCommand { Uuid = internet.Uuid, Permanently = true });
         var deleted = s.Database.DeletedObjects.Select(d => d.Uuid.ToHexString()).ToHashSet();
         await Assert.That(deleted).Contains(internet.Uuid);
         await Assert.That(deleted).Contains(snap.Groups.Single(g => g.Name == "Nested").Uuid);
@@ -248,7 +296,7 @@ public class CommandTests
         await Assert.That(snap.Entries.Single(e => e.Uuid == nestedEntry).Group).IsEqualTo(nested);
         await Assert.That(s.Database.DeletedObjects.Count()).IsEqualTo(deletedBefore);
 
-        Run(s, new DeleteGroupCommand { Uuid = internet }); // in the bin: permanent
+        Run(s, new DeleteGroupCommand { Uuid = internet, Permanently = true }); // in the bin: permanent
         snap = s.Snapshot();
         await Assert.That(snap.Groups.Any(g => g.Uuid == internet || g.Uuid == nested)).IsFalse();
         await Assert.That(snap.Entries.Any(e => e.Uuid == example || e.Uuid == nestedEntry)).IsFalse();

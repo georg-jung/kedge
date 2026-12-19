@@ -92,7 +92,7 @@ struct BrowserView: View {
                 isPresented: Binding(get: { confirmDeletion != nil }, set: { if !$0 { confirmDeletion = nil } }),
                 presenting: confirmDeletion
             ) { target in
-                Button("Delete", role: .destructive) { perform(target) }
+                Button("Delete", role: .destructive) { perform(target, permanently: true) }
             } message: { _ in
                 Text("This can't be undone.")
             }
@@ -203,16 +203,18 @@ struct BrowserView: View {
     }
 
     /// Moving to the recycle bin needs no confirmation (like the Trash);
-    /// permanent deletion does.
+    /// permanent deletion does. The engine decides on its current state:
+    /// confirmed, it deletes for good; unconfirmed, never (a second press or
+    /// a reload may have put the item in the bin since this snapshot).
     private func delete(_ target: BrowserItem) {
         if index.deletesPermanently(target) { confirmDeletion = target } else { perform(target) }
     }
 
-    private func perform(_ target: BrowserItem) {
+    private func perform(_ target: BrowserItem, permanently: Bool = false) {
         Task {
             switch target {
-            case .entry(let id): await document.apply(.deleteEntry(id))
-            case .group(let id): await document.apply(.deleteGroup(id))
+            case .entry(let id): await document.apply(.deleteEntry(id, permanently: permanently))
+            case .group(let id): await document.apply(.deleteGroup(id, permanently: permanently))
             }
         }
     }
