@@ -13,7 +13,7 @@ struct NewDatabaseView: View {
     @State private var working = false
     @State private var error: String?
 
-    private var valid: Bool { !name.isEmpty && !password.isEmpty && password == confirmation }
+    private var valid: Bool { !name.isEmpty && !password.isEmpty && password.hasSameBytes(as: confirmation) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -23,7 +23,7 @@ struct NewDatabaseView: View {
                 SecureField("Master Password", text: $password)
                 SecureField("Repeat Password", text: $confirmation)
             }
-            if !confirmation.isEmpty && password != confirmation {
+            if !confirmation.isEmpty && !password.hasSameBytes(as: confirmation) {
                 Text("The passwords don't match.").foregroundStyle(.red)
             }
             if let error { Text(error).foregroundStyle(.red) }

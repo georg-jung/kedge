@@ -292,8 +292,15 @@ internal static class CommandExecutor
         bool permanent = !pd.RecycleBinEnabled
                          || (pgRecycleBin != null && (pg == pgRecycleBin || pg.IsContainedIn(pgRecycleBin)
                                                       || pgRecycleBin.IsContainedIn(pg)));
-        // A new recycle bin is at the top level, where the group fits.
         if (!permanent && pgRecycleBin != null && pgRecycleBin != pd.RootGroup) CheckDepth(pgRecycleBin, pg);
+        else if (!permanent)
+        {
+            // A new recycle bin goes at the top level: check against a stand-in
+            // that holds the group, without taking it from its parent.
+            var pgNewBin = new PwGroup(true, false);
+            pgNewBin.Groups.Add(pg);
+            CheckDepth(pd.RootGroup, pgNewBin);
+        }
 
         pgParent.Groups.Remove(pg);
         if (permanent)

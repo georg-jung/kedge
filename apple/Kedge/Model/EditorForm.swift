@@ -110,7 +110,8 @@ struct EditorForm {
     var changes: EntryChanges {
         var fields: [String: FieldValue] = [:]
         func set(_ key: String, _ value: String, protected: Bool? = nil) {
-            if original[key] != value || (protected != nil && originalProtection[key] != protected) {
+            if original[key].map({ !$0.hasSameBytes(as: value) }) ?? true
+                || (protected != nil && originalProtection[key] != protected) {
                 fields[key] = FieldValue(value, protected: protected)
             }
         }
@@ -155,4 +156,10 @@ struct EditorForm {
         let today = calendar.startOfDay(for: Date())
         return calendar.date(byAdding: .year, value: 1, to: today) ?? today
     }
+}
+
+extension String {
+    /// Byte for byte, as KeePass compares: `==` treats canonically equivalent
+    /// strings as equal ("é" and "e" + combining accent), KeePass doesn't.
+    func hasSameBytes(as other: String) -> Bool { utf8.elementsEqual(other.utf8) }
 }

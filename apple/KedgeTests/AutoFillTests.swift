@@ -43,6 +43,15 @@ private func duplicateUuidsDatabase() throws -> Data {
     return try Data(contentsOf: url)
 }
 
+/// Fixtures/protected-username.kdbx: KeePass's "protect user name" setting on,
+/// one entry (GitHub, octocat, s3cret, https://github.com). Written with
+/// KeePassLib, which decides on save from that setting whether UserName is
+/// protected; Kedge can't set it. Password "correct horse", Argon2id with 1 MiB.
+private func protectedUserNameDatabase() throws -> Data {
+    let url = try #require(Bundle(for: MemorySource.self).url(forResource: "protected-username", withExtension: "kdbx"))
+    return try Data(contentsOf: url)
+}
+
 /// Holds copies at the gate, to lock the document while one is in flight.
 actor GatedAutoFillStore: AutoFillStore {
     let gate = WriteGate()
@@ -163,6 +172,21 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         #expect(await model.credential(for: github) == nil)
         #expect(model.candidates.isEmpty)
         #expect(model.phase == .locked)
+    }
+
+    /// A protected user name (KeePass's "protect user name") isn't in the
+    /// snapshot: fill fetches it from the engine, like the password.
+    @Test func protectedUserNameIsFetchedForFill() async throws {
+        let (cache, dir) = try temporaryCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await cache.store(try protectedUserNameDatabase(), name: "Vault")
+        let model = AutoFillModel(cache: cache, sites: ["https://github.com/login"])
+        await model.load()
+        await model.unlock(password: password)
+        let github = try #require(model.candidates.first)
+        #expect(github.userName.isEmpty)
+        let credential = try #require(await model.credential(for: github))
+        #expect(credential.user == "octocat")
     }
 
     /// Fill acts on the selected entry, and only a visible one: a search

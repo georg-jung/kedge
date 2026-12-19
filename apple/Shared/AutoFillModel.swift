@@ -105,7 +105,12 @@ final class AutoFillModel {
         guard let session else { return nil }
         do {
             let password = try await session.field(StandardField.password, of: candidate.id)
-            return Credential(user: candidate.userName, password: password)
+            // A protected user name isn't in the snapshot (KeePass's "protect user name").
+            var user = candidate.userName
+            if user.isEmpty, let fetched = try? await session.field(StandardField.userName, of: candidate.id) {
+                user = fetched.utf8String()
+            }
+            return Credential(user: user, password: password)
         } catch {
             self.error = error.localizedDescription
             return nil

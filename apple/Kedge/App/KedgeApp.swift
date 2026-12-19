@@ -120,7 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(
             forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: lockAll)
     }
-    func applicationWillTerminate(_ notification: Notification) { AttachmentFiles.removeTemporaryCopies() }
+    /// A quit ends the task that would clear a copied secret: clear it now.
+    func applicationWillTerminate(_ notification: Notification) {
+        AttachmentFiles.removeTemporaryCopies()
+        Pasteboard.clearSecret()
+    }
 
     /// Back from another app: check the open databases for changes made
     /// there, also where the file presenter misses them (some network and
