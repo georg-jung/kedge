@@ -155,9 +155,15 @@ final class DatabaseDocument {
     /// each database needs its master key again. Automatic locking keeps it.
     static func lockAllManually(_ documents: [DatabaseDocument] = Array(openDocuments.values),
                                 quickUnlock: QuickUnlock? = .shared) async {
-        // Locking first, not after the keychain; the lock screens check again
-        // once the keys are gone.
+        // Locking first, not after the keychain.
         lockAll(documents)
+        await endQuickUnlock(documents, quickUnlock: quickUnlock)
+    }
+
+    /// Ends quick unlock (Lock All, a change in Settings): removes the keys,
+    /// and the lock screens check again once they are gone.
+    static func endQuickUnlock(_ documents: [DatabaseDocument] = Array(openDocuments.values),
+                               quickUnlock: QuickUnlock? = .shared) async {
         await quickUnlock?.forgetAll()
         for document in documents { await document.checkQuickUnlock() }
     }
@@ -314,7 +320,6 @@ final class DatabaseDocument {
         baseVersion = nil
         masterKeyEntered = nil
         canQuickUnlock = false // the lock screen checks again
-        masterKeyError = nil
         isEnteringMasterKey = false
         finishMasterKeyRequest(false)
         phase = .locked
@@ -716,10 +721,14 @@ final class DatabaseDocument {
             let stored = try await source.read()
             let id = try DatabaseSession.kdfID(of: stored.data)
             let reason = String(localized: "unlock “\(displayName)”")
-            guard let key = try await store.key(for: id, reason: reason) else {
-                guard gen == generation else { return }
+            let key = try await store.key(for: id, reason: reason)
+            guard gen == generation else { return }
+            guard let key else {
+                // Touch ID cancelled, or the key is gone since it was offered
+                // (expired, or ended in Settings): then say so.
                 phase = .locked
                 await checkQuickUnlock()
+                if gen == generation, !canQuickUnlock { self.error = Self.touchIDEnded }
                 return
             }
             let session: DatabaseSession
@@ -728,7 +737,11 @@ final class DatabaseDocument {
             } catch EngineError.invalidKey {
                 // Not the key for this file after all: don't offer it again.
                 await store.remove(kdfID: id)
-                throw EngineError.invalidKey("")
+                guard gen == generation else { return }
+                phase = .locked
+                canQuickUnlock = false
+                self.error = Self.touchIDEnded
+                return
             }
             let snapshot = try await session.snapshot()
             guard gen == generation else { return }
@@ -738,17 +751,16 @@ final class DatabaseDocument {
             quickUnlockKDFID = id
             didUnlock()
             await copyForAutoFill(stored.data)
-        } catch EngineError.invalidKey {
-            guard gen == generation else { return }
-            phase = .locked
-            canQuickUnlock = false
-            self.error = String(localized: "Touch ID can't unlock this database anymore. Enter its master password.")
         } catch {
             guard gen == generation else { return }
             phase = .locked
             canQuickUnlock = false
             self.error = error.localizedDescription
         }
+    }
+
+    private static var touchIDEnded: String {
+        String(localized: "Touch ID can't unlock this database anymore. Enter its master password.")
     }
 
     #if DEBUG
@@ -818,7 +830,8 @@ final class DatabaseDocument {
             let stored = try await source.read()
             let session = try await Self.open(stored.data, password: password, keyFile: keyFile?.data)
             let snapshot = try await session.snapshot()
-            guard gen == generation else { return }
+            // Cancelled meanwhile: the session stays read-only.
+            guard gen == generation, needsMasterKey else { return }
             guard snapshot.rootGroup == self.snapshot?.rootGroup else {
                 lockForChange(String(localized: "The file now holds a different database. Unlock to open it."))
                 return

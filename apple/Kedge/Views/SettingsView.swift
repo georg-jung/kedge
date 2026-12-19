@@ -57,7 +57,7 @@ struct SettingsView: View {
         .onChange(of: idleTimeout) { idleLock.check() }
         // Keys kept so far were kept under the old choice: any change ends
         // them, and the next unlock with the master key keeps one again.
-        .onChange(of: quickUnlockTimeout) { Task { await quickUnlock.forgetAll() } }
+        .onChange(of: quickUnlockTimeout) { Task { await DatabaseDocument.endQuickUnlock(quickUnlock: quickUnlock) } }
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {

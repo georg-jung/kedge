@@ -249,6 +249,33 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         #expect(await store.items.isEmpty)
     }
 
+    /// A key that expired (or was removed) after the lock screen offered it:
+    /// the button goes, and the lock screen says why.
+    @Test func aKeyGoneSinceItWasOfferedSaysSo() async throws {
+        let document = document()
+        await document.unlock(password: password, keyFileURL: nil)
+        document.lock()
+        await document.checkQuickUnlock()
+        #expect(document.canQuickUnlock)
+        await store.removeAll()
+        await document.unlockWithTouchID()
+        #expect(document.phase == .locked)
+        #expect(!document.canQuickUnlock)
+        #expect(document.error != nil)
+    }
+
+    /// A change in Settings ends Touch ID: lock screens that offer it stop.
+    @Test func aChangedSettingUpdatesTheLockScreens() async throws {
+        let document = document()
+        await document.unlock(password: password, keyFileURL: nil)
+        document.lock()
+        await document.checkQuickUnlock()
+        #expect(document.canQuickUnlock)
+        await DatabaseDocument.endQuickUnlock([document], quickUnlock: quickUnlock)
+        #expect(await store.items.isEmpty)
+        #expect(!document.canQuickUnlock)
+    }
+
     /// A key that doesn't open the file isn't offered again.
     @Test func aWrongKeyIsRemoved() async throws {
         let document = document()
@@ -313,6 +340,28 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         #expect(document.isReadOnly)
         #expect(!document.hasUnsavedChanges)
         #expect(source.data == before)
+    }
+
+    /// Cancelled while the master key is being checked: the check finishes,
+    /// but the session stays read-only, nothing is written and no key kept.
+    @Test func cancellingWhileTheMasterKeyIsCheckedChangesNothing() async throws {
+        let document = try await quickUnlocked()
+        let before = source.data
+        let keys = Array(await store.items.keys)
+        let edit = Task { await add("Never", to: document) }
+        try await waitUntil { document.needsMasterKey }
+        await source.readGate.close()
+        let enter = Task { await document.enterMasterKey(password: password, keyFileURL: nil) }
+        try await waitUntil { document.isEnteringMasterKey }
+        document.cancelMasterKey()
+        #expect(await edit.value == nil)
+        await source.readGate.open()
+        await enter.value
+        #expect(document.isReadOnly)
+        #expect(!document.isEnteringMasterKey)
+        #expect(!document.hasUnsavedChanges)
+        #expect(source.data == before)
+        #expect(Array(await store.items.keys) == keys)
     }
 
     @Test func lockingWhileAskingForTheMasterKeyCancelsTheEdit() async throws {
