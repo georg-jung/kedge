@@ -10,7 +10,8 @@ import Security
 import Testing
 @testable import Kedge
 
-/// The keychain in memory. Touch ID succeeds unless `cancelTouchID`.
+/// The keychain in memory. Touch ID succeeds unless `cancelTouchID`, and
+/// waits while `touchIDGate` is closed.
 actor MemoryQuickUnlockStore: QuickUnlockStore {
     struct Item {
         var key: [UInt8]
@@ -21,6 +22,7 @@ actor MemoryQuickUnlockStore: QuickUnlockStore {
     private(set) var touchIDPrompts = 0
     var now = Date()
     var cancelTouchID = false
+    let touchIDGate = WriteGate()
 
     func setNow(_ date: Date) { now = date }
     func setCancelTouchID(_ cancel: Bool) { cancelTouchID = cancel }
@@ -37,9 +39,10 @@ actor MemoryQuickUnlockStore: QuickUnlockStore {
 
     func hasKey(for kdfID: Data) -> Bool { valid(kdfID) != nil }
 
-    func key(for kdfID: Data, reason: String) -> SecureBytes? {
+    func key(for kdfID: Data, reason: String) async -> SecureBytes? {
         guard let item = valid(kdfID) else { return nil }
         touchIDPrompts += 1
+        await touchIDGate.pass()
         return cancelTouchID ? nil : SecureBytes(bytes: item.key)
     }
 
@@ -249,6 +252,23 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         #expect(await store.items.isEmpty)
     }
 
+    /// Locked while Touch ID is asked (⌘L, sleep): the key that comes back
+    /// opens nothing.
+    @Test func lockingDuringTouchIDStaysLocked() async throws {
+        let document = document()
+        await document.unlock(password: password, keyFileURL: nil)
+        document.lock()
+        await document.checkQuickUnlock()
+        await store.touchIDGate.close()
+        let unlock = Task { await document.unlockWithTouchID() }
+        await store.touchIDGate.waitForHeldWrite()
+        DatabaseDocument.lockAll([document])
+        await store.touchIDGate.open()
+        await unlock.value
+        #expect(document.phase == .locked)
+        #expect(document.snapshot == nil)
+    }
+
     /// A key that expired (or was removed) after the lock screen offered it:
     /// the button goes, and the lock screen says why.
     @Test func aKeyGoneSinceItWasOfferedSaysSo() async throws {
@@ -340,6 +360,25 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         #expect(document.isReadOnly)
         #expect(!document.hasUnsavedChanges)
         #expect(source.data == before)
+    }
+
+    /// Locked while the master key is checked: the edit is dropped and the
+    /// check, once done, neither unlocks nor keeps a key.
+    @Test func lockingDuringTheMasterKeyCheckCancelsTheEdit() async throws {
+        let document = try await quickUnlocked()
+        let keys = Array(await store.items.keys)
+        let edit = Task { await add("Never", to: document) }
+        try await waitUntil { document.needsMasterKey }
+        await source.readGate.close()
+        let enter = Task { await document.enterMasterKey(password: password, keyFileURL: nil) }
+        try await waitUntil { document.isEnteringMasterKey }
+        DatabaseDocument.lockAll([document])
+        #expect(await edit.value == nil)
+        await source.readGate.open()
+        await enter.value
+        #expect(document.phase == .locked)
+        #expect(document.snapshot == nil)
+        #expect(Array(await store.items.keys) == keys)
     }
 
     /// No Cancel while the master key is being checked (the sheet disables
@@ -512,17 +551,18 @@ private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
 @Suite struct QuickUnlockLeaseTests {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
-    @Test func validUntilExpiryInTheSameBoot() {
-        let lease = QuickUnlockLease(expiresAt: now + 60, bootSession: "boot-a")
+    @Test func validFromKeepingUntilExpiryInTheSameBoot() {
+        let lease = QuickUnlockLease(keptAt: now, expiresAt: now + 60, bootSession: "boot-a")
         #expect(lease.isValid(now: now, bootSession: "boot-a"))
         #expect(!lease.isValid(now: now + 60, bootSession: "boot-a"))
+        #expect(!lease.isValid(now: now - 1, bootSession: "boot-a")) // the clock set back
         #expect(!lease.isValid(now: now, bootSession: "boot-b"))
         #expect(!lease.isValid(now: now, bootSession: nil))
         #expect(!lease.isValid(now: now, bootSession: ""))
     }
 
     @Test func encodingRoundTripsAndGarbageIsNoLease() {
-        let lease = QuickUnlockLease(expiresAt: now, bootSession: "boot-a")
+        let lease = QuickUnlockLease(keptAt: now - 60, expiresAt: now, bootSession: "boot-a")
         #expect(QuickUnlockLease(encoded: lease.encoded) == lease)
         #expect(QuickUnlockLease(encoded: Data("garbage".utf8)) == nil)
         #expect(QuickUnlockLease(encoded: nil) == nil)

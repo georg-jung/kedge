@@ -22,24 +22,26 @@ protocol QuickUnlockStore: Sendable {
     func removeAll() async
 }
 
-/// What is stored with a key, readable without Touch ID: until when it may
-/// be used, and in which boot of the Mac. A restart, or a clock set past the
-/// expiry, ends it.
+/// What is stored with a key, readable without Touch ID: when it was kept,
+/// until when it may be used, and in which boot of the Mac. A restart, or a
+/// clock set past the expiry or back before the key was kept, ends it.
 struct QuickUnlockLease: Codable, Equatable, Sendable {
+    var keptAt: Date
     var expiresAt: Date
     /// `kern.bootsessionuuid` when the key was stored.
     var bootSession: String
 
     func isValid(now: Date, bootSession current: String?) -> Bool {
         guard let current, !current.isEmpty else { return false }
-        return now < expiresAt && bootSession == current
+        return keptAt <= now && now < expiresAt && bootSession == current
     }
 
     /// The format in the keychain item's generic attribute. Anything that
     /// doesn't decode counts as expired.
     var encoded: Data { (try? JSONEncoder().encode(self)) ?? Data() }
 
-    init(expiresAt: Date, bootSession: String) {
+    init(keptAt: Date, expiresAt: Date, bootSession: String) {
+        self.keptAt = keptAt
         self.expiresAt = expiresAt
         self.bootSession = bootSession
     }
@@ -169,7 +171,7 @@ struct KeychainQuickUnlockStore: QuickUnlockStore {
         guard let boot = bootSession() else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecNotAvailable))
         }
-        let lease = QuickUnlockLease(expiresAt: expiresAt, bootSession: boot)
+        let lease = QuickUnlockLease(keptAt: now(), expiresAt: expiresAt, bootSession: boot)
         try await Self.offMain {
             var error: Unmanaged<CFError>?
             guard let access = SecAccessControlCreateWithFlags(
