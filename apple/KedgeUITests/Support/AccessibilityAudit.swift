@@ -14,10 +14,12 @@ extension XCUIApplication {
     /// same style once as failed, once as nearly passed. A color of Kedge's
     /// own needs a look by eye.
     ///
-    /// `ignoringParentChildWithoutElement`: with the New Database sheet up,
-    /// macOS 26 reports one parent/child mismatch without an element, so
-    /// there is nothing to name or fix. It isn't the sheet's Form or the
-    /// launcher's list (it stays without either), and no other sheet has it.
+    /// `ignoringParentChildWithoutElement`: with the New Database sheet or
+    /// the master password sheet up, macOS 26 reports one parent/child
+    /// mismatch without an element, so there is nothing to name or fix. It
+    /// isn't the New Database sheet's Form or the launcher's list (it stays
+    /// without either). Both are sheets with a password field; the other
+    /// sheets audited don't have it.
     func auditAccessibility(_ screen: String, ignoringParentChildWithoutElement: Bool = false,
                             file: StaticString = #filePath, line: UInt = #line) throws {
         try performAccessibilityAudit(for: .all.subtracting(.contrast)) { issue in

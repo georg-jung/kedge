@@ -18,35 +18,8 @@ struct UnlockView: View {
             Text(document.displayName)
                 .font(.title2.bold())
 
-            VStack(alignment: .leading, spacing: 10) {
-                SecureField("Master Password", text: $password)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($passwordFocused)
-                    .onSubmit(unlock)
-                    .disabled(unlocking)
-                    .accessibilityIdentifier("unlock.password")
-                    .layoutTag("unlock.password")
-
-                HStack {
-                    Image(systemName: "doc.badge.ellipsis")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text(keyFileURL?.lastPathComponent ?? String(localized: "No key file"))
-                        .foregroundStyle(keyFileURL == nil ? Color.secondary : Color.primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    if keyFileURL != nil {
-                        Button("Clear") { keyFileURL = nil }
-                            .buttonStyle(.link)
-                    }
-                    Button("Key File…") {
-                        if let url = FilePanels.chooseKeyFile() { keyFileURL = url }
-                    }
-                }
-                .disabled(unlocking)
-                .layoutTag("unlock.keyFile")
-            }
+            MasterKeyFields(password: $password, keyFileURL: $keyFileURL, passwordFocused: $passwordFocused,
+                            disabled: unlocking, tagPrefix: "unlock", onSubmit: unlock)
 
             if let error = document.error {
                 Text(error)
@@ -58,6 +31,14 @@ struct UnlockView: View {
 
             HStack {
                 if unlocking { ProgressView().controlSize(.small) }
+                if document.canQuickUnlock {
+                    Button { Task { await document.unlockWithTouchID() } } label: {
+                        Label("Unlock with Touch ID", systemImage: "touchid")
+                    }
+                    .disabled(unlocking)
+                    .accessibilityIdentifier("unlock.touchID")
+                    .layoutTag("unlock.touchID")
+                }
                 Button("Unlock", action: unlock)
                     .keyboardShortcut(.defaultAction)
                     .disabled(unlocking)
@@ -77,10 +58,18 @@ struct UnlockView: View {
             keyFileURL = document.location?.resolveKeyFile()
             passwordFocused = true
         }
+        // Whether Touch ID can unlock: on showing, and after each lock.
+        .task(id: document.phase) {
+            if document.phase == .locked { await document.checkQuickUnlock() }
+        }
         #if DEBUG
         .task {
             if let password = UITestHooks.takePassword() {
-                await document.unlock(password: password, keyFileURL: nil)
+                if UITestHooks.readOnly {
+                    await document.unlockReadOnlyForUITests(password: password)
+                } else {
+                    await document.unlock(password: password, keyFileURL: nil)
+                }
             }
         }
         #endif
@@ -91,6 +80,50 @@ struct UnlockView: View {
         let kf = keyFileURL
         Task {
             await document.unlock(password: pw, keyFileURL: kf)
+        }
+    }
+}
+
+/// The master password field and the key file, as the lock screen and the
+/// master key sheet ask for them.
+struct MasterKeyFields: View {
+    @Binding var password: String
+    @Binding var keyFileURL: URL?
+    var passwordFocused: FocusState<Bool>.Binding
+    var disabled: Bool
+    /// Prefix of the identifiers: `unlock` on the lock screen.
+    var tagPrefix: String
+    var onSubmit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SecureField("Master Password", text: $password)
+                .textFieldStyle(.roundedBorder)
+                .focused(passwordFocused)
+                .onSubmit(onSubmit)
+                .disabled(disabled)
+                .accessibilityIdentifier("\(tagPrefix).password")
+                .layoutTag("\(tagPrefix).password")
+
+            HStack {
+                Image(systemName: "doc.badge.ellipsis")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(keyFileURL?.lastPathComponent ?? String(localized: "No key file"))
+                    .foregroundStyle(keyFileURL == nil ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                if keyFileURL != nil {
+                    Button("Clear") { keyFileURL = nil }
+                        .buttonStyle(.link)
+                }
+                Button("Key File…") {
+                    if let url = FilePanels.chooseKeyFile() { keyFileURL = url }
+                }
+            }
+            .disabled(disabled)
+            .layoutTag("\(tagPrefix).keyFile")
         }
     }
 }

@@ -86,11 +86,26 @@ final class DatabaseDocument {
     var autoFillCache: (any AutoFillStore)?
     /// Told when this document unlocks and locks. Tests set their own.
     @ObservationIgnored var idleLock = IdleLock.shared
+    /// Touch ID unlock; nil turns it off. Tests set their own.
+    @ObservationIgnored var quickUnlock: QuickUnlock? = QuickUnlock.shared
+    /// The lock screen offers Touch ID: a key for the stored version is kept
+    /// (see `checkQuickUnlock`).
+    private(set) var canQuickUnlock = false
+    /// An edit in a read-only session waits for the master key: the window
+    /// asks for it (`enterMasterKey`, `cancelMasterKey`).
+    private(set) var needsMasterKey = false
+    /// Checking a master key entered for an edit.
+    private(set) var isEnteringMasterKey = false
+    /// Why the last master key entered for an edit didn't work.
+    var masterKeyError: String?
 
     /// Open documents, for the quit guard and Lock All.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
 
     var hasUnsavedChanges: Bool { changeCount != savedCount }
+    /// Unlocked with Touch ID: it reads, and asks for the master key before
+    /// any edit (docs/architecture.md §4.2).
+    var isReadOnly: Bool { session?.isReadOnly ?? false }
     /// Whether the engine session (and with it the key) is held. For tests.
     var hasSession: Bool { session != nil }
     var isSaving: Bool { if case .saving = saveStatus { true } else { false } }
@@ -136,6 +151,17 @@ final class DatabaseDocument {
         }
     }
 
+    /// Lock All (⌘L), as the user's own choice: also ends quick unlock, so
+    /// each database needs its master key again. Automatic locking keeps it.
+    static func lockAllManually(_ documents: [DatabaseDocument] = Array(openDocuments.values),
+                                quickUnlock: QuickUnlock? = .shared) async {
+        // Locking first, not after the keychain; the lock screens check again
+        // once the keys are gone.
+        lockAll(documents)
+        await quickUnlock?.forgetAll()
+        for document in documents { await document.checkQuickUnlock() }
+    }
+
     /// Stops the reports of changes to the file, which run while unlocked
     /// (see `reloadIfChanged`).
     @ObservationIgnored private var stopObserving: (@Sendable () -> Void)?
@@ -149,6 +175,15 @@ final class DatabaseDocument {
     /// An entry editor is open: locking would drop what's typed there, so a
     /// lock waits for it (KeePass does the same with dialogs).
     @ObservationIgnored private var editorOpen = false
+
+    /// Edits waiting for the master key (`requestWritable`).
+    @ObservationIgnored private var masterKeyWaiters: [CheckedContinuation<Bool, Never>] = []
+    /// The id of the transformed key this document last kept or used, to
+    /// remove when another replaces it.
+    @ObservationIgnored private var quickUnlockKDFID: Data?
+    /// When the master key was entered for this session; nil after Touch
+    /// ID. Keys kept for it expire counting from here.
+    @ObservationIgnored private var masterKeyEntered: QuickUnlock.MasterKeyEntry?
 
     func editorOpened() { editorOpen = true }
 
@@ -168,6 +203,7 @@ final class DatabaseDocument {
     var statusLine: String {
         if needsAttention { return String(localized: "Not Saved") }
         if hasUnsavedChanges { return String(localized: "Edited") }
+        if isReadOnly { return String(localized: "Read-Only") }
         return lastMergeNote ?? ""
     }
 
@@ -181,18 +217,23 @@ final class DatabaseDocument {
         Self.openDocuments[ObjectIdentifier(self)] = self
     }
 
-    /// For a database created in this window: already unlocked.
-    init(location: DatabaseLocation, session: DatabaseSession, version: VersionToken) async throws {
+    /// For a database created in this window: already unlocked, with the
+    /// master key just chosen, so Touch ID can open it as after an unlock.
+    init(location: DatabaseLocation, session: DatabaseSession, version: VersionToken,
+         quickUnlock: QuickUnlock? = .shared) async throws {
         let (url, _) = try location.resolve()
         self.location = location
         self.source = LocalFileSource(url: url)
         self.fallbackName = location.name
         self.autoFillCache = Self.defaultAutoFillCache()
+        self.quickUnlock = quickUnlock
         self.session = session
         self.baseVersion = version
         self.snapshot = try await session.snapshot()
         Self.openDocuments[ObjectIdentifier(self)] = self
+        masterKeyEntered = quickUnlock?.masterKeyEntered()
         didUnlock()
+        await keepTransformedKey(of: session, generation: generation)
     }
 
     /// For tests: any source, no bookmarks or recents.
@@ -224,9 +265,11 @@ final class DatabaseDocument {
             self.session = session
             self.baseVersion = stored.version
             self.snapshot = snapshot
+            masterKeyEntered = quickUnlock?.masterKeyEntered()
             didUnlock()
             remember(keyFileBookmark: keyFile?.bookmark)
             await copyForAutoFill(stored.data)
+            await keepTransformedKey(of: session, generation: gen)
             guard gen == generation else { return } // locked meanwhile
             // The engine repairs some damage on open (e.g. duplicate UUIDs),
             // as KeePass does. Save the repair like any other change.
@@ -269,6 +312,11 @@ final class DatabaseDocument {
         saveStatus = .idle
         snapshot = nil
         baseVersion = nil
+        masterKeyEntered = nil
+        canQuickUnlock = false // the lock screen checks again
+        masterKeyError = nil
+        isEnteringMasterKey = false
+        finishMasterKeyRequest(false)
         phase = .locked
         idleLock.databaseLocked()
     }
@@ -316,6 +364,8 @@ final class DatabaseDocument {
     @discardableResult
     func apply(_ command: DatabaseCommand) async -> CommandResult? {
         guard session != nil else { return nil }
+        // Unlocked with Touch ID: the master key first, before anything changes.
+        if isReadOnly, !(await requestWritable()) { return nil }
         let gen = generation
         defer {
             if gen == generation {
@@ -353,6 +403,13 @@ final class DatabaseDocument {
         if let snapshot = try? await session.snapshot(), gen == generation { self.snapshot = snapshot }
         await save()
         return result
+    }
+
+    /// Several edits, as one drop makes: in a session unlocked with Touch
+    /// ID, the master key is asked for once, not for each.
+    func apply(_ commands: [DatabaseCommand]) async {
+        guard await requestWritable() else { return }
+        for command in commands { await apply(command) }
     }
 
     // MARK: - Saving
@@ -418,6 +475,8 @@ final class DatabaseDocument {
                     baseVersion = written
                     savedCount = target
                     await copyForAutoFill(bytes)
+                    // Each save has a new salt: keep the key that opens it.
+                    await keepTransformedKey(of: session, generation: gen)
                     return true
                 } catch DatabaseSourceError.missing {
                     guard gen == generation else { return false }
@@ -495,7 +554,9 @@ final class DatabaseDocument {
         await task.value
     }
 
-    private var mayNotReload: Bool { saveTask != nil || mustNotClose || editorOpen }
+    /// Also while the master key is checked: the read-only session is about
+    /// to be replaced, and loading into it would lock the window.
+    private var mayNotReload: Bool { saveTask != nil || mustNotClose || editorOpen || isEnteringMasterKey }
 
     private func reloadOnce(generation gen: Int) async {
         guard let session, !mayNotReload, let base = baseVersion else { return }
@@ -505,6 +566,16 @@ final class DatabaseDocument {
         guard let current = try? await source.read(), gen == generation, current.version != base else { return }
         do {
             try await session.reload(current.data)
+        } catch EngineError.readOnly {
+            // Unlocked with Touch ID, whose key opens only the version it
+            // was made for. Nothing is unsaved: lock, and the master key
+            // opens the new one.
+            if gen == generation {
+                if let id = quickUnlockKDFID { await quickUnlock?.store?.remove(kdfID: id) }
+                guard gen == generation else { return }
+                lockForChange(String(localized: "The database was changed elsewhere. Unlock it with its master password to see the changes."))
+            }
+            return
         } catch EngineError.invalidKey {
             if gen == generation {
                 lockForChange(String(localized: "The database was changed elsewhere with another password or key file. Unlock it with that one."))
@@ -529,6 +600,8 @@ final class DatabaseDocument {
         guard gen == generation else { return }
         if let snapshot { self.snapshot = snapshot }
         await copyForAutoFill(current.data)
+        // The other app's save has its own salt: keep the key that opens it.
+        await keepTransformedKey(of: session, generation: gen)
         // Duplicate UUIDs are repaired on loading, as on unlocking: save that.
         guard snapshot?.database.modified == true, gen == generation else { return }
         changeCount += 1
@@ -611,6 +684,182 @@ final class DatabaseDocument {
                 String(localized: "That's the database file itself. Choose a different file for the copy.")])
         }
         _ = try await LocalFileSource(url: url).create(try await session.save())
+    }
+
+    // MARK: - Quick unlock
+
+    /// Whether Touch ID can unlock the stored version, for the lock screen.
+    /// Asks for no Touch ID: reads the file's header and the key's lease.
+    func checkQuickUnlock() async {
+        guard phase == .locked, let quickUnlock, quickUnlock.isEnabled, let store = quickUnlock.store else {
+            canQuickUnlock = false
+            return
+        }
+        let gen = generation
+        var available = false
+        if let stored = try? await source.read(), let id = try? DatabaseSession.kdfID(of: stored.data) {
+            available = await store.hasKey(for: id)
+        }
+        guard gen == generation, phase == .locked else { return }
+        canQuickUnlock = available
+    }
+
+    /// Unlocks with Touch ID and the transformed key kept for the stored
+    /// version, without the KDF. The session is read-only. Cancelling
+    /// Touch ID leaves the lock screen as it was.
+    func unlockWithTouchID() async {
+        guard phase == .locked, let store = quickUnlock?.store else { return }
+        let gen = generation
+        phase = .unlocking
+        error = nil
+        do {
+            let stored = try await source.read()
+            let id = try DatabaseSession.kdfID(of: stored.data)
+            let reason = String(localized: "unlock “\(displayName)”")
+            guard let key = try await store.key(for: id, reason: reason) else {
+                guard gen == generation else { return }
+                phase = .locked
+                await checkQuickUnlock()
+                return
+            }
+            let session: DatabaseSession
+            do {
+                session = try await DatabaseSession.open(stored.data, transformedKey: key)
+            } catch EngineError.invalidKey {
+                // Not the key for this file after all: don't offer it again.
+                await store.remove(kdfID: id)
+                throw EngineError.invalidKey("")
+            }
+            let snapshot = try await session.snapshot()
+            guard gen == generation else { return }
+            self.session = session
+            self.baseVersion = stored.version
+            self.snapshot = snapshot
+            quickUnlockKDFID = id
+            didUnlock()
+            await copyForAutoFill(stored.data)
+        } catch EngineError.invalidKey {
+            guard gen == generation else { return }
+            phase = .locked
+            canQuickUnlock = false
+            self.error = String(localized: "Touch ID can't unlock this database anymore. Enter its master password.")
+        } catch {
+            guard gen == generation else { return }
+            phase = .locked
+            canQuickUnlock = false
+            self.error = error.localizedDescription
+        }
+    }
+
+    #if DEBUG
+    /// UI tests: unlocked as Touch ID does, read-only, with the transformed
+    /// key of a session opened with the password (UITestHooks.readOnly).
+    func unlockReadOnlyForUITests(password: String) async {
+        guard phase == .locked,
+              let stored = try? await source.read(),
+              let full = try? await Self.open(stored.data, password: password, keyFile: nil),
+              let key = try? await full.transformedKey(),
+              let session = try? await DatabaseSession.open(stored.data, transformedKey: key.key),
+              let snapshot = try? await session.snapshot(), phase == .locked else { return }
+        self.session = session
+        self.baseVersion = stored.version
+        self.snapshot = snapshot
+        didUnlock()
+    }
+    #endif
+
+    /// Before an edit in a session unlocked with Touch ID: asks for the
+    /// master key (`needsMasterKey`; the window shows a sheet) and returns
+    /// whether the session can edit now. Returns false if the user cancels
+    /// or the database locks meanwhile.
+    func requestWritable() async -> Bool {
+        guard phase == .unlocked, session != nil else { return false }
+        guard isReadOnly else { return true }
+        let gen = generation
+        masterKeyError = nil
+        needsMasterKey = true
+        let entered = await withCheckedContinuation { masterKeyWaiters.append($0) }
+        return entered && gen == generation && !isReadOnly
+    }
+
+    func cancelMasterKey() {
+        finishMasterKeyRequest(false)
+    }
+
+    private func finishMasterKeyRequest(_ entered: Bool) {
+        needsMasterKey = false
+        masterKeyError = nil
+        let waiters = masterKeyWaiters
+        masterKeyWaiters = []
+        for waiter in waiters { waiter.resume(returning: entered) }
+    }
+
+    /// The master key, asked for by `requestWritable`: opens the stored file
+    /// with it and continues with a session that can edit, from the version
+    /// stored now (nothing is unsaved in a read-only session). A wrong key
+    /// sets `masterKeyError`, to try again.
+    func enterMasterKey(password: String?, keyFileURL: URL?) async {
+        guard needsMasterKey, isReadOnly, !isEnteringMasterKey else { return }
+        let gen = generation
+        isEnteringMasterKey = true
+        masterKeyError = nil
+        defer {
+            if gen == generation {
+                isEnteringMasterKey = false
+                // A change reported meanwhile: the session that can edit checks.
+                if recheckPending { Task { await reloadIfChanged() } }
+            }
+        }
+        do {
+            // One already loading goes first (it may lock the window).
+            if let reloadTask { await reloadTask.value }
+            guard gen == generation else { return }
+            let keyFile = try keyFileURL.map(Self.readKeyFile)
+            let stored = try await source.read()
+            let session = try await Self.open(stored.data, password: password, keyFile: keyFile?.data)
+            let snapshot = try await session.snapshot()
+            guard gen == generation else { return }
+            guard snapshot.rootGroup == self.snapshot?.rootGroup else {
+                lockForChange(String(localized: "The file now holds a different database. Unlock to open it."))
+                return
+            }
+            self.session = session
+            self.baseVersion = stored.version
+            self.snapshot = snapshot
+            masterKeyEntered = quickUnlock?.masterKeyEntered()
+            remember(keyFileBookmark: keyFile?.bookmark)
+            if snapshot.database.modified { changeCount += 1 } // repaired on opening, as in unlock
+            finishMasterKeyRequest(true)
+            await keepTransformedKey(of: session, generation: gen)
+            if hasUnsavedChanges, gen == generation { await save() }
+        } catch {
+            // Not if cancelled meanwhile: the next edit's sheet would show it.
+            guard gen == generation, needsMasterKey else { return }
+            masterKeyError = error.localizedDescription
+        }
+    }
+
+    /// Keeps the session's transformed key for Touch ID, if that is on and
+    /// the master key was entered recently enough: after unlocking with the
+    /// master key, after each save and after loading another app's version.
+    /// The key for the version before is removed: no file has that salt
+    /// anymore.
+    private func keepTransformedKey(of session: DatabaseSession, generation gen: Int) async {
+        guard !session.isReadOnly, let quickUnlock, let store = quickUnlock.store,
+              let entered = masterKeyEntered, let expiry = quickUnlock.expiry(for: entered),
+              let key = try? await session.transformedKey(), gen == generation else { return }
+        let previous = quickUnlockKDFID
+        quickUnlockKDFID = key.kdfID
+        if let previous, previous != key.kdfID { await store.remove(kdfID: previous) }
+        do {
+            guard quickUnlock.isCurrent(entered) else { return }
+            try await store.store(key, expiresAt: expiry)
+            // Ended meanwhile (⌘L, Settings): its removal may have come first.
+            if !quickUnlock.isCurrent(entered) { await store.remove(kdfID: key.kdfID) }
+        } catch {
+            let error = error as NSError
+            Self.log.error("Couldn't keep the key for Touch ID: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+        }
     }
 
     // MARK: - Keys

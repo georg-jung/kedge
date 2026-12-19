@@ -427,6 +427,31 @@ final class KedgeUITests: XCTestCase {
         try app.auditAccessibility("save paused banner")
     }
 
+    /// Unlocked with Touch ID (as the hook does it: CI has none), the
+    /// database reads, and an edit asks for the master password before the
+    /// editor opens. Cancel leaves everything as it was. (The upgrade itself
+    /// is in the app's unit tests: typing a password into a sheet here
+    /// would need Escape for macOS's AutoFill popup, which cancels the sheet.)
+    func testAnEditInAReadOnlyDatabaseAsksForTheMasterPasswordFirst() async throws {
+        let db = try await TestDatabase.make(entries: [("GitHub", "octocat")])
+        let app = launchUnlocked(db, arguments: ["-KedgeUITestReadOnly", "YES"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.row("GitHub").appears(timeout: 5))
+        let before = try Data(contentsOf: db.url)
+
+        app.typeKey("n", modifierFlags: .command)
+        let cancel = app.element("masterKey.cancel")
+        XCTAssertTrue(cancel.appears(timeout: 10), "master password sheet")
+        XCTAssertFalse(app.element("editor.commit").exists, "no editor yet")
+        // The master password sheet has the parent/child issue without an
+        // element that the New Database sheet has (see auditAccessibility).
+        try app.auditAccessibility("master password sheet", ignoringParentChildWithoutElement: true)
+        cancel.click()
+        XCTAssertTrue(cancel.disappears(timeout: 5))
+        XCTAssertFalse(app.element("editor.commit").exists, "no editor after Cancel")
+        XCTAssertEqual(try Data(contentsOf: db.url), before)
+    }
+
     /// The system's accessibility audit (labels, hit regions, parent/child,
     /// actions; not contrast) on the main screens, in one launch. Each audit
     /// covers every window on screen, so one screen above another (a sheet,
