@@ -191,4 +191,11 @@ public static class TestDatabases
 
     /// <summary>KDBX version field from the outer header (e.g. 0x00040001).</summary>
     public static uint FileVersion(byte[] kdbx) => BitConverter.ToUInt32(kdbx, 8);
+
+    /// <summary>
+    /// KDBX 3.1 has no SettingsChanged field: KeePassLib stamps "now" when loading such a file,
+    /// so two loads differ when a second ticks between them. Blank it for those files only.
+    /// </summary>
+    public static string StripSettingsChanged(string xml)
+        => System.Text.RegularExpressions.Regex.Replace(xml, "<SettingsChanged>[^<]*</SettingsChanged>", "<SettingsChanged/>");
 }

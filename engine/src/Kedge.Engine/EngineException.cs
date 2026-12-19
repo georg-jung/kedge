@@ -13,6 +13,7 @@ public enum EngineStatus
     NotFound = 4,
     Command = 5,
     DifferentDatabase = 6,
+    ReadOnly = 7,
     Internal = 99,
 }
 

@@ -13,6 +13,9 @@ public enum EngineError: Error, Sendable, Equatable {
     /// A merge was given a different database (another root group), e.g. a
     /// file replaced at the same path.
     case differentDatabase(String)
+    /// The session was opened with a transformed key (quick unlock) and
+    /// can't edit, save or merge; or reload a version saved since.
+    case readOnly(String)
     case `internal`(String)
     /// The loaded libKedgeEngine was built from a different kedge_engine.h.
     case abiMismatch(expected: Int32, found: Int32)
@@ -25,6 +28,7 @@ public enum EngineError: Error, Sendable, Equatable {
         case 4: self = .notFound(message)
         case 5: self = .command(message)
         case 6: self = .differentDatabase(message)
+        case 7: self = .readOnly(message)
         default: self = .internal(message.isEmpty ? "Engine status \(status)" : message)
         }
     }
@@ -37,7 +41,7 @@ extension EngineError: LocalizedError {
         case .differentDatabase: "The file on disk is now a different database."
         case .format(let m): "This file can't be opened as a KeePass database. \(m)"
         case .abiMismatch(let e, let f): "Kedge's database engine has the wrong version (expected \(e), found \(f))."
-        case .argument(let m), .notFound(let m), .command(let m), .internal(let m): m
+        case .argument(let m), .notFound(let m), .command(let m), .readOnly(let m), .internal(let m): m
         }
     }
 }

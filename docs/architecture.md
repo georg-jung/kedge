@@ -48,6 +48,9 @@ The header is [`engine/include/kedge_engine.h`](../engine/include/kedge_engine.h
 |---|---|
 | `kedge_abi_version` | Lets the Swift side refuse a mismatched dylib |
 | `kedge_db_open(bytes, key) → handle` | Decrypt and parse. This is the slow call because it runs the KDF |
+| `kedge_db_open_transformed(bytes, transformed key) → handle` | Quick unlock (§4.2): open with a cached transformed key, without the KDF; the session is read-only |
+| `kedge_db_kdf_id(bytes) → id` | The id of a file's KDF parameters, salt included, that its transformed key is cached under; reads only the header |
+| `kedge_db_transformed_key(handle) → id, key` | The transformed key for the current KDF parameters, to refresh the cache after an open, save or reload |
 | `kedge_db_create(key, options) → handle` | New database with KeePass defaults (KDBX 4, AES-256, Argon2d) |
 | `kedge_db_snapshot(handle) → JSON` | Full non-secret view of groups and entries |
 | `kedge_db_get_field(handle, entry, version, field) → bytes` | One field value of the entry or of a history version, fetched when the user reveals, copies or fills a protected one |

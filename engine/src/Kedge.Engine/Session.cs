@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Xml;
 using KeePassLib;
+using KeePassLib.Cryptography;
 using KeePassLib.Cryptography.Cipher;
 using KeePassLib.Cryptography.KeyDerivation;
 using KeePassLib.Keys;
@@ -59,7 +60,19 @@ public sealed class Session : IDisposable
     private readonly object _sync = new();
     private PwDatabase? _db;
 
-    private Session(PwDatabase db) { _db = db; }
+    private Session(PwDatabase db, bool readOnly = false)
+    {
+        _db = db;
+        ReadOnly = readOnly;
+    }
+
+    /// <summary>
+    /// Opened with a transformed key (<see cref="OpenTransformed"/>): it reads
+    /// this version of the database and can't edit, save or merge, because
+    /// saving randomizes the KDF salt and needs the master key
+    /// (docs/architecture.md §4.2).
+    /// </summary>
+    public bool ReadOnly { get; }
 
     static Session() => WarmUp();
 
@@ -89,6 +102,35 @@ public sealed class Session : IDisposable
         }
         return new Session(pd);
     }
+
+    /// <summary>
+    /// Opens with a transformed key, the KDF's output for this file's KDF
+    /// parameters (from <see cref="TransformedKey"/> of an earlier session),
+    /// without running the KDF. The session is read-only. A key for other
+    /// parameters, or a wrong one, fails with <see cref="EngineStatus.Key"/>.
+    /// </summary>
+    public static Session OpenTransformed(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transformedKey)
+    {
+        if (transformedKey.Length != 32)
+            throw new EngineException(EngineStatus.Argument, "A transformed key has 32 bytes.");
+        KdfParameters kdf = ReadKdfParameters(data);
+        byte[] key32 = transformedKey.ToArray();
+        CompositeKey key;
+        try { key = CompositeKey.KedgeFromTransformedKey(kdf, new ProtectedBinary(true, key32)); }
+        finally { Array.Clear(key32); }
+        PwDatabase pd = Load(data, key);
+        RepairInMemory(pd);
+        return new Session(pd, readOnly: true);
+    }
+
+    /// <summary>
+    /// Identifies the KDF parameters, salt included, of a database file: its
+    /// transformed key is cached under this id. SHA-256 of the parameters as
+    /// KDBX 4 serializes them. Reads only the outer header; needs no key.
+    /// </summary>
+    public static byte[] KdfId(ReadOnlySpan<byte> data) => KdfId(ReadKdfParameters(data));
+
+    private static byte[] KdfId(KdfParameters p) => CryptoUtil.HashSha256(KdfParameters.SerializeExt(p));
 
     public static Session Create(in KeyInput key, CreateOptionsDto? options)
     {
@@ -175,7 +217,11 @@ public sealed class Session : IDisposable
 
     public CommandResultDto Apply(CommandDto command)
     {
-        lock (_sync) return CommandExecutor.Apply(Database, command);
+        lock (_sync)
+        {
+            CheckWritable();
+            return CommandExecutor.Apply(Database, command);
+        }
     }
 
     public byte[] ApplyJson(ReadOnlySpan<byte> json)
@@ -207,6 +253,7 @@ public sealed class Session : IDisposable
     {
         lock (_sync)
         {
+            CheckWritable();
             using var ms = new MemoryStream();
             Database.Save(ms, null);
             return ms.ToArray();
@@ -222,6 +269,7 @@ public sealed class Session : IDisposable
     {
         lock (_sync)
         {
+            CheckWritable();
             PwDatabase pd = Database;
             PwDatabase other = Load(data, pd.MasterKey);
             try
@@ -251,6 +299,9 @@ public sealed class Session : IDisposable
     {
         lock (_sync)
         {
+            // A transformed key opens only the version it was made for: any
+            // save, here or elsewhere, randomizes the salt.
+            CheckWritable();
             PwDatabase old = Database;
             PwDatabase other = Load(data, old.MasterKey);
             if (!other.RootGroup.Uuid.Equals(old.RootGroup.Uuid))
@@ -267,6 +318,80 @@ public sealed class Session : IDisposable
             _db = other;
             // Close() only drops references; the key, now the new database's, stays valid.
             old.Close();
+        }
+    }
+
+    // ------------------------------------------------------------ quick unlock
+
+    /// <summary>
+    /// The transformed key of the database's current KDF parameters and their
+    /// <see cref="KdfId"/>, for the host's quick-unlock cache. Known after
+    /// opening, after each save and after a reload; otherwise
+    /// <see cref="EngineStatus.NotFound"/>. A merge, or a failed reload, may
+    /// lose it: the key remembers only the last parameters it derived a key
+    /// for (the other version's), also when the file then didn't open.
+    /// The caller owns (and should zero) the key.
+    /// </summary>
+    public (byte[] KdfId, byte[] Key) TransformedKey()
+    {
+        lock (_sync)
+        {
+            PwDatabase pd = Database;
+            ProtectedBinary? key = pd.MasterKey.KedgeGetTransformedKey(pd.KdfParameters);
+            if (key == null)
+                throw new EngineException(EngineStatus.NotFound, "No transformed key for the current KDF parameters.");
+            return (KdfId(pd.KdfParameters), key.ReadData());
+        }
+    }
+
+    private void CheckWritable()
+    {
+        if (ReadOnly)
+            throw new EngineException(EngineStatus.ReadOnly,
+                "The database was unlocked without its master key and is read-only.");
+    }
+
+    /// <summary>
+    /// A read-only session repairs duplicate UUIDs as Open does, so that the
+    /// host can tell items apart, but can't save the repair: it stays
+    /// unmodified, and the next full unlock repairs and saves.
+    /// </summary>
+    private static void RepairInMemory(PwDatabase pd)
+    {
+        if (pd.HasDuplicateUuids()) pd.FixDuplicateUuids();
+        pd.Modified = false;
+    }
+
+    /// <summary>The KDF parameters in a database file's outer header.</summary>
+    private static unsafe KdfParameters ReadKdfParameters(ReadOnlySpan<byte> data)
+    {
+        var pd = new PwDatabase();
+        try
+        {
+            // Reads only the header: no copy of the whole file.
+            fixed (byte* p = data)
+            {
+                using var ms = new UnmanagedMemoryStream(p, data.Length);
+            // KdbxFile is banned for its path overloads; this is its stream overload.
+            // PwDatabase has no public header-only read.
+#pragma warning disable RS0030
+                new KdbxFile(pd) { HeaderOnly = true }.Load(ms, KdbxFormat.Default, null);
+#pragma warning restore RS0030
+            }
+            return pd.KdfParameters;
+        }
+        catch (OldFormatException ex)
+        {
+            throw new EngineException(EngineStatus.Format, "KeePass 1.x (KDB) databases are not supported.", ex);
+        }
+        // ArgumentException: KeePassLib's header parsing throws it for a field it can't use,
+        // e.g. KDF parameters without a KDF (the KdfParameters setter rejects null).
+        catch (Exception ex) when (ex is FormatException or InvalidDataException or EndOfStreamException
+                                       or IOException or System.Security.SecurityException
+                                       or System.Security.Cryptography.CryptographicException
+                                       or ArgumentException)
+        {
+            throw new EngineException(EngineStatus.Format, "The file is not a valid KeePass database: " + ex.Message, ex);
         }
     }
 
