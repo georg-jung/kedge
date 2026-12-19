@@ -15,4 +15,9 @@ KEDGE_BUNDLE_ID_PREFIX = app.kedge
 // two in step.
 KEDGE_APP_GROUP = $(TeamIdentifierPrefix)$(KEDGE_BUNDLE_ID_PREFIX)
 
+// Keychain access group of the app and the extension, for Touch ID unlock
+// (M4). The same name as the app group: the app finds both from KedgeTeamID
+// and KedgeAppGroupSuffix (KeychainQuickUnlockStore.appGroup).
+KEDGE_KEYCHAIN_GROUP = $(AppIdentifierPrefix)$(KEDGE_BUNDLE_ID_PREFIX)
+
 #include? "Local.xcconfig"

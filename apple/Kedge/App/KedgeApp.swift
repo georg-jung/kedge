@@ -86,8 +86,9 @@ struct KedgeCommands: Commands {
                 .keyboardShortcut("s")
                 .disabled(database?.canSave != true)
 
-            // All databases, like KeePass's Lock Workspace.
-            Button("Lock All") { DatabaseDocument.lockAll() }
+            // All databases, like KeePass's Lock Workspace. Also ends Touch
+            // ID unlock, unlike locking on sleep or when unused.
+            Button("Lock All") { Task { await DatabaseDocument.lockAllManually() } }
                 .keyboardShortcut("l")
         }
         CommandGroup(after: .pasteboard) {

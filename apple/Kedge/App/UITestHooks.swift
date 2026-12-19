@@ -12,6 +12,8 @@ import AppKit
 ///   whatever the Mac's (the screenshots take both).
 /// - `-KedgeUITestIdleTimeout <seconds>` locks after that time without use,
 ///   whatever the setting (whose shortest time is a minute).
+/// - `-KedgeUITestReadOnly YES` unlocks the way Touch ID does, read-only
+///   (the test machines have no Touch ID).
 ///
 /// Most tests start in the unlocked browser this way. One test still opens
 /// and unlocks the way a user does.
@@ -33,6 +35,8 @@ enum UITestHooks {
         let seconds = UserDefaults.standard.double(forKey: "KedgeUITestIdleTimeout")
         return isActive && seconds > 0 ? .seconds(seconds) : nil
     }
+
+    static var readOnly: Bool { isActive && UserDefaults.standard.bool(forKey: "KedgeUITestReadOnly") }
 
     private static var databaseTaken = false
     private static var passwordTaken = false

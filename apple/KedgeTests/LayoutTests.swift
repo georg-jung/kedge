@@ -382,6 +382,30 @@ struct LayoutTests {
         expectApart(keys, in: hosted)
     }
 
+    /// With Touch ID offered, next to Unlock, and an error.
+    @Test func unlockWithTouchIDIsInsideAndApart() async throws {
+        let data = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf).save()
+        let store = MemoryQuickUnlockStore()
+        await store.put(try DatabaseSession.kdfID(of: data), key: [UInt8](repeating: 0, count: 32), expiresAt: .distantFuture)
+        let document = DatabaseDocument(source: MemorySource(data), name: "Layout")
+        document.quickUnlock = QuickUnlock(store: store, timeout: { .oneDay })
+        document.error = "Touch ID can't unlock this database anymore. Enter its master password."
+        let hosted = await HostedView(UnlockView(document: document), size: .fixed(CGSize(width: 480, height: 480)))
+        defer { hosted.close() }
+        #expect(await hosted.wait { hosted.frame(of: "unlock.touchID") != nil }, "Touch ID not offered. \(hosted.dump)")
+        expectApart(["unlock.password", "unlock.keyFile", "unlock.error", "unlock.touchID", "unlock.unlock"], in: hosted)
+    }
+
+    /// The sheet that asks for the master key before an edit, with an error.
+    @Test func masterKeySheetControlsAreInsideAndApart() async throws {
+        let document = DatabaseDocument(source: MemorySource(nil), name: "A Database With A Rather Long Name")
+        document.masterKeyError = "The password or key file is incorrect."
+        let hosted = await HostedView(MasterKeySheet(document: document), size: .minimumHeight)
+        defer { hosted.close() }
+        expectApart(["masterKey.message", "masterKey.password", "masterKey.keyFile", "masterKey.error",
+                     "masterKey.cancel", "masterKey.unlock"], in: hosted)
+    }
+
     // MARK: Settings
 
     /// The rows show without scrolling, the explanation under its control.
@@ -389,10 +413,34 @@ struct LayoutTests {
         let name = "KedgeLayoutTests-\(UUID().uuidString)"
         let store = try #require(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
-        let hosted = await HostedView(SettingsView().defaultAppStorage(store), size: .minimumHeight)
+        for quickUnlock in [QuickUnlock(store: MemoryQuickUnlockStore(), timeout: { .off }),
+                            QuickUnlock(store: MemoryQuickUnlockStore(), timeout: { .off }, hasBiometry: { false }),
+                            QuickUnlock(store: nil, timeout: { .off })] {
+            let hosted = await HostedView(SettingsView(quickUnlock: quickUnlock).defaultAppStorage(store), size: .minimumHeight)
+            defer { hosted.close() }
+            let what = quickUnlock.isSupported ? "settings" : "settings without Touch ID"
+            expectFormFits(hosted, what)
+            expectApart(["settings.idleLock", "settings.idleLockNote", "settings.quickUnlock", "settings.quickUnlockNote"], in: hosted)
+        }
+    }
+
+    /// Another choice ends the keys kept so far.
+    @Test func aChangedTouchIDChoiceForgetsTheKeys() async throws {
+        let name = "KedgeLayoutTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = MemoryQuickUnlockStore()
+        await store.put(Data([1]), key: [1], expiresAt: .distantFuture)
+        let quickUnlock = QuickUnlock(store: store, timeout: { QuickUnlockTimeout.stored(in: defaults) })
+        let hosted = await HostedView(SettingsView(quickUnlock: quickUnlock).defaultAppStorage(defaults), size: .minimumHeight)
         defer { hosted.close() }
-        expectFormFits(hosted, "settings")
-        expectApart(["settings.idleLock", "settings.idleLockNote"], in: hosted)
+        defaults.set(QuickUnlockTimeout.oneHour.rawValue, forKey: QuickUnlockTimeout.defaultsKey)
+        var forgotten = false
+        for _ in 0..<200 where !forgotten {
+            forgotten = await store.items.isEmpty
+            if !forgotten { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(forgotten)
     }
 
     /// Another choice applies at once, not when the timer set for the old

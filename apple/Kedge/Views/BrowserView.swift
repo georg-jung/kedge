@@ -128,6 +128,8 @@ struct BrowserView: View {
                 GroupNameSheet(prompt: prompt) { name in commit(prompt, name: name) }
             case .history(let id):
                 HistorySheet(document: document, entryID: id, index: index)
+            case .masterKey:
+                MasterKeySheet(document: document)
             }
         }
         // Rows are derived only when their inputs change, not on every
@@ -144,6 +146,15 @@ struct BrowserView: View {
         .onChange(of: document.newGroupRequests) { newGroup() }
         .onChange(of: document.searchRequests) { if sheet == nil { searchFocused = true } }
         .onChange(of: sheet != nil) { _, open in document.hasSheet = open }
+        // An edit in a database unlocked with Touch ID waits for the master
+        // key. It can come from the history sheet (Restore), which gives way.
+        .onChange(of: document.needsMasterKey) { _, needed in
+            if needed {
+                sheet = .masterKey
+            } else if case .masterKey = sheet {
+                sheet = nil
+            }
+        }
         .onDisappear { document.hasSheet = false }
     }
 
@@ -158,10 +169,21 @@ struct BrowserView: View {
     }
 
     /// A menu command can arrive while a sheet is up; it must not replace it
-    /// (and lose what's typed there).
+    /// (and lose what's typed there). An editor or a group name prompt in a
+    /// database unlocked with Touch ID asks for the master key first.
     private func present(_ request: BrowserSheet) {
         guard sheet == nil else { return }
-        sheet = request
+        guard request.edits, document.isReadOnly else {
+            sheet = request
+            return
+        }
+        Task {
+            guard await document.requestWritable() else { return }
+            switch sheet {
+            case nil, .masterKey?: sheet = request
+            default: break
+            }
+        }
     }
 
     /// Looks the entry up when asked, not when the button was made: the
@@ -174,9 +196,7 @@ struct BrowserView: View {
     private func drop(_ items: [DraggedItem], onto group: ItemID) -> Bool {
         let commands = BrowserLogic.dropCommands(items, onto: group, database: document.dragID, index: index)
         guard !commands.isEmpty else { return false }
-        Task {
-            for command in commands { await document.apply(command) }
-        }
+        Task { await document.apply(commands) }
         return true
     }
 
@@ -281,6 +301,8 @@ private enum BrowserSheet: Identifiable {
     case editor(EditorRequest)
     case groupName(GroupPrompt)
     case history(ItemID)
+    /// The master key, for an edit in a database unlocked with Touch ID.
+    case masterKey
 
     var id: String {
         switch self {
@@ -288,6 +310,15 @@ private enum BrowserSheet: Identifiable {
         case .groupName(.new(let parent)): "new-group-\(parent)"
         case .groupName(.rename(let id, _)): "rename-\(id)"
         case .history(let id): "history-\(id)"
+        case .masterKey: "master-key"
+        }
+    }
+
+    /// Opens to change the database.
+    var edits: Bool {
+        switch self {
+        case .editor, .groupName: true
+        case .history, .masterKey: false
         }
     }
 }

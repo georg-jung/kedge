@@ -81,6 +81,11 @@ targets:
         com.apple.security.files.bookmarks.app-scope: true
         com.apple.security.application-groups:
           - "$(KEDGE_APP_GROUP)"
+        # Touch ID unlock keeps keys in the Data Protection Keychain, shared
+        # with the AutoFill extension (QuickUnlockStore). A macOS app group
+        # isn't a keychain access group by itself.
+        keychain-access-groups:
+          - "$(KEDGE_KEYCHAIN_GROUP)"
         # The app needs this as well as the extension: without it, System
         # Settings doesn't list Kedge under AutoFill, even though the
         # extension is registered and can be turned on with pluginkit.
@@ -135,6 +140,8 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups:
           - "$(KEDGE_APP_GROUP)"
+        keychain-access-groups:
+          - "$(KEDGE_KEYCHAIN_GROUP)"
         com.apple.developer.authentication-services.autofill-credential-provider: true
     settings:
       base:
