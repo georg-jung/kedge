@@ -47,6 +47,18 @@ import Testing
         #expect(recents.items.first?.resolveKeyFile()?.lastPathComponent == "key.keyx")
     }
 
+    /// Known to have no key file (unlocked or created without one): the old
+    /// one isn't taken over.
+    @Test func aKeyFileNoLongerUsedIsForgotten() throws {
+        defer { cleanUp() }
+        let recents = RecentDatabases(defaults: defaults(), ephemeral: false)
+        let keyBookmark = try (try file("key.keyx")).bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        recents.note(try DatabaseLocation(url: try file("A.kdbx"), keyFileBookmark: keyBookmark))
+        recents.note(try DatabaseLocation(url: try file("A.kdbx")), keepingKeyFile: false)
+        #expect(recents.items.count == 1)
+        #expect(recents.items.first?.keyFileBookmark == nil)
+    }
+
     /// Ten entries, newest first; the oldest drops out.
     @Test func listIsCappedAtTen() throws {
         defer { cleanUp() }

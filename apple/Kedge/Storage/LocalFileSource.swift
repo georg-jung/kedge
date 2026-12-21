@@ -81,7 +81,7 @@ struct LocalFileSource: DatabaseSource {
 /// Reports changes to a file through NSFilePresenter: writes by Kedge and by
 /// other apps, coordinated or not. No polling. Registered until `stop()`.
 /// It presents the path, not a moved file: the document follows moves when
-/// saving (through the bookmark) and observes the new place then.
+/// unlocking and saving (through the bookmark) and observes the new place then.
 private final class FilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue: OperationQueue = {

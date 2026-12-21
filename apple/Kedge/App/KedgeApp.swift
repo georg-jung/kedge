@@ -46,9 +46,9 @@ final class AppState {
     static let shared = AppState()
     /// Show the New Database sheet in the launcher (also when it opens later).
     var showNewDatabase = false
-    /// A just-created, unlocked session waiting for its window. Window values
-    /// must be Codable, a live session isn't.
-    var createdSessions: [DatabaseLocation.ID: (DatabaseSession, VersionToken)] = [:]
+    /// A just-created, unlocked session and the file written for it, waiting
+    /// for its window. Window values must be Codable, a live session isn't.
+    var createdSessions: [DatabaseLocation.ID: (session: DatabaseSession, stored: SourceSnapshot)] = [:]
 }
 
 extension FocusedValues {

@@ -294,6 +294,23 @@ struct LayoutTests {
         try expectBelowTheForm(["editor.cancel", "editor.commit"], in: hosted)
     }
 
+    /// An edit that fails while the editor is open says so on the editor:
+    /// the window's alert would be under the sheet.
+    @Test func editorShowsErrorsItself() async throws {
+        let document = try await unlockedDocument()
+        let hosted = await HostedView(EntryEditorView(document: document, request: .new(group: "gone"), index: SnapshotIndex()) { _ in },
+                                      size: .fixed(CGSize(width: 480, height: 520)))
+        defer { hosted.close() }
+        #expect(await hosted.wait { document.errorsShownInSheet })
+        #expect(hosted.window.attachedSheet == nil)
+        #expect(await document.apply(.addEntry(group: "gone", changes: EntryChanges(fields: [:]))) == nil)
+        #expect(document.error != nil)
+        #expect(await hosted.wait { hosted.window.attachedSheet != nil }, "no alert on the editor")
+        document.error = nil
+        #expect(await hosted.wait { hosted.window.attachedSheet == nil }, "the alert stayed")
+        document.lock()
+    }
+
     // MARK: Icon popover
 
     /// With the standard icons alone, with a few custom ones, and with more
