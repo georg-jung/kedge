@@ -220,6 +220,27 @@ private func snapshot(_ data: Data) async throws -> Snapshot {
         model.search = ""
         #expect(model.selectedCandidate?.title == "GitHub")
     }
+
+    /// Return unlocks and Return fills: with no entry for the site, nothing
+    /// is selected until the user picks or searches, so a second Return
+    /// can't send another site's password.
+    @Test func nothingIsPreselectedWithoutAnEntryForTheSite() async throws {
+        let (cache, dir) = try temporaryCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await cache.store(try await database([
+            ("Bank", "me", "pw", "https://bank.example"),
+            ("Mail", "me", "pw", "https://mail.example.org"),
+        ]), name: "Vault")
+        let model = AutoFillModel(cache: cache, sites: ["phishing.example"])
+        await model.load()
+        await model.unlock(password: password)
+        #expect(model.visibleCandidates.map(\.title) == ["Bank", "Mail"])
+        #expect(model.selectedCandidate == nil)
+        model.search = " "
+        #expect(model.selectedCandidate == nil)
+        model.search = "mail"
+        #expect(model.selectedCandidate?.title == "Mail")
+    }
 }
 
 /// The app keeps the AutoFill copy current: what it read on unlock, then

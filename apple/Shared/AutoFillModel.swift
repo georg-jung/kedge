@@ -95,9 +95,14 @@ final class AutoFillModel {
         phase = info == nil ? .noDatabase : .locked
     }
 
-    /// When the search hides the selected entry, selects the first visible one.
+    /// When nothing visible is selected, selects the entry to offer. Return
+    /// fills it, so without a search that's only one for the site: Return
+    /// pressed once too often after unlocking must not send another site's
+    /// password. A search is the user's choice; its first result will do.
     private func keepSelectionVisible() {
-        if selectedCandidate == nil { selection = visibleCandidates.first?.id }
+        guard selectedCandidate == nil else { return }
+        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        selection = visibleCandidates.first { searching || $0.matchesSite }?.id
     }
 
     /// User name and password of a candidate, fetched from the engine only now.
