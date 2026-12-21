@@ -34,7 +34,9 @@ struct LauncherView: View {
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                Button("Remove from List", role: .destructive) { recents.remove(location) }
+                                Button("Remove from List", role: .destructive) {
+                                    Task { await recents.remove(location, copiedTo: DatabaseDocument.defaultAutoFillCache()) }
+                                }
                             }
                         }
                     }

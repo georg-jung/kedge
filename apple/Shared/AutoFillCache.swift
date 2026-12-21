@@ -4,7 +4,8 @@ import Foundation
 /// Where the app puts the copy of a database for AutoFill. A protocol so
 /// tests can hold a copy in flight.
 protocol AutoFillStore: Sendable {
-    func store(_ data: Data, name: String) async throws
+    /// `bookmark`: the database file's, to tell later whose copy this is.
+    func store(_ data: Data, name: String, bookmark: Data?) async throws
 }
 
 /// The copy of a database that the AutoFill extension opens. It lives in the
@@ -17,6 +18,8 @@ actor AutoFillCache: AutoFillStore {
     struct Info: Codable, Equatable, Sendable {
         var name: String
         var updated: Date
+        /// The app's bookmark of the database file. Only the app can use it.
+        var bookmark: Data?
     }
 
     let directory: URL
@@ -52,16 +55,23 @@ actor AutoFillCache: AutoFillStore {
     private var databaseURL: URL { directory.appendingPathComponent("database.kdbx") }
     private var infoURL: URL { directory.appendingPathComponent("database.json") }
 
-    func store(_ data: Data, name: String) throws {
-        try store(data, name: name, now: Date())
+    func store(_ data: Data, name: String, bookmark: Data? = nil) throws {
+        try store(data, name: name, bookmark: bookmark, now: Date())
     }
 
     /// Replaces the cached database. Each file is replaced atomically, the
     /// database first, so the info never describes bytes that aren't there.
-    func store(_ data: Data, name: String, now: Date) throws {
+    func store(_ data: Data, name: String, bookmark: Data? = nil, now: Date) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: databaseURL, options: .atomic)
-        try JSONEncoder().encode(Info(name: name, updated: now)).write(to: infoURL, options: .atomic)
+        try JSONEncoder().encode(Info(name: name, updated: now, bookmark: bookmark)).write(to: infoURL, options: .atomic)
+    }
+
+    /// Deletes the cached database, if there is one.
+    func remove() throws {
+        for url in [infoURL, databaseURL] where FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     /// What is cached, without reading the database.

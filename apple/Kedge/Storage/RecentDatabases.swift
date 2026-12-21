@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 import Observation
+import OSLog
 
 /// A database the user opened before. The sandbox only lets us reopen files
 /// through security-scoped bookmarks, so that's what we persist.
@@ -11,6 +12,11 @@ struct DatabaseLocation: Codable, Hashable, Identifiable, Sendable {
     var keyFileBookmark: Data?
 
     var id: Data { bookmark }
+
+    init(bookmark: Data, name: String) {
+        self.bookmark = bookmark
+        self.name = name
+    }
 
     init(url: URL, keyFileBookmark: Data? = nil) throws {
         bookmark = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -91,6 +97,29 @@ final class RecentDatabases {
         items.removeAll { $0.id == location.id }
         persist()
     }
+
+    /// Also deletes the copy AutoFill has of it: the user is done with this
+    /// database here. Another database's copy stays, but only if it's known
+    /// to be another's; the next unlock makes a new one anyway.
+    func remove(_ location: DatabaseLocation, copiedTo cache: AutoFillCache?) async {
+        remove(location)
+        guard let cache, await cache.info().map({ !Self.isOfAnotherFile($0, than: location) }) ?? true else { return }
+        do {
+            try await cache.remove()
+        } catch {
+            let error = error as NSError
+            Self.log.error("Couldn't delete the copy for AutoFill: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+        }
+    }
+
+    private static func isOfAnotherFile(_ copy: AutoFillCache.Info, than location: DatabaseLocation) -> Bool {
+        guard let bookmark = copy.bookmark else { return false } // stored by an earlier version
+        let source = DatabaseLocation(bookmark: bookmark, name: copy.name)
+        // Not found (deleted meanwhile): can't tell.
+        return (try? source.resolve()) != nil && !source.isSameFile(as: location)
+    }
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge", category: "recents")
 
     private func persist() {
         if !ephemeral, let data = try? PropertyListEncoder().encode(items) {

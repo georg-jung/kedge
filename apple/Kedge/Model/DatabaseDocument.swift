@@ -551,7 +551,7 @@ final class DatabaseDocument {
 
     private func copyForAutoFill(_ data: Data) async {
         do {
-            try await autoFillCache?.store(data, name: displayName)
+            try await autoFillCache?.store(data, name: displayName, bookmark: location?.bookmark)
         } catch {
             // AutoFill then offers an older version; saving itself succeeded.
             let error = error as NSError
@@ -561,7 +561,7 @@ final class DatabaseDocument {
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Kedge", category: "document")
 
-    private static func defaultAutoFillCache() -> (any AutoFillStore)? {
+    static func defaultAutoFillCache() -> AutoFillCache? {
         #if DEBUG
         // UI tests use throwaway databases; keep them out of the user's container.
         if UITestHooks.isActive { return nil }
