@@ -208,6 +208,16 @@ enum SidebarItem: Hashable {
 
 /// Pure functions behind the browser views.
 enum BrowserLogic {
+    /// An entry's URL to open with a click: web addresses only. Entries can
+    /// come from a shared or imported database, and other schemes start apps
+    /// or connect to servers (`file:` opens what is on the disk, `smb:`
+    /// mounts a share). Those are shown as text and can be copied.
+    static func webURL(_ field: String) -> URL? {
+        guard let url = URL(string: field), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     static func searchTerms(_ text: String) -> [Substring] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .split(whereSeparator: \.isWhitespace)

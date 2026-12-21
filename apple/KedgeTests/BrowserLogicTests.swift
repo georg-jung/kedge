@@ -371,6 +371,18 @@ private struct Fixture {
         }
     }
 
+    /// Only web addresses open with a click, whatever the database says.
+    @Test func onlyWebAddressesCanBeOpened() {
+        for url in ["https://github.com/login", "http://router.local:8080", "HTTPS://Example.org"] {
+            #expect(BrowserLogic.webURL(url)?.absoluteString == url, "\(url)")
+        }
+        for other in ["", "github.com", "https:", "https:///etc", "file:///System/Applications/Calculator.app",
+                      "smb://server/share", "afp://server/share", "ssh://host", "cmd://calc.exe", "javascript:alert(1)",
+                      "x-apple.systempreferences:com.apple.preference.security"] {
+            #expect(BrowserLogic.webURL(other) == nil, "\(other)")
+        }
+    }
+
     @Test func groupNamesAreTrimmedAndNeverEmpty() {
         #expect(BrowserLogic.groupName("  Work \n") == "Work")
         #expect(BrowserLogic.groupName(" \t ") == nil)

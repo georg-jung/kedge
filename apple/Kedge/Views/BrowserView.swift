@@ -596,7 +596,7 @@ private struct EntryActions: View {
                 }
             }
         }
-        if let url = URL(string: entry.url), url.scheme != nil {
+        if let url = BrowserLogic.webURL(entry.url) {
             Button("Open URL") { NSWorkspace.shared.open(url) }
         }
         Divider()
