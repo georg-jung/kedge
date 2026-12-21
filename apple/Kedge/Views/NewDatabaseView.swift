@@ -57,8 +57,8 @@ struct NewDatabaseView: View {
             let bytes = try await session.save()
             let version = try await LocalFileSource(url: url).create(bytes)
             let location = try DatabaseLocation(url: url)
-            RecentDatabases.shared.note(location)
-            AppState.shared.createdSessions[location.id] = (session, version)
+            RecentDatabases.shared.note(location, keepingKeyFile: false) // may replace a database that had one
+            AppState.shared.createdSessions[location.id] = (session, SourceSnapshot(data: bytes, version: version))
             password = ""
             confirmation = ""
             dismiss()

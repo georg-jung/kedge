@@ -214,6 +214,7 @@ internal static class CommandExecutor
         {
             pgRecycleBin = EnsureRecycleBin(pd, pgRecycleBin);
             pgRecycleBin.AddEntry(pe, true, true);
+            pe.PreviousParentGroup = pgParent.Uuid;
             pe.Touch(false);
         }
         return new CommandResultDto { Changed = true };
@@ -221,8 +222,9 @@ internal static class CommandExecutor
 
     /// <summary>
     /// As KeePass's drag and drop: the entry keeps its times except
-    /// LocationChanged, which synchronization uses to carry the move. Moving
-    /// out of the recycle bin restores the entry.
+    /// LocationChanged, which synchronization uses to carry the move, and
+    /// remembers the group it was in (KeePass's "Move to Previous Group").
+    /// Moving out of the recycle bin restores the entry.
     /// </summary>
     private static CommandResultDto MoveEntry(PwDatabase pd, MoveEntryCommand c)
     {
@@ -234,6 +236,7 @@ internal static class CommandExecutor
 
         pgParent.Entries.Remove(pe);
         pgTarget.AddEntry(pe, true, true);
+        pe.PreviousParentGroup = pgParent.Uuid;
         return new CommandResultDto { Changed = true };
     }
 
@@ -264,7 +267,7 @@ internal static class CommandExecutor
 
     /// <summary>
     /// As KeePass's drag and drop: the group moves with everything in it and
-    /// only its LocationChanged is updated. A group can't move into itself or
+    /// only its LocationChanged and previous group are updated. A group can't move into itself or
     /// below itself, and the root group can't move.
     /// </summary>
     private static CommandResultDto MoveGroup(PwDatabase pd, MoveGroupCommand c)
@@ -280,6 +283,7 @@ internal static class CommandExecutor
 
         pgParent.Groups.Remove(pg);
         pgTarget.AddGroup(pg, true, true);
+        pg.PreviousParentGroup = pgParent.Uuid;
         return new CommandResultDto { Changed = true };
     }
 
@@ -319,6 +323,7 @@ internal static class CommandExecutor
         {
             pgRecycleBin = EnsureRecycleBin(pd, pgRecycleBin);
             pgRecycleBin.AddGroup(pg, true, true);
+            pg.PreviousParentGroup = pgParent.Uuid;
             pg.Touch(false);
         }
         return new CommandResultDto { Changed = true };

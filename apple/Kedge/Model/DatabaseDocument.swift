@@ -55,8 +55,8 @@ final class DatabaseDocument {
     let dragID = UUID()
     /// The last error from an edit or reveal, for an alert; cleared by the UI.
     var error: String?
-    /// Set while a sheet that shows `error` itself is up (the history): the
-    /// window's alert would be under it. One alert at a time.
+    /// Set while a sheet that shows `error` itself is up (the entry editor,
+    /// the history): the window's alert would be under it. One alert at a time.
     var errorsShownInSheet = false
     /// Set while a browser sheet (editor, group name, history) is presented:
     /// browser menu commands (New Entry, New Group, Find) are disabled then.
@@ -86,6 +86,8 @@ final class DatabaseDocument {
     var autoFillCache: (any AutoFillStore)?
     /// Told when this document unlocks and locks. Tests set their own.
     @ObservationIgnored var idleLock = IdleLock.shared
+    /// Where the location and key file are remembered.
+    @ObservationIgnored private let recents: RecentDatabases
 
     /// Open documents, for the quit guard and Lock All.
     private(set) static var openDocuments: [ObjectIdentifier: DatabaseDocument] = [:]
@@ -171,34 +173,42 @@ final class DatabaseDocument {
         return lastMergeNote ?? ""
     }
 
-    init(location: DatabaseLocation) throws {
+    /// Tests pass their own recents and AutoFill store; the app uses the defaults.
+    init(location: DatabaseLocation, recents: RecentDatabases = .shared,
+         autoFillCache: (any AutoFillStore)? = DatabaseDocument.defaultAutoFillCache()) throws {
         let (url, refreshed) = try location.resolve()
+        self.recents = recents
         self.location = refreshed ?? location
         self.source = LocalFileSource(url: url)
         self.fallbackName = location.name
-        self.autoFillCache = Self.defaultAutoFillCache()
-        if refreshed != nil { RecentDatabases.shared.note(refreshed!) }
+        self.autoFillCache = autoFillCache
+        if let refreshed { recents.note(refreshed) }
         Self.openDocuments[ObjectIdentifier(self)] = self
     }
 
-    /// For a database created in this window: already unlocked.
-    init(location: DatabaseLocation, session: DatabaseSession, version: VersionToken) async throws {
+    /// For a database just created: already unlocked, `stored` is the file
+    /// written for it.
+    init(location: DatabaseLocation, session: DatabaseSession, stored: SourceSnapshot, recents: RecentDatabases = .shared,
+         autoFillCache: (any AutoFillStore)? = DatabaseDocument.defaultAutoFillCache()) async throws {
         let (url, _) = try location.resolve()
+        self.recents = recents
         self.location = location
         self.source = LocalFileSource(url: url)
         self.fallbackName = location.name
-        self.autoFillCache = Self.defaultAutoFillCache()
+        self.autoFillCache = autoFillCache
         self.session = session
-        self.baseVersion = version
+        self.baseVersion = stored.version
         self.snapshot = try await session.snapshot()
         Self.openDocuments[ObjectIdentifier(self)] = self
         didUnlock()
+        await copyForAutoFill(stored.data)
     }
 
     /// For tests: any source, no bookmarks or recents.
     init(source: DatabaseSource, name: String) {
         self.source = source
         self.fallbackName = name
+        self.recents = .shared // not used without a location
     }
 
     /// Called when the window goes away. The window can only close once
@@ -217,7 +227,7 @@ final class DatabaseDocument {
         error = nil
         do {
             let keyFile = try keyFileURL.map(Self.readKeyFile)
-            let stored = try await source.read()
+            let stored = try await readStored(generation: gen)
             let session = try await Self.open(stored.data, password: password, keyFile: keyFile?.data)
             let snapshot = try await session.snapshot()
             guard gen == generation else { return }
@@ -238,6 +248,17 @@ final class DatabaseDocument {
             guard gen == generation else { return }
             phase = .locked
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Reads the file, also when it was moved or renamed while locked: the
+    /// bookmark follows it, as when saving.
+    private func readStored(generation gen: Int) async throws -> SourceSnapshot {
+        do {
+            return try await source.read()
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            guard gen == generation, relocate() else { throw error }
+            return try await source.read()
         }
     }
 
@@ -583,10 +604,10 @@ final class DatabaseDocument {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         source = LocalFileSource(url: url)
-        observeSource()
+        if phase == .unlocked { observeSource() } // else on unlocking
         if let refreshed {
             self.location = refreshed
-            RecentDatabases.shared.note(refreshed)
+            recents.note(refreshed)
         }
         return true
     }
@@ -643,7 +664,8 @@ final class DatabaseDocument {
         guard var location else { return }
         location.keyFileBookmark = keyFileBookmark
         self.location = location
-        RecentDatabases.shared.note(location)
+        // Unlocked without a key file: don't preselect an old one next time.
+        recents.note(location, keepingKeyFile: false)
     }
 }
 

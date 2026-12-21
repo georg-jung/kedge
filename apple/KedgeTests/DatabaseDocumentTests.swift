@@ -679,6 +679,84 @@ private func add(_ title: String, to document: DatabaseDocument) async -> Comman
     }
 }
 
+/// Documents of real files, with a bookmark and a recents list of their own.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct DatabaseDocumentFileTests {
+    private let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let recents = RecentDatabases(ephemeral: true)
+
+    /// A new database (or other contents) in the test's directory.
+    private func file(_ name: String, _ data: Data? = nil) async throws -> URL {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        if let data { try data.write(to: url) } else { try await newDatabase().write(to: url) }
+        return url
+    }
+
+    /// Moved or renamed while its window is locked: unlocking follows the
+    /// bookmark, as saving does, and edits go to the new place.
+    @Test func unlockingFollowsAMovedFile() async throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = try await file("Old.kdbx")
+        let document = try DatabaseDocument(location: DatabaseLocation(url: old), recents: recents, autoFillCache: nil)
+        defer { document.close() }
+        let new = dir.appendingPathComponent("New.kdbx")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+        #expect(document.error == nil)
+        await add("One", to: document)
+        #expect(!document.hasUnsavedChanges)
+        #expect(try await storedTitles(try Data(contentsOf: new)) == ["One"])
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+    }
+
+    @Test func unlockingADeletedFileFails() async throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = try await file("Gone.kdbx")
+        let document = try DatabaseDocument(location: DatabaseLocation(url: url), recents: recents, autoFillCache: nil)
+        defer { document.close() }
+        try FileManager.default.removeItem(at: url)
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.phase == .locked)
+        #expect(document.error != nil)
+    }
+
+    /// Unlocked after Clear removed the preselected key file (the master key
+    /// has none any more): it isn't preselected next time.
+    @Test func unlockingWithoutAKeyFileForgetsTheOldOne() async throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keyFile = try await file("old.keyx", Data("key".utf8))
+        let bookmark = try keyFile.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let location = try DatabaseLocation(url: try await file("Vault.kdbx"), keyFileBookmark: bookmark)
+        recents.note(location)
+        let document = try DatabaseDocument(location: location, recents: recents, autoFillCache: nil)
+        defer { document.close() }
+        await document.unlock(password: password, keyFileURL: nil)
+        #expect(document.phase == .unlocked)
+        #expect(recents.items.count == 1)
+        #expect(recents.items.first?.keyFileBookmark == nil)
+        #expect(document.location?.keyFileBookmark == nil)
+    }
+
+    /// A database created in Kedge is there for AutoFill right away, not
+    /// only after its first save or next unlock.
+    @Test func aNewDatabaseIsCopiedForAutoFill() async throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = try await DatabaseSession.create(key: CompositeKey(password: password), options: fastKdf)
+        let bytes = try await session.save()
+        let url = try await file("New.kdbx", bytes)
+        let store = GatedAutoFillStore()
+        let document = try await DatabaseDocument(
+            location: DatabaseLocation(url: url), session: session,
+            stored: SourceSnapshot(data: bytes, version: VersionToken(contentsOf: bytes)),
+            recents: recents, autoFillCache: store)
+        defer { document.close() }
+        #expect(document.phase == .unlocked)
+        #expect(await store.stored == [bytes])
+    }
+}
+
 @Suite struct TrashTests {
     @Test func trashedLocationsCountAsDeleted() {
         #expect(DatabaseDocument.isInTrash(URL(fileURLWithPath: "/Users/me/.Trash/Passwords.kdbx")))

@@ -116,7 +116,7 @@ Saving works the same way for all of them:
 - **Cloud APIs (M7 — OneDrive via Graph, later Google Drive / Dropbox).** Talks to cloud storage directly without desktop sync clients. For OneDrive, the version token is the Graph `eTag`, writes use `If-Match`, HTTP 412 is the conflict signal, and downloads use the item's content endpoint. A copy is cached in the app group container so the AutoFill extension and offline use work without the network.
 
 ### 5.2 Merge
-Merging is **KeePassLib's** `PwDatabase.MergeIn(source, PwMergeMethod.Synchronize)` and nothing else. We do not write our own merge, so the result is exactly what Windows KeePass's *File → Synchronize* produces. It includes UUID-based matching, last-modification-wins with history merge, deleted-objects propagation, and moves via `LocationChanged`.
+Merging is **KeePassLib's** `PwDatabase.MergeIn(source, PwMergeMethod.Synchronize)` and nothing else. We do not write our own merge, so the result is exactly what Windows KeePass's *File → Synchronize* produces. It includes UUID-based matching, last-modification-wins with history merge, deleted-objects propagation, and moves via `LocationChanged`. If the other version holds an entry twice under one UUID, the merged database would too; Kedge repairs that right after the merge with KeePassLib's `FixDuplicateUuids`, which KeePass runs before saving.
 
 Guards around it:
 - **Same database only.** The engine refuses to merge a file whose root group differs (`KEDGE_E_DIFFERENT_DATABASE`), for example a different vault saved at the same path with the same key. Saving pauses and the user decides.

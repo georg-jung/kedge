@@ -147,6 +147,30 @@ public class MergeTests
         await Assert.That(Xml(kedge.Database)).IsEqualTo(before);
     }
 
+    /// <summary>
+    /// The other version has a new entry stored twice under one UUID.
+    /// KeePassLib's merge adds both, and KeePass repairs that before it saves;
+    /// Kedge repairs it with the merge, as the app needs unique UUIDs right away.
+    /// </summary>
+    [Test]
+    public async Task MergeRepairsDuplicateUuids()
+    {
+        byte[] baseBytes = Save(CreateRich(Key()));
+        using Session kedge = Session.Open(baseBytes, KeyInput());
+        int entriesBefore = kedge.Snapshot().Entries.Count;
+
+        PwDatabase windows = Load(baseBytes, Key());
+        PwEntry added = Entry(windows, "Added twice", "", "", "", "");
+        windows.RootGroup.AddEntry(added, true);
+        windows.RootGroup.Groups.First().AddEntry(added.CloneDeep(), true);
+
+        kedge.Merge(Save(windows));
+        SnapshotDto snap = kedge.Snapshot();
+        await Assert.That(snap.Entries.Count(e => Title(e) == "Added twice")).IsEqualTo(2);
+        await Assert.That(snap.Entries.Count).IsEqualTo(entriesBefore + 2);
+        await Assert.That(snap.Entries.Select(e => e.Uuid).Distinct().Count()).IsEqualTo(snap.Entries.Count);
+    }
+
     // Reload: a version saved elsewhere replaces an unchanged session (live reload).
 
     /// <summary>The session then holds exactly what KeePassLib reads from that version, and saves with the same key.</summary>

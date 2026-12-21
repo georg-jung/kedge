@@ -106,6 +106,42 @@ public class GroupCommandTests
         await Assert.That(snap.Groups.Single(g => g.Uuid == bin).Groups).IsEmpty();
     }
 
+    /// <summary>
+    /// KeePass remembers where an item was on every move and every delete to
+    /// the recycle bin, for its "Move to Previous Group". An older value must
+    /// not stay: that command would put the item in the wrong group.
+    /// </summary>
+    [Test]
+    public async Task MovesAndDeletesRememberThePreviousGroup()
+    {
+        using Session s = Open();
+        string root = s.Snapshot().RootGroup;
+        string mail = EntryId(s, "Mail");
+        string email = GroupId(s, "eMail");
+        string internet = GroupId(s, "Internet");
+        string nested = GroupId(s, "Nested");
+        string Previous(string entry) => EntryObject(s, entry).PreviousParentGroup.ToHexString();
+        string PreviousOfGroup(string group) => Group(s, group).PreviousParentGroup.ToHexString();
+        EntryObject(s, mail).PreviousParentGroup = new PwUuid(Convert.FromHexString(nested)); // from an earlier move
+
+        s.Apply(new MoveEntryCommand { Uuid = mail, Group = internet });
+        await Assert.That(Previous(mail)).IsEqualTo(email);
+        s.Apply(new DeleteEntryCommand { Uuid = mail });
+        await Assert.That(Previous(mail)).IsEqualTo(internet);
+        string bin = s.Snapshot().Database.RecycleBinGroup!;
+        s.Apply(new MoveEntryCommand { Uuid = mail, Group = email }); // restored
+        await Assert.That(Previous(mail)).IsEqualTo(bin);
+
+        s.Apply(new MoveGroupCommand { Uuid = nested, Parent = email });
+        await Assert.That(PreviousOfGroup(nested)).IsEqualTo(internet);
+        s.Apply(new DeleteGroupCommand { Uuid = nested });
+        await Assert.That(PreviousOfGroup(nested)).IsEqualTo(email);
+
+        // What changes nothing leaves it alone.
+        s.Apply(new MoveGroupCommand { Uuid = internet, Parent = root });
+        await Assert.That(Group(s, internet).PreviousParentGroup.IsZero).IsTrue();
+    }
+
     [Test]
     public async Task MovingAGroupTakesItsSubtreeAlong()
     {

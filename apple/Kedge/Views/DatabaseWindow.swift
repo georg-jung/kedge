@@ -22,7 +22,7 @@ struct DatabaseWindow: View {
             guard document == nil else { return }
             do {
                 if let created = AppState.shared.createdSessions.removeValue(forKey: location.id) {
-                    document = try await DatabaseDocument(location: location, session: created.0, version: created.1)
+                    document = try await DatabaseDocument(location: location, session: created.session, stored: created.stored)
                 } else {
                     document = try DatabaseDocument(location: location)
                 }
@@ -72,6 +72,21 @@ struct DatabaseContentView: View {
                     }
             }
         }
+    }
+}
+
+extension View {
+    /// For a sheet over the browser: shows the document's errors itself. The
+    /// window's alert would be under the sheet.
+    func showsErrors(of document: DatabaseDocument) -> some View {
+        onAppear { document.errorsShownInSheet = true }
+            .onDisappear { document.errorsShownInSheet = false }
+            .alert("Kedge", isPresented: Binding(get: { document.error != nil && document.errorsShownInSheet },
+                                                 set: { if !$0 { document.error = nil } })) {
+                Button("OK") { document.error = nil }
+            } message: {
+                Text(document.error ?? "")
+            }
     }
 }
 

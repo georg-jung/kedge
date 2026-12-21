@@ -62,13 +62,7 @@ struct HistorySheet: View {
             versions = read
             selection = versions.indices.last
         }
-        .onAppear { document.errorsShownInSheet = true }
-        .onDisappear { document.errorsShownInSheet = false }
-        .alert("Kedge", isPresented: Binding(get: { document.error != nil && document.errorsShownInSheet }, set: { if !$0 { document.error = nil } })) {
-            Button("OK") { document.error = nil }
-        } message: {
-            Text(document.error ?? "")
-        }
+        .showsErrors(of: document)
     }
 
     private func restore() {

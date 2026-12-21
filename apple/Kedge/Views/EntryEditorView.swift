@@ -161,6 +161,7 @@ struct EntryEditorView: View {
         .task { await load() }
         .onAppear { document.editorOpened() }
         .onDisappear { document.editorClosed() }
+        .showsErrors(of: document)
     }
 
     private func load() async {
@@ -178,6 +179,7 @@ struct EntryEditorView: View {
             // Any field can be protected, standard ones included. If a value
             // can't be fetched, don't open the editor: saving would blank it.
             guard let secret = await document.secret(field.key, of: entry.uuid) else {
+                document.errorsShownInSheet = false // the window says why: this sheet is closing
                 dismiss()
                 return
             }

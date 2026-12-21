@@ -76,9 +76,12 @@ final class RecentDatabases {
         }
     }
 
-    func note(_ location: DatabaseLocation) {
+    /// Puts the location first. Without a key file it takes over the one
+    /// remembered for the file, unless `keepingKeyFile` is false: the
+    /// database is known to have none (unlocked or created without one).
+    func note(_ location: DatabaseLocation, keepingKeyFile: Bool = true) {
         var location = location
-        if location.keyFileBookmark == nil, let existing = items.first(where: { $0.isSameFile(as: location) }) {
+        if keepingKeyFile, location.keyFileBookmark == nil, let existing = items.first(where: { $0.isSameFile(as: location) }) {
             location.keyFileBookmark = existing.keyFileBookmark // Open… shouldn't forget the key file
         }
         items.removeAll { $0.isSameFile(as: location) }
