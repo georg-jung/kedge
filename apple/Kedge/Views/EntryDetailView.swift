@@ -323,12 +323,14 @@ private struct FieldRow: View {
     @ViewBuilder private var valueView: some View {
         if field.protected {
             if let revealedValue {
-                Text(revealedValue).font(.body.monospaced()).textSelection(.enabled)
+                // Not selectable: ⌘C would copy it like any text, not as the
+                // Copy button does (marked, cleared after a while).
+                Text(revealedValue).font(.body.monospaced())
             } else {
                 Text(String(repeating: "•", count: min(max(field.length, 6), 16)))
                     .foregroundStyle(.secondary)
             }
-        } else if field.key == StandardField.url, let url = URL(string: field.value ?? ""), url.scheme != nil {
+        } else if field.key == StandardField.url, let url = BrowserLogic.webURL(field.value ?? "") {
             Link(field.value ?? "", destination: url).lineLimit(1)
         } else {
             Text(field.value ?? "").textSelection(.enabled)

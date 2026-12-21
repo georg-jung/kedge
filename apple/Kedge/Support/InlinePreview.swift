@@ -43,13 +43,7 @@ struct InlinePreviewView: View {
         switch preview {
         case .text(let text):
             VStack(spacing: 0) {
-                ScrollView {
-                    Text(text)
-                        .font(.body.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                }
+                TextPreview(text: text)
                 Divider()
                 HStack {
                     Spacer()
@@ -71,11 +65,64 @@ struct InlinePreviewView: View {
     }
 }
 
+/// Read-only text whose selection is copied (⌘C) as a secret, like the Copy
+/// button: marked, kept on this Mac and cleared. SwiftUI's text selection
+/// copies it as plain text.
+final class SecretTextView: NSTextView {
+    /// Tests use their own.
+    var copyPasteboard = NSPasteboard.general
+
+    override func copy(_ sender: Any?) {
+        let selection = selectedRanges.map { (string as NSString).substring(with: $0.rangeValue) }.joined(separator: "\n")
+        if !selection.isEmpty { Pasteboard.copy(selection, secret: true, to: copyPasteboard) }
+    }
+
+    /// In a scroll view, wrapped to its width.
+    static func scrollable(_ text: String) -> NSScrollView {
+        let view = SecretTextView(frame: .zero)
+        view.isEditable = false
+        view.isRichText = false
+        view.string = text
+        view.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        view.textColor = .labelColor
+        view.drawsBackground = false
+        view.textContainerInset = NSSize(width: 12, height: 12)
+        view.isVerticallyResizable = true
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        view.autoresizingMask = .width
+        view.textContainer?.widthTracksTextView = true
+        view.setAccessibilityLabel(String(localized: "Contents"))
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.documentView = view
+        return scrollView
+    }
+}
+
+private struct TextPreview: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSScrollView { SecretTextView.scrollable(text) }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        if let view = scrollView.documentView as? NSTextView, view.string != text { view.string = text }
+    }
+}
+
+/// Copies the selection as a secret too: emergency sheets and recovery codes
+/// come as PDFs.
+private final class SecretPDFView: PDFView {
+    override func copy(_ sender: Any?) {
+        if let selection = currentSelection?.string, !selection.isEmpty { Pasteboard.copy(selection, secret: true) }
+    }
+}
+
 private struct PDFPreview: NSViewRepresentable {
     let document: PDFDocument
 
     func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = SecretPDFView()
         view.autoScales = true
         return view
     }

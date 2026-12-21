@@ -66,6 +66,49 @@ import Testing
         #expect(second.items.map(\.name) == ["B"])
     }
 
+    /// Removing a database deletes the copy AutoFill has of it, not another
+    /// database's.
+    @Test func removingADatabaseDeletesItsAutoFillCopy() async throws {
+        defer { cleanUp() }
+        let recents = RecentDatabases(defaults: defaults(), ephemeral: false)
+        let a = try DatabaseLocation(url: try file("A.kdbx"))
+        let b = try DatabaseLocation(url: try file("B.kdbx"))
+        recents.note(a)
+        recents.note(b)
+        let cache = AutoFillCache(directory: dir.appendingPathComponent("AutoFill"))
+        // Stored under an earlier bookmark of the same file.
+        try await cache.store(Data([1]), name: "A", bookmark: DatabaseLocation(url: try file("A.kdbx")).bookmark)
+
+        await recents.remove(b, copiedTo: cache)
+        #expect(recents.items.map(\.name) == ["A"])
+        #expect(await cache.database() == Data([1]))
+        #expect(await cache.info()?.name == "A")
+
+        await recents.remove(a, copiedTo: cache)
+        #expect(recents.items.isEmpty)
+        #expect(await cache.database() == nil)
+        #expect(await cache.info() == nil)
+        await recents.remove(a, copiedTo: cache) // nothing left: no harm
+    }
+
+    /// A copy that can't be told to be another database's goes too: its file
+    /// is gone, or an earlier version of Kedge stored it.
+    @Test func aCopyOfUnknownOriginIsDeleted() async throws {
+        defer { cleanUp() }
+        let recents = RecentDatabases(defaults: defaults(), ephemeral: false)
+        let cache = AutoFillCache(directory: dir.appendingPathComponent("AutoFill"))
+        let a = try DatabaseLocation(url: try file("A.kdbx"))
+        try await cache.store(Data([1]), name: "A", bookmark: nil)
+        await recents.remove(a, copiedTo: cache)
+        #expect(await cache.database() == nil)
+
+        let gone = try file("Gone.kdbx")
+        try await cache.store(Data([2]), name: "Gone", bookmark: DatabaseLocation(url: gone).bookmark)
+        try FileManager.default.removeItem(at: gone)
+        await recents.remove(a, copiedTo: cache)
+        #expect(await cache.database() == nil)
+    }
+
     /// UI test runs must neither read nor overwrite the developer's list.
     @Test func ephemeralListIsNeitherLoadedNorStored() throws {
         defer { cleanUp() }

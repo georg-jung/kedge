@@ -57,7 +57,7 @@ actor GatedAutoFillStore: AutoFillStore {
     let gate = WriteGate()
     private(set) var stored: [Data] = []
 
-    func store(_ data: Data, name: String) async throws {
+    func store(_ data: Data, name: String, bookmark: Data?) async throws {
         await gate.pass()
         stored.append(data)
     }
