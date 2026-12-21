@@ -2,8 +2,9 @@
 import AppKit
 
 /// Copies secrets the way password managers on the Mac are expected to:
-/// marked concealed and transient (clipboard managers skip them) and cleared
-/// after a timeout if nothing else was copied in the meantime.
+/// marked concealed and transient (clipboard managers skip them), kept on this
+/// Mac (no Universal Clipboard), and cleared after a timeout if nothing else
+/// was copied in the meantime.
 @MainActor
 enum Pasteboard {
     static let clearAfter: Duration = .seconds(30)
@@ -24,7 +25,7 @@ enum Pasteboard {
             item.setString("", forType: concealed)
             item.setString("", forType: transient)
         }
-        pb.clearContents()
+        pb.prepareForNewContents(with: contentsOptions(secret: secret)) // also clears it
         pb.writeObjects([item])
         guard secret else { return nil }
         let change = pb.changeCount
@@ -34,6 +35,13 @@ enum Pasteboard {
             try? await Task.sleep(for: delay)
             if pb.changeCount == change { pb.clearContents() }
         }
+    }
+
+    /// A secret isn't offered to the user's other devices: clearing it here
+    /// wouldn't reach a copy there. AppKit doesn't tell what a pasteboard was
+    /// prepared with, so this is what the tests check.
+    static func contentsOptions(secret: Bool) -> NSPasteboard.ContentsOptions {
+        secret ? .currentHostOnly : []
     }
 
     private static var lastSecret: (pasteboard: ObjectIdentifier, change: Int)?

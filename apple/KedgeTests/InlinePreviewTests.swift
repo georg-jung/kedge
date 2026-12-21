@@ -20,6 +20,27 @@ private let png: Data = {
 }()
 
 struct InlinePreviewTests {
+    /// ⌘C in the text preview copies the selection as the Copy button does
+    /// the whole text: marked, so that clipboard managers skip it.
+    @MainActor @Test func selectedTextIsCopiedAsASecret() throws {
+        let pb = NSPasteboard(name: .init("app.kedge.tests.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        let scrollView = SecretTextView.scrollable("code one\ncode two\n")
+        let view = try #require(scrollView.documentView as? SecretTextView)
+        view.copyPasteboard = pb
+        #expect(!view.isEditable)
+        view.setSelectedRange(NSRange(location: 9, length: 8))
+        view.copy(nil)
+        #expect(pb.pasteboardItems?.count == 1)
+        #expect(pb.string(forType: .string) == "code two")
+        #expect(pb.types?.contains(.init("org.nspasteboard.ConcealedType")) == true)
+
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.copy(nil) // nothing selected: the pasteboard stays
+        #expect(pb.string(forType: .string) == "code two")
+        Pasteboard.clearSecret(from: pb)
+    }
+
     /// Plain text is shown by Kedge whatever its name, key files without a
     /// text type too; formatted text goes to Quick Look.
     @Test(arguments: [("notes.txt", true), ("key", true), ("id_ed25519.pub", true), ("server.key", true),

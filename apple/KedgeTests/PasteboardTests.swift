@@ -26,6 +26,13 @@ import Testing
         await clearing?.value
     }
 
+    /// Universal Clipboard would put them on the user's other devices, where
+    /// nothing clears them.
+    @Test func secretsStayOnThisMac() {
+        #expect(Pasteboard.contentsOptions(secret: true) == .currentHostOnly)
+        #expect(Pasteboard.contentsOptions(secret: false).isEmpty)
+    }
+
     @Test func plainValuesAreNotMarkedOrCleared() {
         let pb = scratch()
         defer { pb.releaseGlobally() }
