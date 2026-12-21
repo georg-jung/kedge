@@ -278,6 +278,10 @@ public sealed class Session : IDisposable
                     throw new EngineException(EngineStatus.DifferentDatabase,
                         "The other file is a different database (its root group differs).");
                 pd.MergeIn(other, PwMergeMethod.Synchronize, null);
+                // An entry new to us that the other version has twice is now
+                // here twice. KeePass repairs that before it saves; hosts need
+                // unique UUIDs in the next snapshot.
+                if (pd.HasDuplicateUuids()) pd.FixDuplicateUuids();
                 pd.Modified = true;
             }
             finally
